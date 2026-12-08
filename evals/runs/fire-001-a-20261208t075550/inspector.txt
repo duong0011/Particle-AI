@@ -1,0 +1,23 @@
+schema: ps-inspector/2 · ps-inspector-report/1 · analyzers-ca8988ca7409
+run: recipe-3f1ab6f208ce · recipe Cartoon Fireburst (evals/runs/fire-001-a-20261208t075550/recipe.json)
+seed: 684219 (Math.random stubbed) · dt: 1/60 s · window: 0–2.717 s · steps: 163
+space: world, metres, Y-up; emitter fixed at the origin; sRGB 0–1 simulation colour and alpha, not final pixels
+limits:
+  - Final on-screen opacity, colour and size are not measured: texture, blend mode, stretched length and draw order act after the simulation.
+  - Random draws differ from the live preview (Math.random is stubbed here); the simulation rules and distributions are the same.
+  - Results depend on the time step (dt = 0.0166667 s); compare only runs with the same dt.
+effect: births 153, deaths 153, peak alive 132 @ 0.267 s, last death by 2.317 s, max extent 6.61 m @ 0.9 s [E002, E001]
+timeline: 7 emitters, first births 0 s (impact-flash) to 0.263 s (drifting-embers); effect peak 0.267 s; all dead by 2.317 s
+emitters:
+  - impact-flash: additive | births 5 | 0–0.167 s | conformance 14/14 [E003–E016] | details: npm run inspect -- emitter --run recipe-3f1ab6f208ce --id impact-flash
+  - fire-lobes: alpha | births 46 | 0.018–0.8 s | conformance 14/14 [E021–E034] | details: npm run inspect -- emitter --run recipe-3f1ab6f208ce --id fire-lobes
+  - hot-interior: additive | births 19 | 0.035–0.45 s | conformance 14/14 [E039–E052] | details: npm run inspect -- emitter --run recipe-3f1ab6f208ce --id hot-interior
+  - rising-flame: alpha | births 23 | 0.12–0.9 s | conformance 15/15 [E057–E071] | details: npm run inspect -- emitter --run recipe-3f1ab6f208ce --id rising-flame
+  - secondary-sparks: additive | births 26 | 0.085–0.917 s | conformance 14/14 [E076–E089] | details: npm run inspect -- emitter --run recipe-3f1ab6f208ce --id secondary-sparks
+  - drifting-embers: additive | births 12 | 0.263–1.75 s | conformance 13/14 [E094–E107] (E102 ratePerSec mismatch) | details: npm run inspect -- emitter --run recipe-3f1ab6f208ce --id drifting-embers
+  - cooling-smoke: alpha | births 22 | 0.2–2.317 s | conformance 14/14 [E112–E125] | details: npm run inspect -- emitter --run recipe-3f1ab6f208ce --id cooling-smoke
+findings:
+  - A01 R1 high · drifting-embers · 0.24–0.55 s · ratePerSec: observed {"births":12,"expected":13.64,"per_sec":38.7097} · evidence E102 · next: npm run inspect -- emitter --run recipe-3f1ab6f208ce --id drifting-embers --sections conformance
+queries: npm run inspect -- <command> --run recipe-3f1ab6f208ce ..., commands: emitter --id <emitter> · evidence --id E01 · events --emitter <emitter> --type death
+est. tokens: 665 of 1500
+dir: .inspector/runs/recipe-3f1ab6f208ce (captured in 25 ms)

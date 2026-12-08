@@ -18,9 +18,34 @@ Mở `http://localhost:5173/?recipe=fire-explosion`. Kéo chuột để xoay, l�
 
 - `?recipe=<tên>` → `public/recipes/<tên>.json`
 - `?renderer=<id>` → renderer trong `src/renderers/index.ts` (mặc định `babylon-unity`)
-- Console: `preview.effect.stats()`, `preview.effect.issues`, `preview.host.camera`
+- `?t=<giây>[&camera=radius,x,y,z]` → **chế độ đóng băng**: bước 1/60 s, `Math.random` có seed giống hệt capture của
+  inspector, vẽ đúng frame `t` rồi dừng. Cùng recipe, `t`, camera, kích thước → cùng một ảnh, và trong ảnh đúng là các
+  hạt inspector ghi ở bước đó. Không có `camera=` thì camera fit theo hạt của 0–2 s đầu (từ capture). Kết quả ở
+  `preview.still` (số bước, camera, số hạt từng emitter).
+- Console: `preview.effect.stats()`, `preview.effect.issues`, `preview.host.camera()`
 
 Recipe lỗi thì trang chỉ liệt kê lỗi, **không render**.
+
+## Sinh recipe bằng model (Phase 0)
+
+```bash
+npm run generate -- --case evals/cases/fire-001.md
+```
+
+Gửi một yêu cầu qua Codex CLI (`gpt-6.2-sol`, reasoning medium) rồi lưu mọi thứ vào `evals/runs/<run-id>/`:
+`prompt.md` (đúng những gì model nhận), `manifest.json` (model, bản CLI, cờ, hash của từng file context, thời gian,
+token, số lần gọi tool, kết quả kiểm tra), `events.jsonl`, `response.txt`, `recipe.json`, `inspector.txt`. Recipe hợp
+lệ được chép sang `public/recipes/runs/<run-id>.json` để mở preview. Model chạy trong thư mục trống, không đọc config
+người dùng, sandbox chỉ đọc: chỉ thấy prompt. Variant `A` (baseline) = hợp đồng đầu ra `src/harness/contract.md` +
+yêu cầu. Lý do từng lựa chọn: `docs/decisions.md`.
+
+```bash
+npm run screenshot -- --recipe runs/<run-id> --out <thư mục> --times 0.05,0.3,1
+```
+
+Chụp các frame đóng băng bằng Chrome headless (cần `npm run dev`), ghi `render-settings.json` cạnh ảnh.
+
+Reference: `references/fire-explosion/README.md` (4 vụ nổ lửa từ playable của công ty, có nguồn; chưa có ảnh render).
 
 ## Luồng
 

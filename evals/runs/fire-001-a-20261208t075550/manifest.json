@@ -1,0 +1,71 @@
+{
+  "runId": "fire-001-a-20261208t075550",
+  "createdAt": "2026-12-08T07:56:54.304Z",
+  "case": {
+    "path": "evals/cases/fire-001.md",
+    "sha256": "2ab92fd81e88f7d429a221afd5cffa76b58e44b8926fe98400f87e31d231bccb"
+  },
+  "variant": "A",
+  "context": [
+    {
+      "path": "src/harness/contract.md",
+      "sha256": "67c884578fea99df32f86ff8f8726382f6713b6a6a0026bdcebc340ceffd028e",
+      "bytes": 2225
+    }
+  ],
+  "schema": {
+    "path": "schemas/particle-recipe.schema.json",
+    "sha256": "111c84811f65bbd9031059320ef13ee80f6f846fbb4edb7db6985abc3db2edf8"
+  },
+  "settings": {
+    "runtime": "codex-cli",
+    "model": "gpt-6.2-sol",
+    "reasoningEffort": "medium",
+    "sandbox": "read-only",
+    "timeoutMs": 900000
+  },
+  "runtime": {
+    "codexVersion": "codex-cli 0.170.0",
+    "argv": [
+      "exec",
+      "-m",
+      "gpt-6.2-sol",
+      "-c",
+      "model_reasoning_effort=\"medium\"",
+      "-s",
+      "read-only",
+      "--ignore-user-config",
+      "--ignore-rules",
+      "--ephemeral",
+      "--skip-git-repo-check",
+      "-C",
+      "<empty temp dir>",
+      "--output-schema",
+      "schemas/particle-recipe.schema.json",
+      "-o",
+      "evals/runs/fire-001-a-20261208t075550/response.txt",
+      "--json",
+      "-"
+    ]
+  },
+  "result": {
+    "exitCode": 0,
+    "latencyMs": 63778,
+    "usage": {
+      "input_tokens": 19361,
+      "cached_input_tokens": 0,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2751,
+      "reasoning_output_tokens": 113
+    },
+    "itemTypes": {
+      "agent_message": 1
+    },
+    "toolCalls": 0,
+    "parseError": null,
+    "valid": true,
+    "errors": []
+  },
+  "inspectorRun": "recipe-3f1ab6f208ce",
+  "previewUrl": "http://localhost:5173/?recipe=runs/fire-001-a-20261208t075550"
+}

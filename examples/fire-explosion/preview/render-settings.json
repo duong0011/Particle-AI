@@ -1,0 +1,258 @@
+{
+  "recipe": "fire-explosion",
+  "size": [
+    800,
+    600
+  ],
+  "renderer": "babylon-unity",
+  "chrome": "headless, SwiftShader",
+  "mode": "still: 1/60 s steps, Math.random seeded like the inspector capture",
+  "camera": "fit to capture 0–2 s",
+  "shots": [
+    {
+      "file": "t0.017.png",
+      "url": "http://localhost:5173/?recipe=fire-explosion&t=0.017",
+      "t": 0.017,
+      "dt": 0.016666666666666666,
+      "steps": 1,
+      "camera": {
+        "radius": 6.598165163242317,
+        "target": [
+          -0.046094733093692,
+          0.1522967418056588,
+          0.048073529907513964
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 1,
+      "emitters": [
+        {
+          "id": "flash",
+          "alive": 1
+        },
+        {
+          "id": "fire-core",
+          "alive": 0
+        },
+        {
+          "id": "sparks",
+          "alive": 0
+        },
+        {
+          "id": "smoke",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.050.png",
+      "url": "http://localhost:5173/?recipe=fire-explosion&t=0.05",
+      "t": 0.05,
+      "dt": 0.016666666666666666,
+      "steps": 3,
+      "camera": {
+        "radius": 6.598165163242317,
+        "target": [
+          -0.046094733093692,
+          0.1522967418056588,
+          0.048073529907513964
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 31,
+      "emitters": [
+        {
+          "id": "flash",
+          "alive": 1
+        },
+        {
+          "id": "fire-core",
+          "alive": 0
+        },
+        {
+          "id": "sparks",
+          "alive": 30
+        },
+        {
+          "id": "smoke",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.100.png",
+      "url": "http://localhost:5173/?recipe=fire-explosion&t=0.1",
+      "t": 0.1,
+      "dt": 0.016666666666666666,
+      "steps": 6,
+      "camera": {
+        "radius": 6.598165163242317,
+        "target": [
+          -0.046094733093692,
+          0.1522967418056588,
+          0.048073529907513964
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 50,
+      "emitters": [
+        {
+          "id": "flash",
+          "alive": 1
+        },
+        {
+          "id": "fire-core",
+          "alive": 19
+        },
+        {
+          "id": "sparks",
+          "alive": 30
+        },
+        {
+          "id": "smoke",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.150.png",
+      "url": "http://localhost:5173/?recipe=fire-explosion&t=0.15",
+      "t": 0.15,
+      "dt": 0.016666666666666666,
+      "steps": 9,
+      "camera": {
+        "radius": 6.598165163242317,
+        "target": [
+          -0.046094733093692,
+          0.1522967418056588,
+          0.048073529907513964
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 60,
+      "emitters": [
+        {
+          "id": "flash",
+          "alive": 0
+        },
+        {
+          "id": "fire-core",
+          "alive": 19
+        },
+        {
+          "id": "sparks",
+          "alive": 30
+        },
+        {
+          "id": "smoke",
+          "alive": 11
+        }
+      ]
+    },
+    {
+      "file": "t0.300.png",
+      "url": "http://localhost:5173/?recipe=fire-explosion&t=0.3",
+      "t": 0.3,
+      "dt": 0.016666666666666666,
+      "steps": 18,
+      "camera": {
+        "radius": 6.598165163242317,
+        "target": [
+          -0.046094733093692,
+          0.1522967418056588,
+          0.048073529907513964
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 60,
+      "emitters": [
+        {
+          "id": "flash",
+          "alive": 0
+        },
+        {
+          "id": "fire-core",
+          "alive": 19
+        },
+        {
+          "id": "sparks",
+          "alive": 30
+        },
+        {
+          "id": "smoke",
+          "alive": 11
+        }
+      ]
+    },
+    {
+      "file": "t0.600.png",
+      "url": "http://localhost:5173/?recipe=fire-explosion&t=0.6",
+      "t": 0.6,
+      "dt": 0.016666666666666666,
+      "steps": 36,
+      "camera": {
+        "radius": 6.598165163242317,
+        "target": [
+          -0.046094733093692,
+          0.1522967418056588,
+          0.048073529907513964
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 25,
+      "emitters": [
+        {
+          "id": "flash",
+          "alive": 0
+        },
+        {
+          "id": "fire-core",
+          "alive": 3
+        },
+        {
+          "id": "sparks",
+          "alive": 11
+        },
+        {
+          "id": "smoke",
+          "alive": 11
+        }
+      ]
+    },
+    {
+      "file": "t1.000.png",
+      "url": "http://localhost:5173/?recipe=fire-explosion&t=1",
+      "t": 1,
+      "dt": 0.016666666666666666,
+      "steps": 60,
+      "camera": {
+        "radius": 6.598165163242317,
+        "target": [
+          -0.046094733093692,
+          0.1522967418056588,
+          0.048073529907513964
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 11,
+      "emitters": [
+        {
+          "id": "flash",
+          "alive": 0
+        },
+        {
+          "id": "fire-core",
+          "alive": 0
+        },
+        {
+          "id": "sparks",
+          "alive": 0
+        },
+        {
+          "id": "smoke",
+          "alive": 11
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "schemaVersion": "0.1.0",
-  "name": "stylized_fire_explosion_manual_v3",
+  "name": "stylized_fire_explosion_manual_v4",
   "seed": 42,
   "durationSec": 1.2,
   "emitters": [
@@ -8,20 +8,20 @@
       "id": "flash",
       "startSec": 0,
       "burst": { "count": [1, 1] },
-      "lifetimeSec": [0.09, 0.09],
+      "lifetimeSec": [0.12, 0.12],
       "speedMps": [0, 0],
       "shape": { "type": "point", "radius": 0 },
       "gravityMps2": [0, 0, 0],
-      "startSize": [2.3, 2.3],
+      "startSize": [2.55, 2.55],
       "sizeCurve": [[0, 0.65], [0.18, 1], [1, 1.05]],
       "colorGradient": [[0, "#FFFFF0"], [1, "#FFC060"]],
-      "opacityCurve": [[0, 0.9], [0.18, 0.65], [0.42, 0.28], [0.66, 0.08], [1, 0]],
+      "opacityCurve": [[0, 0.9], [0.15, 0.8], [0.35, 0.34], [0.55, 0.13], [0.75, 0.04], [1, 0]],
       "render": { "mode": "billboard", "blend": "additive", "texture": "soft", "sortOrder": 2 },
       "maxParticles": 1
     },
     {
       "id": "fire-core",
-      "startSec": 0.02,
+      "startSec": 0.06,
       "burst": { "count": [15, 19] },
       "lifetimeSec": [0.35, 0.6],
       "speedMps": [1.45, 2.6],
@@ -34,7 +34,7 @@
       "startRotationDeg": [0, 360],
       "angularVelocityDeg": [-90, 90],
       "colorGradient": [[0, "#FFF3B0"], [0.25, "#FFB030"], [0.6, "#FF5A10"], [1, "#8A1A08"]],
-      "opacityCurve": [[0, 0.55], [0.2, 0.7], [0.45, 0.7], [0.75, 0.35], [1, 0]],
+      "opacityCurve": [[0, 0.38], [0.12, 0.52], [0.25, 0.7], [0.45, 0.7], [0.75, 0.35], [1, 0]],
       "render": { "mode": "billboard", "blend": "additive", "texture": "soft", "sortOrder": 1 },
       "maxParticles": 40
     },

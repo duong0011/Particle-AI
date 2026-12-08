@@ -13,7 +13,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { UnityParticleSystem, UnityParticleMaterial, UnityParticleRandomReset } from "./engine/src/index";
 import type { ParticleRecipe, TextureId } from "../../recipe";
-import type { AdapterIssue, PreviewEffect, PreviewHost, RendererAdapter } from "../types";
+import type { AdapterIssue, CameraView, FramePoint, MountOptions, PreviewEffect, PreviewHost, RendererAdapter } from "../types";
 import { toUnityData } from "./toUnityData";
 
 const TEXTURE_URLS: Record<TextureId, string> = {
@@ -34,11 +34,9 @@ function loadTexture(scene: Scene, url: string): Promise<Texture> {
     });
 }
 
-type Sample = [number, number, number, number];
-
 class BabylonUnityEffect implements PreviewEffect {
     public readonly issues: AdapterIssue[];
-    private _fit: { points: Sample[]; time: number } | null = null;
+    private _fit: { points: FramePoint[]; time: number } | null = null;
     private _seen = false;
     private _emptyFor = 0;
     private readonly _observer;
@@ -70,10 +68,34 @@ class BabylonUnityEffect implements PreviewEffect {
         this._emptyFor = 0;
     }
 
+    public seek(tSec: number, dtSec: number): number {
+        // UnityParticleSystem._tick steps updateSpeed × animation ratio / 60 s; still mode holds the ratio at 1.
+        if (Math.abs(dtSec - 1 / 60) > 1e-9) {
+            throw new Error(`babylon-unity steps 1/60 s only, got dt ${dtSec}`);
+        }
+        if (!this._host.still) {
+            throw new Error("seek() needs a host mounted with { still: true }");
+        }
+        const steps = Math.max(0, Math.round(tSec / dtSec));
+        this.restart();
+        for (let k = 0; k < steps; k++) {
+            this._host.scene.render();
+        }
+        if (steps === 0) {
+            // Draw the start without advancing it.
+            this.systems.forEach((ps) => (ps.updateSpeed = 0));
+            this._host.scene.render();
+            this.systems.forEach((ps) => (ps.updateSpeed = 1));
+        }
+        return steps;
+    }
+
     public stats() {
+        const emitters = this.systems.map((ps, i) => ({ id: this._recipe.emitters[i].id, alive: ps.getActiveCount() }));
         return {
-            alive: this.systems.reduce((a, ps) => a + ps.getActiveCount(), 0),
+            alive: emitters.reduce((a, e) => a + e.alive, 0),
             finished: this.systems.every((ps) => !ps.isAlive()),
+            emitters,
         };
     }
 
@@ -94,6 +116,9 @@ class BabylonUnityEffect implements PreviewEffect {
     }
 
     private _afterRender() {
+        if (this._host.still) {
+            return;
+        }
         const dt = this._host.engine.getDeltaTime() / 1000;
         const { alive, finished } = this.stats();
         if (this._fit) {
@@ -113,7 +138,7 @@ class BabylonUnityEffect implements PreviewEffect {
     }
 
     /** Centre and half size of the visible particles (RENDER_PS.md: fit). */
-    private _sample(out: Sample[]) {
+    private _sample(out: FramePoint[]) {
         const p = new Vector3();
         for (const ps of this.systems) {
             const sim = ps.simulation;
@@ -136,27 +161,40 @@ class BabylonUnityEffect implements PreviewEffect {
 class BabylonUnityHost implements PreviewHost {
     public readonly engine: Engine;
     public readonly scene: Scene;
-    public readonly camera: ArcRotateCamera;
-    public autoFit = true;
+    private readonly _orbit: ArcRotateCamera;
+    public readonly autoFit: boolean;
+    /** Frozen-frame review (MountOptions.still): frames are drawn only by BabylonUnityEffect.seek(). */
+    public readonly still: boolean;
     private _effect: BabylonUnityEffect | null = null;
     private readonly _onResize = () => this.engine.resize();
 
-    constructor(private readonly _canvas: HTMLCanvasElement) {
-        // adaptToDeviceRatio (last argument): draw at the screen's pixel ratio, as the library preview does.
-        this.engine = new Engine(_canvas, true, { stencil: true }, true);
+    constructor(
+        private readonly _canvas: HTMLCanvasElement,
+        options: MountOptions
+    ) {
+        this.still = options.still ?? false;
+        this.autoFit = !this.still;
+        // adaptToDeviceRatio (last argument): draw at the screen's pixel ratio, as the library preview does. Still
+        // mode keeps the drawn frame in the buffer so a screenshot always sees it.
+        this.engine = new Engine(_canvas, true, { stencil: true, preserveDrawingBuffer: this.still }, true);
         this.scene = new Scene(this.engine);
         this.scene.clearColor = new Color4(0, 0, 0, 1);
         // Unity's default view: from −Z looking along +Z, FOV 40°, looking down 15°.
-        this.camera = new ArcRotateCamera("cam", -Math.PI / 2, Math.PI / 2 - 15 * DEG, 10, Vector3.Zero(), this.scene);
-        this.camera.fov = 40 * DEG;
-        this.camera.minZ = 0.01;
-        this.camera.lowerRadiusLimit = 0.05;
-        this.camera.wheelDeltaPercentage = 0.02;
-        this.camera.attachControl(_canvas, true);
+        this._orbit = new ArcRotateCamera("cam", -Math.PI / 2, Math.PI / 2 - 15 * DEG, 10, Vector3.Zero(), this.scene);
+        this._orbit.fov = 40 * DEG;
+        this._orbit.minZ = 0.01;
+        this._orbit.lowerRadiusLimit = 0.05;
+        this._orbit.wheelDeltaPercentage = 0.02;
+        this._orbit.attachControl(_canvas, true);
         // Taking the camera by hand stops the fit.
         _canvas.addEventListener("pointerdown", this._cancelFit);
         _canvas.addEventListener("wheel", this._cancelFit, { passive: true });
-        this.engine.runRenderLoop(() => this.scene.render());
+        if (this.still) {
+            // Every frame advances 1/60 s of simulation, whatever the real frame time.
+            this.scene.getAnimationRatio = () => 1;
+        } else {
+            this.engine.runRenderLoop(() => this.scene.render());
+        }
         window.addEventListener("resize", this._onResize);
     }
 
@@ -194,7 +232,17 @@ class BabylonUnityHost implements PreviewHost {
     }
 
     /** Camera on the sampled particles: centre = mean, radius = 92nd percentile of distance + half size. */
-    public frame(points: Sample[]) {
+    public camera(): CameraView {
+        const t = this._orbit.target;
+        return { radius: this._orbit.radius, target: [t.x, t.y, t.z] };
+    }
+
+    public setCamera(view: CameraView): void {
+        this._orbit.target.set(view.target[0], view.target[1], view.target[2]);
+        this._orbit.radius = view.radius;
+    }
+
+    public frame(points: FramePoint[]) {
         if (!points.length) {
             return;
         }
@@ -202,9 +250,9 @@ class BabylonUnityHost implements PreviewHost {
         const d = points.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) + p[3]).sort((a, b) => a - b);
         const r = Math.max(0.05, d[Math.min(d.length - 1, Math.floor(d.length * 0.92))]);
         const aspect = this.engine.getRenderWidth() / Math.max(1, this.engine.getRenderHeight());
-        const half = Math.atan(Math.tan(this.camera.fov / 2) * Math.min(1, aspect));
-        this.camera.target.set(c[0], c[1], c[2]);
-        this.camera.radius = (r / Math.sin(half)) * 1.1;
+        const half = Math.atan(Math.tan(this._orbit.fov / 2) * Math.min(1, aspect));
+        this._orbit.target.set(c[0], c[1], c[2]);
+        this._orbit.radius = (r / Math.sin(half)) * 1.1;
     }
 
     public dispose(): void {
@@ -219,5 +267,5 @@ class BabylonUnityHost implements PreviewHost {
 export const babylonUnityAdapter: RendererAdapter = {
     id: "babylon-unity",
     label: "Babylon.js + Unity-style particle engine (babylon-PS-test)",
-    mount: async (canvas) => new BabylonUnityHost(canvas),
+    mount: async (canvas, options = {}) => new BabylonUnityHost(canvas, options),
 };

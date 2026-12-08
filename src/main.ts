@@ -2,12 +2,23 @@
 //   /?recipe=fire-explosion             → /recipes/fire-explosion.json, renderer babylon-unity
 //   /?recipe=…&renderer=<id>            → another renderer from src/renderers/index.ts
 // Drag to orbit, wheel to zoom. The effect replays by itself. window.preview holds the live objects for the console.
+//
+// Still mode, for reviews and screenshots that must repeat exactly:
+//   /?recipe=…&t=0.3[&camera=radius,x,y,z]
+// steps the simulation at 1/60 s with Math.random seeded as the inspector's capture does (same particles as
+// `npm run inspect -- capture` for the recipe seed), draws the frame at t and stops. Without camera= the camera is
+// fitted to the particles of the first 2 s of that same capture. window.preview.still reports t, steps, the camera
+// and live particles per emitter; the overlay is hidden unless there is an error.
 import { checkRecipe, type ParticleRecipe } from "./recipe";
-import { renderers, DEFAULT_RENDERER, type PreviewEffect } from "./renderers";
+import { renderers, DEFAULT_RENDERER, type CameraView, type FramePoint, type PreviewEffect } from "./renderers";
+import { captureRecipe, DEFAULT_DT } from "./inspector/capture/capture";
+import { mathRandomSeed, mulberry32 } from "./inspector/capture/random";
 
 const params = new URLSearchParams(location.search);
 const recipeName = params.get("recipe") ?? "fire-explosion";
 const rendererId = params.get("renderer") ?? DEFAULT_RENDERER;
+const stillAt = params.get("t");
+const cameraParam = params.get("camera");
 
 const canvas = document.getElementById("view") as HTMLCanvasElement;
 const overlay = document.getElementById("overlay") as HTMLDivElement;
@@ -22,8 +33,42 @@ function line(text: string, cls = "") {
     return div;
 }
 
-const preview: { ready: boolean; recipe?: ParticleRecipe; effect?: PreviewEffect; errors: string[] } = { ready: false, errors: [] };
+interface Still {
+    t: number;
+    dt: number;
+    steps: number;
+    camera: CameraView;
+    cameraSource: "url" | "fit to capture 0–2 s";
+    alive: number;
+    emitters: { id: string; alive: number }[];
+}
+const preview: { ready: boolean; recipe?: ParticleRecipe; effect?: PreviewEffect; still?: Still; errors: string[] } = { ready: false, errors: [] };
 Object.assign(window, { preview });
+
+function parseCamera(text: string): CameraView {
+    const v = text.split(",").map(Number);
+    if (v.length !== 4 || !v.every(Number.isFinite) || !(v[0] > 0)) {
+        throw new Error(`camera must be radius,x,y,z, got "${text}"`);
+    }
+    return { radius: v[0], target: [v[1], v[2], v[3]] };
+}
+
+/** The particles the live fit would sample (first 2 s), taken from a seeded headless capture so it is repeatable. */
+function fitPoints(recipe: ParticleRecipe): FramePoint[] {
+    const capture = captureRecipe(recipe, { dt: DEFAULT_DT, maxSec: 2 });
+    const points: FramePoint[] = [];
+    for (const step of capture.samples) {
+        for (const e of step.emitters) {
+            for (const p of e.particles ?? []) {
+                const size = Math.max(...p.size.map(Math.abs));
+                if (size > 0 && p.rgba[3] > 0) {
+                    points.push([p.pos[0], p.pos[1], p.pos[2], size / 2]);
+                }
+            }
+        }
+    }
+    return points;
+}
 
 async function run() {
     const adapter = renderers[rendererId];
@@ -50,6 +95,43 @@ async function run() {
         return;
     }
     const recipe = input as ParticleRecipe;
+    if (stillAt !== null) {
+        const t = Number(stillAt);
+        if (!(t >= 0 && t <= 60)) {
+            throw new Error(`t must be seconds in [0, 60], got "${stillAt}"`);
+        }
+        overlay.style.display = "none";
+        const host = await adapter.mount(canvas, { still: true });
+        const effect = await host.load(recipe);
+        if (cameraParam) {
+            host.setCamera(parseCamera(cameraParam));
+        } else {
+            host.frame(fitPoints(recipe));
+        }
+        const original = Math.random;
+        Math.random = mulberry32(mathRandomSeed(recipe.seed));
+        let steps: number;
+        try {
+            steps = effect.seek(t, DEFAULT_DT);
+        } finally {
+            Math.random = original;
+        }
+        const s = effect.stats();
+        preview.still = {
+            t,
+            dt: DEFAULT_DT,
+            steps,
+            camera: host.camera(),
+            cameraSource: cameraParam ? "url" : "fit to capture 0–2 s",
+            alive: s.alive,
+            emitters: s.emitters,
+        };
+        for (const i of effect.issues) {
+            console.warn(`${i.emitterId}: ${i.field}: ${i.severity}: ${i.note}`);
+        }
+        Object.assign(preview, { recipe, effect, host, ready: true });
+        return;
+    }
     const host = await adapter.mount(canvas);
     const effect = await host.load(recipe);
     Object.assign(preview, { recipe, effect, host, ready: true });
@@ -69,6 +151,7 @@ async function run() {
 run().catch((err: unknown) => {
     const message = err instanceof Error ? err.message : String(err);
     preview.errors.push(message);
+    overlay.style.display = "";
     line(message, "error");
     console.error(err);
 });

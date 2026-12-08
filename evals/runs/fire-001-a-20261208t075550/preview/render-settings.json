@@ -1,0 +1,436 @@
+{
+  "recipe": "runs/fire-001-a-20261208t075550",
+  "size": [
+    800,
+    600
+  ],
+  "renderer": "babylon-unity",
+  "chrome": "headless, SwiftShader",
+  "mode": "still: 1/60 s steps, Math.random seeded like the inspector capture",
+  "camera": "fit to capture 0–2 s",
+  "shots": [
+    {
+      "file": "t0.017.png",
+      "url": "http://127.0.0.1:5174/?recipe=runs/fire-001-a-20261208t075550&t=0.017",
+      "t": 0.017,
+      "dt": 0.016666666666666666,
+      "steps": 1,
+      "camera": {
+        "radius": 8.552720843090269,
+        "target": [
+          -0.11873595704681732,
+          0.44266515590089744,
+          -0.0775907375883232
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 5,
+      "emitters": [
+        {
+          "id": "impact-flash",
+          "alive": 5
+        },
+        {
+          "id": "fire-lobes",
+          "alive": 0
+        },
+        {
+          "id": "hot-interior",
+          "alive": 0
+        },
+        {
+          "id": "rising-flame",
+          "alive": 0
+        },
+        {
+          "id": "secondary-sparks",
+          "alive": 0
+        },
+        {
+          "id": "drifting-embers",
+          "alive": 0
+        },
+        {
+          "id": "cooling-smoke",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.050.png",
+      "url": "http://127.0.0.1:5174/?recipe=runs/fire-001-a-20261208t075550&t=0.05",
+      "t": 0.05,
+      "dt": 0.016666666666666666,
+      "steps": 3,
+      "camera": {
+        "radius": 8.552720843090269,
+        "target": [
+          -0.11873595704681732,
+          0.44266515590089744,
+          -0.0775907375883232
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 70,
+      "emitters": [
+        {
+          "id": "impact-flash",
+          "alive": 5
+        },
+        {
+          "id": "fire-lobes",
+          "alive": 46
+        },
+        {
+          "id": "hot-interior",
+          "alive": 19
+        },
+        {
+          "id": "rising-flame",
+          "alive": 0
+        },
+        {
+          "id": "secondary-sparks",
+          "alive": 0
+        },
+        {
+          "id": "drifting-embers",
+          "alive": 0
+        },
+        {
+          "id": "cooling-smoke",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.100.png",
+      "url": "http://127.0.0.1:5174/?recipe=runs/fire-001-a-20261208t075550&t=0.1",
+      "t": 0.1,
+      "dt": 0.016666666666666666,
+      "steps": 6,
+      "camera": {
+        "radius": 8.552720843090269,
+        "target": [
+          -0.11873595704681732,
+          0.44266515590089744,
+          -0.0775907375883232
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 96,
+      "emitters": [
+        {
+          "id": "impact-flash",
+          "alive": 5
+        },
+        {
+          "id": "fire-lobes",
+          "alive": 46
+        },
+        {
+          "id": "hot-interior",
+          "alive": 19
+        },
+        {
+          "id": "rising-flame",
+          "alive": 0
+        },
+        {
+          "id": "secondary-sparks",
+          "alive": 26
+        },
+        {
+          "id": "drifting-embers",
+          "alive": 0
+        },
+        {
+          "id": "cooling-smoke",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.150.png",
+      "url": "http://127.0.0.1:5174/?recipe=runs/fire-001-a-20261208t075550&t=0.15",
+      "t": 0.15,
+      "dt": 0.016666666666666666,
+      "steps": 9,
+      "camera": {
+        "radius": 8.552720843090269,
+        "target": [
+          -0.11873595704681732,
+          0.44266515590089744,
+          -0.0775907375883232
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 102,
+      "emitters": [
+        {
+          "id": "impact-flash",
+          "alive": 1
+        },
+        {
+          "id": "fire-lobes",
+          "alive": 46
+        },
+        {
+          "id": "hot-interior",
+          "alive": 19
+        },
+        {
+          "id": "rising-flame",
+          "alive": 10
+        },
+        {
+          "id": "secondary-sparks",
+          "alive": 26
+        },
+        {
+          "id": "drifting-embers",
+          "alive": 0
+        },
+        {
+          "id": "cooling-smoke",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.300.png",
+      "url": "http://127.0.0.1:5174/?recipe=runs/fire-001-a-20261208t075550&t=0.3",
+      "t": 0.3,
+      "dt": 0.016666666666666666,
+      "steps": 18,
+      "camera": {
+        "radius": 8.552720843090269,
+        "target": [
+          -0.11873595704681732,
+          0.44266515590089744,
+          -0.0775907375883232
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 129,
+      "emitters": [
+        {
+          "id": "impact-flash",
+          "alive": 0
+        },
+        {
+          "id": "fire-lobes",
+          "alive": 46
+        },
+        {
+          "id": "hot-interior",
+          "alive": 13
+        },
+        {
+          "id": "rising-flame",
+          "alive": 20
+        },
+        {
+          "id": "secondary-sparks",
+          "alive": 26
+        },
+        {
+          "id": "drifting-embers",
+          "alive": 2
+        },
+        {
+          "id": "cooling-smoke",
+          "alive": 22
+        }
+      ]
+    },
+    {
+      "file": "t0.600.png",
+      "url": "http://127.0.0.1:5174/?recipe=runs/fire-001-a-20261208t075550&t=0.6",
+      "t": 0.6,
+      "dt": 0.016666666666666666,
+      "steps": 36,
+      "camera": {
+        "radius": 8.552720843090269,
+        "target": [
+          -0.11873595704681732,
+          0.44266515590089744,
+          -0.0775907375883232
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 98,
+      "emitters": [
+        {
+          "id": "impact-flash",
+          "alive": 0
+        },
+        {
+          "id": "fire-lobes",
+          "alive": 26
+        },
+        {
+          "id": "hot-interior",
+          "alive": 0
+        },
+        {
+          "id": "rising-flame",
+          "alive": 18
+        },
+        {
+          "id": "secondary-sparks",
+          "alive": 20
+        },
+        {
+          "id": "drifting-embers",
+          "alive": 12
+        },
+        {
+          "id": "cooling-smoke",
+          "alive": 22
+        }
+      ]
+    },
+    {
+      "file": "t1.000.png",
+      "url": "http://127.0.0.1:5174/?recipe=runs/fire-001-a-20261208t075550&t=1",
+      "t": 1,
+      "dt": 0.016666666666666666,
+      "steps": 60,
+      "camera": {
+        "radius": 8.552720843090269,
+        "target": [
+          -0.11873595704681732,
+          0.44266515590089744,
+          -0.0775907375883232
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 34,
+      "emitters": [
+        {
+          "id": "impact-flash",
+          "alive": 0
+        },
+        {
+          "id": "fire-lobes",
+          "alive": 0
+        },
+        {
+          "id": "hot-interior",
+          "alive": 0
+        },
+        {
+          "id": "rising-flame",
+          "alive": 0
+        },
+        {
+          "id": "secondary-sparks",
+          "alive": 0
+        },
+        {
+          "id": "drifting-embers",
+          "alive": 12
+        },
+        {
+          "id": "cooling-smoke",
+          "alive": 22
+        }
+      ]
+    },
+    {
+      "file": "t1.500.png",
+      "url": "http://127.0.0.1:5174/?recipe=runs/fire-001-a-20261208t075550&t=1.5",
+      "t": 1.5,
+      "dt": 0.016666666666666666,
+      "steps": 90,
+      "camera": {
+        "radius": 8.552720843090269,
+        "target": [
+          -0.11873595704681732,
+          0.44266515590089744,
+          -0.0775907375883232
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 22,
+      "emitters": [
+        {
+          "id": "impact-flash",
+          "alive": 0
+        },
+        {
+          "id": "fire-lobes",
+          "alive": 0
+        },
+        {
+          "id": "hot-interior",
+          "alive": 0
+        },
+        {
+          "id": "rising-flame",
+          "alive": 0
+        },
+        {
+          "id": "secondary-sparks",
+          "alive": 0
+        },
+        {
+          "id": "drifting-embers",
+          "alive": 3
+        },
+        {
+          "id": "cooling-smoke",
+          "alive": 19
+        }
+      ]
+    },
+    {
+      "file": "t2.000.png",
+      "url": "http://127.0.0.1:5174/?recipe=runs/fire-001-a-20261208t075550&t=2",
+      "t": 2,
+      "dt": 0.016666666666666666,
+      "steps": 120,
+      "camera": {
+        "radius": 8.552720843090269,
+        "target": [
+          -0.11873595704681732,
+          0.44266515590089744,
+          -0.0775907375883232
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 6,
+      "emitters": [
+        {
+          "id": "impact-flash",
+          "alive": 0
+        },
+        {
+          "id": "fire-lobes",
+          "alive": 0
+        },
+        {
+          "id": "hot-interior",
+          "alive": 0
+        },
+        {
+          "id": "rising-flame",
+          "alive": 0
+        },
+        {
+          "id": "secondary-sparks",
+          "alive": 0
+        },
+        {
+          "id": "drifting-embers",
+          "alive": 0
+        },
+        {
+          "id": "cooling-smoke",
+          "alive": 6
+        }
+      ]
+    }
+  ]
+}
