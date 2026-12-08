@@ -22,7 +22,7 @@ function load(path: string): ParticleRecipe {
 }
 
 const fixture = (name: string) => load(join("src", "inspector", "tests", "fixtures", `${name}.json`));
-const fire = load(join("public", "recipes", "fire-explosion.json"));
+const fire = load(join("src", "inspector", "tests", "fixtures", "fire-explosion-v3.json"));
 
 /**
  * One emitter "e": a burst of `count` at t = 0, point shape, no gravity, fading opacity (so R2 stays quiet).

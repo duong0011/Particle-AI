@@ -9,7 +9,9 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "inspect": "tsx src/inspector/node/cli.ts",
-    "test": "tsx --test src/inspector/tests/*.test.ts"
+    "test": "tsx --test src/inspector/tests/*.test.ts",
+    "generate": "tsx src/harness/generate.ts",
+    "screenshot": "tsx src/harness/screenshot.ts"
   },
   "dependencies": {
     "@babylonjs/core": "9.38.0"

@@ -16,7 +16,7 @@ function load(path: string): ParticleRecipe {
     return input as ParticleRecipe;
 }
 const fixture = (name: string) => load(join(ROOT, "src/inspector/tests/fixtures", `${name}.json`));
-const fireExplosion = load(join(ROOT, "public/recipes/fire-explosion.json"));
+const fireExplosion = load(join(ROOT, "src/inspector/tests/fixtures/fire-explosion-v3.json"));
 
 type Of<T extends CaptureEvent["type"]> = Extract<CaptureEvent, { type: T }>;
 const ofType = <T extends CaptureEvent["type"]>(c: CaptureResult, type: T, emitter?: string) =>

@@ -45,6 +45,7 @@ export interface EmitterRecipe {
     angularVelocityDeg?: Range;
     colorGradient: ColorKey[];
     opacityCurve: CurveKey[];
+    /** lengthScale (stretched only): streak length as a multiple of the particle's size (Unity Renderer.lengthScale). */
     render: { mode: RenderMode; lengthScale?: number; blend: BlendMode; texture: TextureId; sortOrder?: number };
     maxParticles: number;
 }

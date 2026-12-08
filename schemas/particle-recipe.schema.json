@@ -1,0 +1,317 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ParticleRecipe 0.1.0 (structured-output form: optional fields are null when unused)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "enum": [
+        "0.1.0"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "seed": {
+      "type": "number"
+    },
+    "durationSec": {
+      "type": "number"
+    },
+    "emitters": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "startSec": {
+            "type": "number"
+          },
+          "durationSec": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "burst": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "count": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                },
+                "required": [
+                  "count"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ratePerSec": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "lifetimeSec": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "speedMps": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "shape": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "point",
+                  "sphere",
+                  "hemisphere",
+                  "cone"
+                ]
+              },
+              "radius": {
+                "type": "number"
+              },
+              "angleDeg": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "radius",
+              "angleDeg"
+            ]
+          },
+          "gravityMps2": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "drag": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "noise": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "strength": {
+                    "type": "number"
+                  },
+                  "frequency": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "strength",
+                  "frequency"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startSize": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "sizeCurve": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "minItems": 1
+          },
+          "startRotationDeg": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "angularVelocityDeg": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "colorGradient": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              }
+            }
+          },
+          "opacityCurve": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "minItems": 1,
+            "maxItems": 8
+          },
+          "render": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "billboard",
+                  "stretched"
+                ]
+              },
+              "lengthScale": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "blend": {
+                "type": "string",
+                "enum": [
+                  "additive",
+                  "alpha"
+                ]
+              },
+              "texture": {
+                "type": "string",
+                "enum": [
+                  "soft",
+                  "default"
+                ]
+              },
+              "sortOrder": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "mode",
+              "lengthScale",
+              "blend",
+              "texture",
+              "sortOrder"
+            ]
+          },
+          "maxParticles": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "startSec",
+          "durationSec",
+          "burst",
+          "ratePerSec",
+          "lifetimeSec",
+          "speedMps",
+          "shape",
+          "gravityMps2",
+          "drag",
+          "noise",
+          "startSize",
+          "sizeCurve",
+          "startRotationDeg",
+          "angularVelocityDeg",
+          "colorGradient",
+          "opacityCurve",
+          "render",
+          "maxParticles"
+        ]
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "name",
+    "seed",
+    "durationSec",
+    "emitters"
+  ]
+}

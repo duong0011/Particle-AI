@@ -8,13 +8,14 @@ import { checkRecipe, type ParticleRecipe } from "../../recipe";
 import { captureRecipe } from "../capture/capture";
 import { ROOT } from "../node/store";
 
-function loadRecipe(name: string): ParticleRecipe {
-    const input: unknown = JSON.parse(readFileSync(join(ROOT, "public", "recipes", `${name}.json`), "utf8"));
+function loadFixture(name: string): ParticleRecipe {
+    const input: unknown = JSON.parse(readFileSync(join(ROOT, "src", "inspector", "tests", "fixtures", `${name}.json`), "utf8"));
     assert.deepEqual(checkRecipe(input), []);
     return input as ParticleRecipe;
 }
 
-const recipe = loadRecipe("fire-explosion");
+// Frozen copy of fire-explosion v3: tuning public/recipes/fire-explosion.json must not move pinned numbers.
+const recipe = loadFixture("fire-explosion-v3");
 
 /** Every particle id seen per emitter. */
 function births(capture: ReturnType<typeof captureRecipe>): Map<string, Set<number>> {

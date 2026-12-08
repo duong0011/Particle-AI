@@ -15,7 +15,7 @@ import { OVERVIEW_BUDGET, renderMarkdown, renderOverview } from "../report/rende
 import { ROOT } from "../node/store";
 import type { CaptureResult } from "../schema";
 
-const fire = JSON.parse(readFileSync(join(ROOT, "public", "recipes", "fire-explosion.json"), "utf8")) as ParticleRecipe;
+const fire = JSON.parse(readFileSync(join(ROOT, "src", "inspector", "tests", "fixtures", "fire-explosion-v3.json"), "utf8")) as ParticleRecipe;
 assert.deepEqual(checkRecipe(fire), []);
 
 function runInfo(c: CaptureResult, id: string): ReportRun {
