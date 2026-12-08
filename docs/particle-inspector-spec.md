@@ -57,7 +57,8 @@ them, what the recipe declares, hypotheses, and unknowns.
 | Randomness: module-wide `SeedRandom`, `StartRandom` (xorshift32) shared by every system, reseeded by `UnityParticleRandomReset(seed)`; per-system `_random` seeded from `main.randomSeed`; and **13 calls to `Math.random()`**, including burst counts, burst probability, random start delay and linked random. A recipe `seed` alone does not make runs repeat. | `unityParticleSimulation.ts`, `unityRandom.ts` |
 | Because the shared generators are consumed in order, stepping emitters in a different order changes their values. The preview creates (and therefore steps) systems in recipe order. | `adapter.ts` `load()` |
 | Death in recipe v0.1.0 is lifetime expiry only (`_cleanup`, float32 edge). No collisions, no sub-emitters, ring buffer off, emitter never moves. | `adapter.ts` `toUnityData` |
-| When `count` reaches `maxParticles`, burst particles are added to `_accumulator` and may spawn on a later step rather than being dropped. To be confirmed by a fixture in M2. | `_emit` |
+| When `count` reaches `maxParticles`, burst particles stay in `_accumulator` and spawn on later steps as room frees up; they are not dropped. Confirmed in M1: a burst of 50 into a cap of 20 spawns 20, 20, then 10. | `_emit` |
+| Particles are removed only in `_cleanup`, at the start of an update and before emission, so every particle is alive at the end of the step it was born in and is observed at least once (confirmed in M1 with 0.005 s lifetimes at dt 1/60). | `_lunaUpdate` |
 | Gradient colours stay sRGB 0–1; `color[4u+3]` is the simulation alpha (start colour × gradient alpha), not final on-screen opacity. | `adapter.ts` `gradientOf` |
 | No test runner, no Node TS runner, no `CLAUDE.md` in the repo. | `package.json` |
 | The current visual review workflow is outside this repo: the user's global `codex-visual-review` skill sends screenshots/video to Codex. | `~/.claude/skills/codex-visual-review` |
@@ -153,14 +154,19 @@ Scripts: `"inspect": "tsx src/inspector/node/cli.ts"`, `"test": "tsx --test src/
 | Field | Meaning |
 |---|---|
 | `schema` | `"ps-inspector/2"` |
-| `run_id` | `<recipe-name>-<12 hex of input hash>`; equal inputs give the same id |
+| `run_id` | `<recipe file stem>-<12 hex>` over recipe JSON, seed, `dt`, `maxSec`, `maxSampleBytes` and `code_hash`; equal inputs give the same id |
 | `recipe` | name, path, `schemaVersion`, SHA-256 of canonical JSON |
-| `engine` | contents hash of `engine/BUILD.txt` + `SOURCE.md` change log, `@babylonjs/core` version |
-| `adapter_hash` | SHA-256 of `toUnityData.ts` |
-| `inspector_version` | capture + analyzer version string |
+| `engine` | `build_sha256` (`engine/BUILD.txt`), `source_sha256` (`engine/src/unity`), `babylon_core` version |
+| `adapter_sha256` | SHA-256 of `toUnityData.ts` |
+| `code_hash` | one hash over `toUnityData.ts`, engine `BUILD.txt`, `SOURCE.md`, `src/unity`, `src/inspector/capture`, `schema.ts` |
+| `capture_version` | label of the capture code (`code_hash` is what invalidates) |
 | `git` | `HEAD` and a dirty flag (informational; hashes above are what invalidate) |
 | `seed`, `seed_control` | recipe seed (or override) and how randomness was controlled |
-| `dt_s`, `steps`, `capture_window_s`, `truncated` | time model and coverage |
+| `dt_s`, `max_s`, `steps`, `capture_window_s`, `truncated` | time model and coverage |
+| `particle_stride`, `max_sample_bytes` | size limit (6.2) |
+| `emitters` | per emitter: `max_particles`, `births`, `deaths`, `alive_at_end`, `unobserved`, `peak_alive`, `peak_t_s`, `first_birth_t_s`, `last_death_by_t_s`, `saturated_steps` |
+| `events` | number of lines in `events.ndjson` |
+| `files` | bytes of each data file |
 | `time_origin` | `"play()"`: t = 0 is the effect start; emitter `startSec` is relative to it |
 | `space` | `"world, metres, Y-up"`; emitter at origin, not moving |
 | `colour_space` | `"sRGB 0–1 (simulation colour, not final pixels)"` |
@@ -168,10 +174,15 @@ Scripts: `"inspect": "tsx src/inspector/node/cli.ts"`, `"test": "tsx --test src/
 | `limitations` | fixed list plus run-specific ones (section 6.4) |
 | `capture_ms` | wall time of the capture |
 
+Run folder: `recipe.json` (the exact input), `unity-data.json` (what `toUnityData` produced per emitter: the
+"declared" side next to the recipe), `samples.ndjson`, `events.ndjson`, `manifest.json`. The folder is written under a
+temporary name and renamed into place, manifest last, so a folder with a manifest is complete. The newest 50 runs are
+kept; older ones are deleted after each capture.
+
 ### 6.2 Samples (`samples.ndjson`)
 
-One line per step: `{ "step", "t_s", "emitters": [{ "id", "alive", "particles": [...] }] }`. Every live particle, every
-step:
+One line per step: `{ "step", "t_s", "emitters": [{ "id", "alive", "active", "particles": [...] | null }] }`. Every live
+particle in birth order, every step (`null`: step skipped by the size limit):
 
 | Field | Source | Note |
 |---|---|---|
@@ -184,23 +195,31 @@ step:
 | `rot_z_rad` | `rotation[3u+2]` | billboard spin |
 | `rgba` | `color[4u…]` | sRGB, simulation alpha |
 
-Round floats to 6 significant digits on write. Volume check: `fire-explosion` is ~120 particles × ~80 steps, well under
-1 MB. If a recipe would exceed `maxSampleBytes` (default 50 MB), keep every step's aggregates and all events but record
-particles only every k-th step, and state it as a limitation. Do not silently sample.
+Floats are rounded to 6 significant digits. Volume: `fire-explosion` is 2,141 particle samples, 475 KB (222 bytes
+each). Size limit: before the capture, `k = ceil(Σ maxParticles × steps × 250 B / maxSampleBytes)` (default 50 MB,
+`--max-sample-mb`); particles are recorded on steps 1, 1+k, 1+2k…, alive counts and events on every step, and a
+limitation says so. The estimate is pessimistic (every emitter full at every step), so it is known up front.
 
 ### 6.3 Events (`events.ndjson`)
 
-Derived by comparing the ID sets of consecutive steps, per emitter:
+Derived inside the capture loop from the full particle state of consecutive steps, per emitter, so they are exact
+even when the size limit skips particle samples. Ordered by step, then death, unobserved, emitter_start, birth,
+saturation, emitter_end, then emitter order and id.
 
-- **birth**: id present at step k, absent at k−1. `t_s = t_k − age_s` (the engine gives burst particles a sub-step
-  age). Payload: initial `pos`, `vel`, `size`, `rgba`, `lifetime_s`.
-- **death**: id present at k−1, absent at k. Time is the interval `(t_{k−1}, t_k]`. `reason: "lifetime"` when
-  `age_last + dt ≥ lifetime_s` (within float32 tolerance), otherwise `"unknown"`. Payload: last observed state.
-- **emitter_start / emitter_end**: first birth, and the step where `isActive` becomes false.
-- **saturation**: a step where `alive == maxParticles` (one event per contiguous interval).
+- **birth**: id present at step k, absent at k−1. `t_s = t_k − age_s` (burst particles carry a sub-step age, so a
+  burst at `startSec` reads exactly `startSec`). Payload `first`: the particle at the end of its first step.
+- **death**: id present at k−1, absent at k; it happened in `t_range_s = (t_{k−1}, t_k]`. `reason: "lifetime"` when
+  `age_last + dt ≥ lifetime_s` within `1e-5 + 1e-5·lifetime`, else `"unknown"`. `t_expected_s` = birth time +
+  lifetime for lifetime deaths. Payload `last`: the particle at the end of its last step.
+- **emitter_start**: at the step of the first birth; `t_s` = that birth's time.
+- **emitter_end**: the step in which `isActive` turned false (`t_range_s`).
+- **saturation**: one event per run of steps with `alive ≥ maxParticles`: first step, `t_range_s`, number of steps.
+  A cap that is merely reached also counts (the 1-particle flash at cap 1 is "saturated" for its whole life); R3
+  decides whether it matters.
+- **unobserved**: a gap in an emitter's birth-counter sequence: ids that existed but were never seen at a step, with
+  the step range they were born in. Not expected with this engine (see section 2), but detected, not assumed.
 
-Particles born and removed within one step are invisible to this method. Flag the risk when the recipe's
-`lifetimeSec[0] < 2·dt` (finding R5).
+Births − deaths up to each step equal the engine's alive count at that step (tested for every fixture).
 
 ### 6.4 Standing limitations (always reported)
 
@@ -284,9 +303,9 @@ Thresholds live in one config object, overridable per recipe via CLI flag or `in
 |---|---|---|---|
 | R1 conformance mismatch | any 7.1 check is `mismatch` | high | none; points at adapter/engine or a wrong expectation |
 | R2 abrupt end | ≥ 25% of an emitter's deaths have visible proxy ≥ 0.25 × its peak | medium | intended pops/flashes |
-| R3 saturation | alive reached `maxParticles` while emission was due | medium | intentional cap; note deferred spawns |
+| R3 saturation | a saturation event during which emission was due (rate active, or a burst still in the accumulator: births at a later step than the burst) | medium | intentional cap; say the excess was deferred, not dropped |
 | R4 motion discontinuity | same-id velocity jump beyond bound (7.3), not at birth | medium | noise at high strength |
-| R5 missed-event risk | `lifetimeSec[0] < 2·dt` | info | use a smaller `--dt` |
+| R5 unobserved particles | coverage `unobserved > 0` | info | none expected with this engine; would mean a change in it |
 | R6 silent emitter | zero births | high | burst count range includes 0 |
 | R7 truncated capture | `maxSec` reached before the effect ended | info | looping recipes (not in v0.1.0) |
 
@@ -411,7 +430,7 @@ samples when it changes, without recapturing. Keep the newest 50 runs; delete ol
 | Fixture | Expected |
 |---|---|
 | burst `[100,100]`, `maxParticles 100` | exactly 100 births at `startSec` (± 1 step), 0 conformance mismatches |
-| burst `[50,50]`, `maxParticles 20` | R3; documents whether the 30 extra spawn later (accumulator) |
+| burst `[50,50]`, `maxParticles 20` | births 20, 20, 10 (deferred, not dropped); one saturation event; R3 in M2 |
 | `ratePerSec 30`, 1 s | 30 ± 1 births, even spacing |
 | rate 60, lifetime 0.5 (steady state) | births and deaths both counted exactly while alive stays flat |
 | speed `[2,2]`, gravity 0, drag 0, `point` | speed 2, acceleration ≈ 0 |
@@ -419,7 +438,7 @@ samples when it changes, without recapturing. Keep the newest 50 runs; delete ol
 | drag 2, gravity 0 | speed falls 2 m/s per s and stops at 0 |
 | staggered lifetimes `[0.1, 1.0]`, many particles | every id's trajectory continuous (no jumps from swap-remove) |
 | opacity `[[0,1],[1,1]]` vs `[[0,1],[1,0]]` | R2 on the first only |
-| lifetime `[0.01, 0.01]`, dt 1/60 | R5 |
+| lifetime `[0.005, 0.005]`, rate 120, dt 1/60 | all 60 particles seen exactly once, 0 unobserved |
 | burst `[0,0]` | R6, no NaN, report still renders |
 | `hemisphere` / `cone 20°` | initial directions in upper half-space / within 20° |
 | same recipe + seed twice | identical `samples.ndjson` bytes |
@@ -464,6 +483,21 @@ matches; preview unchanged.
 
 **M1 — capture store.** Manifest, samples, events, run ids, cache reuse, limits.
 Exit: 13.1 count/identity fixtures pass.
+
+*M1 done 2026-12-08.* Results:
+- Events (6.3) are derived inside the capture loop (`src/inspector/capture/events.ts`); per-emitter coverage is in the
+  manifest. `fire-explosion`: 131 events, births = deaths per emitter (1 / 18 / 31 / 11), 0 unobserved.
+- Run folder adds `recipe.json`, `unity-data.json`, `events.ndjson`; atomic write, cache reuse only for complete
+  folders, retention of 50 runs (stale `.tmp-` folders removed after 10 minutes).
+- Size limit with `--max-sample-mb`; events and alive counts are identical with and without it (tested).
+- Fixtures in `src/inspector/tests/fixtures/`: `burst-100`, `capacity`, `rate-30`, `steady`, `staggered`,
+  `short-life`, `empty`. `npm test`: 24 checks, including births − deaths = alive at every step for every fixture,
+  exact burst count and timing, deferred capacity spawns, rate spacing, swap-remove continuity, sub-step lifetimes,
+  truncation, size limit, unobserved-id detection, unknown-reason deaths, run-id sensitivity, retention, and the CLI
+  end to end (files, cache, byte-identical `--force`, exit codes 1 and 2).
+- Parity page still identical; `samples.ndjson` for `fire-explosion` is byte-identical to M0's.
+- Not done here (by plan): motion/lifecycle fixtures of 13.1 (constant velocity, gravity, drag, shapes, opacity) belong
+  to the M2 analyzers they test.
 
 **M2 — analyzers and findings.** Section 7–8, evidence index.
 Exit: 13.1 and 13.2 pass; `fire-explosion` conformance clean or each mismatch explained in the report.

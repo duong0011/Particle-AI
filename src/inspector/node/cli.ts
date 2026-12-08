@@ -1,20 +1,21 @@
 // Particle inspector CLI.  npm run inspect -- <command> [options]
-// M0: capture only. The other commands of docs/particle-inspector-spec.md section 10 come with M1–M4.
+// M1: capture only. The other commands of docs/particle-inspector-spec.md section 10 come with M2–M4.
 //
-//   capture --recipe <name|path> [--seed n] [--dt 1/60] [--max-sec s] [--force]
+//   capture --recipe <name|path> [--seed n] [--dt 1/60] [--max-sec s] [--max-sample-mb n] [--force]
+//
+// Writes .inspector/runs/<run-id>/: manifest.json, recipe.json, unity-data.json, samples.ndjson, events.ndjson.
 //
 // Exit codes: 0 ok, 1 invalid recipe, 2 bad arguments, 3 unknown run or emitter.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { checkRecipe, type ParticleRecipe } from "../../recipe";
-import { captureRecipe, defaultMaxSec, DEFAULT_DT } from "../capture/capture";
-import type { CaptureResult } from "../schema";
-import { codeHash, readManifest, recipeHash, ROOT, runDir, runId, writeRun, type Manifest } from "./store";
+import { captureRecipe, defaultMaxSec, DEFAULT_DT, DEFAULT_MAX_SAMPLE_BYTES } from "../capture/capture";
+import { adapterHash, codeHash, engineInfo, pruneRuns, readManifest, recipeHash, ROOT, runComplete, runDir, runId, writeRun, type Manifest } from "./store";
 
 class UsageError extends Error {}
 
-const USAGE = `usage: npm run inspect -- capture --recipe <name|path> [--seed n] [--dt 1/60] [--max-sec s] [--force]`;
+const USAGE = `usage: npm run inspect -- capture --recipe <name|path> [--seed n] [--dt 1/60] [--max-sec s] [--max-sample-mb n] [--force]`;
 
 function parseArgs(argv: string[]): { command: string; flags: Map<string, string> } {
     const [command, ...rest] = argv;
@@ -36,8 +37,8 @@ function parseArgs(argv: string[]): { command: string; flags: Map<string, string
     return { command: command ?? "", flags };
 }
 
-/** "1/60", "0.0166" → seconds. */
-function parseSeconds(text: string, flag: string): number {
+/** "1/60", "0.0166", "50" → a positive number. */
+function parsePositive(text: string, flag: string): number {
     const m = /^(\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?$/.exec(text);
     const value = m ? Number(m[1]) / (m[2] ? Number(m[2]) : 1) : NaN;
     if (!(value > 0) || !Number.isFinite(value)) {
@@ -81,37 +82,30 @@ function gitInfo(): Manifest["git"] {
     return { head, dirty };
 }
 
-/** A few lines per emitter. The full report (spec section 9) comes with M3. */
-function summary(capture: CaptureResult): string {
+/** A few lines per emitter from the capture's coverage. The full report (spec section 9) comes with M3. */
+function summary(manifest: Manifest): string {
+    const c = manifest;
     const lines = [
-        `recipe ${capture.recipe_name} · seed ${capture.seed} (Math.random stubbed) · dt ${capture.dt_s.toPrecision(4)} s`,
-        `steps ${capture.steps} · window 0–${capture.samples.at(-1)?.t_s ?? 0} s${capture.truncated ? " · TRUNCATED at max-sec" : ""}`,
+        `recipe ${c.recipe.name} · seed ${c.seed} (Math.random stubbed) · dt ${c.dt_s.toPrecision(4)} s`,
+        `steps ${c.steps} · window ${c.capture_window_s[0]}–${c.capture_window_s[1]} s · events ${c.events}` +
+            (c.truncated ? " · TRUNCATED at max-sec" : "") +
+            (c.particle_stride > 1 ? ` · particles every ${c.particle_stride}th step` : ""),
     ];
-    capture.emitter_ids.forEach((id, i) => {
-        const seen = new Set<number>();
-        let first: number | null = null;
-        let last: number | null = null;
-        let peak = 0;
-        let peakT = 0;
-        for (const s of capture.samples) {
-            const e = s.emitters[i];
-            for (const p of e.particles) {
-                seen.add(p.id);
-            }
-            if (e.alive > 0) {
-                first ??= s.t_s;
-                last = s.t_s;
-            }
-            if (e.alive > peak) {
-                peak = e.alive;
-                peakT = s.t_s;
-            }
-        }
-        const span = first === null ? "no particles" : `alive ${first}–${last} s`;
-        lines.push(`  ${id}: births ${seen.size} · peak ${peak} @ ${peakT} s · ${span}`);
-    });
-    for (const issue of capture.adapter_issues) {
+    for (const e of c.emitters) {
+        const span = e.first_birth_t_s === null ? "no particles" : `first birth ${e.first_birth_t_s} s, last death by ${e.last_death_by_t_s ?? "–"} s`;
+        const extra = [
+            e.alive_at_end ? `${e.alive_at_end} alive at end` : "",
+            e.unobserved ? `${e.unobserved} unobserved` : "",
+            e.saturated_steps ? `at maxParticles ${e.max_particles} for ${e.saturated_steps} steps` : "",
+        ].filter(Boolean);
+        lines.push(`  ${e.id}: births ${e.births} · deaths ${e.deaths} · peak ${e.peak_alive} @ ${e.peak_t_s} s · ${span}${extra.length ? " · " + extra.join(" · ") : ""}`);
+    }
+    for (const issue of c.adapter_issues) {
         lines.push(`  adapter issue ${issue.emitterId} ${issue.field}: ${issue.severity}, ${issue.note}`);
+    }
+    const runSpecific = c.limitations.slice(3);
+    for (const l of runSpecific) {
+        lines.push(`  limitation: ${l}`);
     }
     return lines.join("\n");
 }
@@ -136,34 +130,41 @@ function capture(flags: Map<string, string>): number {
     }
     const recipe = input as ParticleRecipe;
     const seed = flags.has("seed") ? parseSeed(flags.get("seed")!) : recipe.seed;
-    const dt = flags.has("dt") ? parseSeconds(flags.get("dt")!, "dt") : DEFAULT_DT;
-    const maxSec = flags.has("max-sec") ? parseSeconds(flags.get("max-sec")!, "max-sec") : defaultMaxSec(recipe);
+    const dt = flags.has("dt") ? parsePositive(flags.get("dt")!, "dt") : DEFAULT_DT;
+    const maxSec = flags.has("max-sec") ? parsePositive(flags.get("max-sec")!, "max-sec") : defaultMaxSec(recipe);
+    const maxSampleBytes = flags.has("max-sample-mb") ? Math.round(parsePositive(flags.get("max-sample-mb")!, "max-sample-mb") * 1e6) : DEFAULT_MAX_SAMPLE_BYTES;
     const code = codeHash();
     const fileStem = path.replace(/^.*[\\/]/, "").replace(/\.json$/, "");
-    const id = runId({ recipeName: fileStem, recipe, seed, dt, maxSec }, code);
+    const id = runId({ recipeName: fileStem, recipe, seed, dt, maxSec, maxSampleBytes }, code);
 
-    if (!flags.has("force") && readManifest(id)) {
+    const cached = readManifest(id);
+    if (!flags.has("force") && cached && runComplete(id)) {
         console.log(`run ${id} (cached; --force to capture again)`);
         console.log(`dir ${relative(process.cwd(), runDir(id))}`);
+        console.log(summary(cached));
         return 0;
     }
 
     const started = performance.now();
-    const result = captureRecipe(recipe, { seed, dt, maxSec });
+    const result = captureRecipe(recipe, { seed, dt, maxSec, maxSampleBytes });
     const captureMs = Math.round(performance.now() - started);
-    const { samples: _samples, ...rest } = result;
-    const manifest: Manifest = {
+    const { samples: _samples, events, unity_data: _unity, ...rest } = result;
+    const manifest = {
         run_id: id,
         ...rest,
         recipe: { name: recipe.name, path: relative(ROOT, path), schemaVersion: recipe.schemaVersion, sha256: recipeHash(recipe) },
+        engine: engineInfo(),
+        adapter_sha256: adapterHash(),
         code_hash: code,
         git: gitInfo(),
         capture_ms: captureMs,
+        events: events.length,
     };
-    const dir = writeRun(id, manifest, result);
+    const dir = writeRun(manifest, result, recipe);
+    const pruned = pruneRuns(id);
     console.log(`run ${id}`);
-    console.log(`dir ${relative(process.cwd(), dir)}  (${captureMs} ms)`);
-    console.log(summary(result));
+    console.log(`dir ${relative(process.cwd(), dir)}  (${captureMs} ms${pruned.length ? `, removed ${pruned.length} old run(s)` : ""})`);
+    console.log(summary(readManifest(id)!));
     return 0;
 }
 
@@ -177,7 +178,7 @@ function main(argv: string[]): number {
         case "evidence":
         case "events":
         case "compare":
-            throw new UsageError(`"${command}" is not implemented yet (spec milestones M1–M4)`);
+            throw new UsageError(`"${command}" is not implemented yet (spec milestones M2–M4)`);
         default:
             throw new UsageError(command ? `unknown command "${command}"` : "no command");
     }

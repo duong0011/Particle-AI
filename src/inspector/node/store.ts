@@ -1,29 +1,29 @@
-// Run store (Node only): run ids, .inspector/runs/<id>/ files, reuse of an existing capture.
+// Run store (Node only): run ids, .inspector/runs/<id>/ files, reuse of an existing capture, retention.
 // docs/particle-inspector-spec.md, sections 6 and 12.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CaptureResult } from "../schema";
+import type { CaptureEvent, CaptureResult, StepSample } from "../schema";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 export const RUNS_DIR = join(ROOT, ".inspector", "runs");
+/** Newest runs kept; older run folders are deleted after each new capture. */
+export const KEEP_RUNS = 50;
 
+const ENGINE = "src/renderers/babylon-unity/engine";
+const ADAPTER = "src/renderers/babylon-unity/toUnityData.ts";
 /** Files whose content changes what a capture produces. Any edit to them gives new run ids. */
-const CODE_INPUTS = [
-    "src/renderers/babylon-unity/toUnityData.ts",
-    "src/renderers/babylon-unity/engine/BUILD.txt",
-    "src/renderers/babylon-unity/engine/SOURCE.md",
-    "src/renderers/babylon-unity/engine/src/unity",
-    "src/inspector/capture",
-    "src/inspector/schema.ts",
-];
+const CODE_INPUTS = [ADAPTER, `${ENGINE}/BUILD.txt`, `${ENGINE}/SOURCE.md`, `${ENGINE}/src/unity`, "src/inspector/capture", "src/inspector/schema.ts"];
+
+/** Files of a complete run, in the order they are written; manifest.json last, so a run with a manifest is whole. */
+export const RUN_FILES = ["recipe.json", "unity-data.json", "samples.ndjson", "events.ndjson", "manifest.json"] as const;
 
 function sha256(data: string | Buffer): string {
     return createHash("sha256").update(data).digest("hex");
 }
 
-/** Hash of a file, or of every file in a folder (sorted by name). */
+/** Hash of a file, or of every file in a folder (sorted by name, dot files skipped). */
 function hashPath(path: string): string {
     const abs = join(ROOT, path);
     if (!existsSync(abs)) {
@@ -41,17 +41,33 @@ export function codeHash(): string {
     return sha256(CODE_INPUTS.map((p) => `${p}:${hashPath(p)}`).join("\n"));
 }
 
+export function engineInfo(): Manifest["engine"] {
+    const babylon = JSON.parse(readFileSync(join(ROOT, "node_modules/@babylonjs/core/package.json"), "utf8")) as { version: string };
+    return {
+        build_sha256: hashPath(`${ENGINE}/BUILD.txt`),
+        source_sha256: hashPath(`${ENGINE}/src/unity`),
+        babylon_core: babylon.version,
+    };
+}
+
+export function adapterHash(): string {
+    return hashPath(ADAPTER);
+}
+
 export interface RunInputs {
+    /** Recipe file name without .json: the readable part of the run id. */
     recipeName: string;
     recipe: unknown;
     seed: number;
     dt: number;
     maxSec: number;
+    maxSampleBytes: number;
 }
 
 /** <recipe-name>-<12 hex>: equal inputs give the same id. */
 export function runId(inputs: RunInputs, code: string): string {
-    const key = JSON.stringify({ recipe: inputs.recipe, seed: inputs.seed, dt: inputs.dt, maxSec: inputs.maxSec, code });
+    const { recipeName: _name, ...rest } = inputs;
+    const key = JSON.stringify({ ...rest, code });
     const slug = inputs.recipeName.replace(/[^a-z0-9_-]+/gi, "-").toLowerCase();
     return `${slug}-${sha256(key).slice(0, 12)}`;
 }
@@ -63,24 +79,53 @@ export function runDir(id: string): string {
     return join(RUNS_DIR, id);
 }
 
-/** One JSON line per step. */
-export function samplesNdjson(capture: CaptureResult): string {
-    return capture.samples.map((s) => JSON.stringify(s)).join("\n") + "\n";
+function ndjson(lines: Array<StepSample | CaptureEvent>): string {
+    return lines.map((l) => JSON.stringify(l)).join("\n") + (lines.length ? "\n" : "");
 }
 
-export interface Manifest extends Omit<CaptureResult, "samples"> {
+/** Same bytes as the parity page prints a hash of. */
+export function samplesNdjson(capture: CaptureResult): string {
+    return ndjson(capture.samples);
+}
+
+export interface Manifest extends Omit<CaptureResult, "samples" | "events" | "unity_data"> {
     run_id: string;
     recipe: { name: string; path: string; schemaVersion: string; sha256: string };
+    engine: { build_sha256: string; source_sha256: string; babylon_core: string };
+    adapter_sha256: string;
     code_hash: string;
     git: { head: string | null; dirty: boolean | null };
     capture_ms: number;
+    events: number;
+    /** Bytes of each data file (the manifest itself not included). */
+    files: Record<Exclude<(typeof RUN_FILES)[number], "manifest.json">, number>;
 }
 
-export function writeRun(id: string, manifest: Manifest, capture: CaptureResult): string {
-    const dir = runDir(id);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
-    writeFileSync(join(dir, "samples.ndjson"), samplesNdjson(capture));
+/**
+ * Writes a run into a temporary folder and renames it into place, so a crash never leaves half a run under its id.
+ * @returns the run folder
+ */
+export function writeRun(manifest: Omit<Manifest, "files">, capture: CaptureResult, recipe: unknown): string {
+    const dir = runDir(manifest.run_id);
+    const tmp = `${dir}.tmp-${process.pid}`;
+    rmSync(tmp, { recursive: true, force: true });
+    mkdirSync(tmp, { recursive: true });
+    const contents: Record<string, string> = {
+        "recipe.json": JSON.stringify(recipe, null, 2) + "\n",
+        "unity-data.json": JSON.stringify(capture.unity_data) + "\n",
+        "samples.ndjson": samplesNdjson(capture),
+        "events.ndjson": ndjson(capture.events),
+    };
+    const files = Object.fromEntries(RUN_FILES.filter((f) => f !== "manifest.json").map((f) => [f, Buffer.byteLength(contents[f])])) as Manifest["files"];
+    for (const f of RUN_FILES) {
+        if (f !== "manifest.json") {
+            writeFileSync(join(tmp, f), contents[f]);
+        }
+    }
+    const full: Manifest = { ...manifest, files };
+    writeFileSync(join(tmp, "manifest.json"), JSON.stringify(full, null, 2) + "\n");
+    rmSync(dir, { recursive: true, force: true });
+    renameSync(tmp, dir);
     return dir;
 }
 
@@ -89,6 +134,46 @@ export function readManifest(id: string): Manifest | null {
     return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Manifest) : null;
 }
 
+/** A run folder with every file present. */
+export function runComplete(id: string): boolean {
+    return RUN_FILES.every((f) => existsSync(join(runDir(id), f)));
+}
+
 export function recipeHash(recipe: unknown): string {
     return sha256(JSON.stringify(recipe));
+}
+
+/**
+ * Deletes run folders beyond the newest `keep` (by manifest time), never `current`. Only touches folders inside
+ * .inspector/runs that hold a manifest.json, plus .tmp- folders older than 10 minutes.
+ * @returns the deleted run ids
+ */
+export function pruneRuns(current: string, keep = KEEP_RUNS, runsDir = RUNS_DIR): string[] {
+    if (!existsSync(runsDir)) {
+        return [];
+    }
+    const runs: Array<{ id: string; time: number }> = [];
+    for (const name of readdirSync(runsDir)) {
+        const dir = join(runsDir, name);
+        if (!statSync(dir).isDirectory()) {
+            continue;
+        }
+        if (name.includes(".tmp-")) {
+            // Left by a crashed capture; a fresh one may belong to a capture still running.
+            if (Date.now() - statSync(dir).mtimeMs > 10 * 60_000) {
+                rmSync(dir, { recursive: true, force: true });
+            }
+            continue;
+        }
+        const manifest = join(dir, "manifest.json");
+        if (existsSync(manifest)) {
+            runs.push({ id: name, time: statSync(manifest).mtimeMs });
+        }
+    }
+    runs.sort((a, b) => b.time - a.time || a.id.localeCompare(b.id));
+    const doomed = runs.filter((r) => r.id !== current).slice(Math.max(0, keep - 1));
+    for (const r of doomed) {
+        rmSync(join(runsDir, r.id), { recursive: true, force: true });
+    }
+    return doomed.map((r) => r.id);
 }

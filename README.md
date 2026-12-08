@@ -71,7 +71,7 @@ Xem kiểu `ParticleRecipe` trong `src/recipe.ts` và ví dụ `public/recipes/f
 `@babylonjs/core` 9.38.0 và `optimizeDeps.exclude: ["@babylonjs/core"]` trong `vite.config.ts` (nếu thiếu: có hai bản
 Babylon, shader không tìm thấy, console báo `Offending line … <!DOCTYPE html>`).
 
-## Particle inspector (đang làm, M0 xong)
+## Particle inspector (đang làm, M0–M1 xong)
 
 Chạy recipe không cần trình duyệt, bước thời gian cố định, `Math.random` có seed, ghi lại mọi hạt ở mọi bước. Đặc tả:
 `docs/particle-inspector-spec.md`.
@@ -80,8 +80,11 @@ Chạy recipe không cần trình duyệt, bước thời gian cố định, `Ma
 npm run inspect -- capture --recipe fire-explosion
 ```
 
-- Tuỳ chọn: `--seed n`, `--dt 1/60`, `--max-sec s`, `--force` (chụp lại dù đã có run cùng điều kiện).
-- Kết quả ở `.inspector/runs/<run-id>/` (`manifest.json`, `samples.ndjson`), không commit.
+- Tuỳ chọn: `--seed n`, `--dt 1/60`, `--max-sec s`, `--max-sample-mb n`, `--force` (chụp lại dù đã có run cùng điều kiện).
+- Kết quả ở `.inspector/runs/<run-id>/`, không commit: `manifest.json` (điều kiện chạy, số hạt sinh/chết từng emitter,
+  giới hạn), `recipe.json`, `unity-data.json`, `samples.ndjson` (mọi hạt ở mọi bước), `events.ndjson` (sinh, chết,
+  emitter bắt đầu/kết thúc, chạm maxParticles). Giữ 50 run mới nhất.
+- Burst vượt `maxParticles` không bị bỏ: phần dư sinh dần khi có chỗ (đặc điểm của engine).
 - `npm test`: kiểm tra capture. `npm run typecheck`: kiểm cả code trình duyệt lẫn code Node.
 - So với preview thật: `npm run dev`, mở `/src/inspector/parity.html?recipe=fire-explosion`, phải ra `PARITY: identical`.
 - Random của capture khác của preview đang chạy (preview dùng `Math.random` thật); luật mô phỏng thì như nhau.
