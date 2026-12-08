@@ -1,4 +1,4 @@
-// M1–M2: run ids, retention, the stored analysis, and the CLI end to end (docs/particle-inspector-spec.md, sections 6, 10, 12).
+// M1–M3: run ids, retention, the stored analysis and report, and the CLI end to end (docs/particle-inspector-spec.md, sections 6, 10, 12).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -65,7 +65,7 @@ test("CLI capture writes a complete run, reuses it, and recaptures it byte for b
     const recipe = "src/inspector/tests/fixtures/burst-100.json";
     const first = cli("capture", "--recipe", recipe, "--force");
     assert.equal(first.code, 0, first.err);
-    const id = /^run (\S+)/m.exec(first.out)![1];
+    const id = /^run: (\S+)/m.exec(first.out)![1];
     const dir = runDir(id);
     for (const f of RUN_FILES) {
         assert.ok(existsSync(join(dir, f)), f);
@@ -110,9 +110,9 @@ test("CLI capture stores analysis.json; it equals an analysis of the in-memory c
     const path = "src/inspector/tests/fixtures/capacity.json";
     const out = cli("capture", "--recipe", path);
     assert.equal(out.code, 0, out.err);
-    assert.match(out.out, /findings 2/);
-    assert.match(out.out, /R3 medium e:/);
-    const id = /^run (\S+)/m.exec(out.out)![1];
+    assert.match(out.out, /^ {2}- A01 R2 medium · e · /m);
+    assert.match(out.out, /^ {2}- A02 R3 medium · e · .*30 burst particles spawned late/m);
+    const id = /^run: (\S+)/m.exec(out.out)![1];
     const version = analyzerVersion();
     const stored = readAnalysis(id, version);
     assert.ok(stored);
@@ -131,4 +131,49 @@ test("CLI capture stores analysis.json; it equals an analysis of the in-memory c
     assert.equal(again.code, 0);
     assert.match(again.out, /cached/);
     assert.deepEqual(readAnalysis(id, version), stored);
+});
+
+test("CLI queries: report (text, md, json), emitter, evidence, events; exit code 3 for unknown ids", () => {
+    const out = cli("capture", "--recipe", "src/inspector/tests/fixtures/capacity.json");
+    assert.equal(out.code, 0, out.err);
+    const id = /^run: (\S+)/m.exec(out.out)![1];
+    assert.match(out.out, /^est\. tokens: \d+ of 1500$/m);
+    for (const f of ["report.json", "report.md", "analysis.json"]) {
+        assert.ok(existsSync(join(runDir(id), f)), f);
+    }
+
+    const text = cli("report", "--run", id, "--budget-tokens", "400");
+    assert.equal(text.code, 0, text.err);
+    assert.match(text.out, /est\. tokens: \d+ of 400/);
+    const json = cli("report", "--run", id, "--format", "json");
+    assert.deepEqual(JSON.parse(json.out), JSON.parse(readFileSync(join(runDir(id), "report.json"), "utf8")));
+    const md = cli("report", "--run", id, "--format", "md");
+    assert.equal(md.out, readFileSync(join(runDir(id), "report.md"), "utf8"));
+
+    const emitter = cli("emitter", "--run", id, "--id", "e", "--sections", "lifecycle,conformance", "--from", "0.1", "--to", "0.3");
+    assert.equal(emitter.code, 0, emitter.err);
+    assert.match(emitter.out, /^window 0\.1–0\.3 s/m);
+    assert.match(emitter.out, /^lifecycle \(E\d+\):$/m);
+    assert.match(emitter.out, /^ {2}E\d+ maxParticles match: /m);
+
+    const evidence = cli("evidence", "--run", id, "--id", "E01,e02");
+    assert.equal(evidence.code, 0, evidence.err);
+    assert.match(evidence.out, /^E01 /m);
+    assert.match(evidence.out, /^E02 /m);
+
+    const events = cli("events", "--run", id, "--type", "saturation");
+    assert.equal(events.code, 0, events.err);
+    assert.match(events.out, /saturation e · alive = maxParticles 20 for \d+ steps/);
+    assert.match(events.out, /showing 1–1 of 1/);
+
+    assert.equal(cli("report", "--run", "nope-000000000000").code, 3);
+    assert.equal(cli("emitter", "--run", id, "--id", "nope").code, 3);
+    assert.equal(cli("evidence", "--run", id, "--id", "E999").code, 3);
+    assert.equal(cli("events", "--run", id, "--emitter", "nope").code, 3);
+    assert.equal(cli("report", "--run", "../etc").code, 2);
+    assert.equal(cli("report", "--run", id, "--format", "pdf").code, 2);
+    assert.equal(cli("emitter", "--run", id, "--id", "e", "--sections", "colour").code, 2);
+    assert.equal(cli("events", "--run", id, "--type", "explosion").code, 2);
+    assert.equal(cli("evidence", "--run", id, "--id", "E01", "--extra").code, 2);
+    assert.equal(cli("compare", "--baseline", id, "--candidate", id).code, 2, "compare is M4");
 });

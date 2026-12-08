@@ -1,12 +1,16 @@
-// Particle inspector CLI.  npm run inspect -- <command> [options]
-// M2: capture (+ analysis). The other commands of docs/particle-inspector-spec.md section 10 come with M3–M4.
+// Particle inspector CLI.  npm run inspect -- <command> [options]   (docs/particle-inspector-spec.md, section 10)
 //
-//   capture --recipe <name|path> [--seed n] [--dt 1/60] [--max-sec s] [--max-sample-mb n] [--force]
+//   capture  --recipe <name|path> [--seed n] [--dt 1/60] [--max-sec s] [--max-sample-mb n] [--force] [--budget-tokens n]
+//   report   --run <id> [--format text|md|json] [--budget-tokens n]
+//   emitter  --run <id> --id <emitter> [--sections timing,motion,lifecycle,spatial,conformance,config] [--from s --to s]
+//   evidence --run <id> --id E07[,E08]
+//   events   --run <id> [--emitter id] [--type birth|death|...] [--from s] [--to s] [--limit n] [--cursor n]
+//   compare  (M4)
 //
-// Writes .inspector/runs/<run-id>/: manifest.json, recipe.json, unity-data.json, samples.ndjson, events.ndjson,
-// and analysis.json (recomputed from the stored files when the analyzer code changes).
+// A run folder .inspector/runs/<run-id>/ holds manifest.json, recipe.json, unity-data.json, samples.ndjson,
+// events.ndjson, and the derived analysis.json (recomputed when the analyzer code changes), report.json and report.md.
 //
-// Exit codes: 0 ok, 1 invalid recipe, 2 bad arguments, 3 unknown run or emitter.
+// Exit codes: 0 ok, 1 invalid recipe, 2 bad arguments, 3 unknown run, emitter or evidence id.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -14,11 +18,31 @@ import { checkRecipe, type ParticleRecipe } from "../../recipe";
 import { captureRecipe, defaultMaxSec, DEFAULT_DT, DEFAULT_MAX_SAMPLE_BYTES } from "../capture/capture";
 import { analyze } from "../analyzers/analyze";
 import type { Analysis } from "../analyzers/types";
-import { adapterHash, analyzerVersion, codeHash, engineInfo, loadRun, pruneRuns, readAnalysis, readManifest, recipeHash, ROOT, runComplete, runDir, runId, writeAnalysis, writeRun, type Manifest } from "./store";
+import { renderEmitter, renderEvents, renderEvidence, SECTIONS, DEFAULT_SECTIONS, windowSummary, type Section } from "../report/queries";
+import { buildReport, type Report } from "../report/report";
+import { OVERVIEW_BUDGET, renderMarkdown, renderOverview } from "../report/render";
+import type { CaptureEventType } from "../schema";
+import { adapterHash, analyzerVersion, codeHash, engineInfo, loadRun, pruneRuns, readAnalysis, readManifest, readRunRecipe, recipeHash, ROOT, runComplete, runDir, runId, writeAnalysis, writeRun, writeRunFile, type Manifest } from "./store";
 
 class UsageError extends Error {}
+/** Unknown run, emitter or evidence id: exit code 3. */
+class NotFound extends Error {}
 
-const USAGE = `usage: npm run inspect -- capture --recipe <name|path> [--seed n] [--dt 1/60] [--max-sec s] [--max-sample-mb n] [--force]`;
+const USAGE = `usage: npm run inspect -- <command>
+  capture  --recipe <name|path> [--seed n] [--dt 1/60] [--max-sec s] [--max-sample-mb n] [--force] [--budget-tokens n]
+  report   --run <id> [--format text|md|json] [--budget-tokens n]
+  emitter  --run <id> --id <emitter> [--sections ${SECTIONS.join(",")}] [--from s --to s]
+  evidence --run <id> --id E07[,E08]
+  events   --run <id> [--emitter id] [--type birth|death|saturation|emitter_start|emitter_end|unobserved] [--from s] [--to s] [--limit n] [--cursor n]`;
+
+const FLAGS: Record<string, string[]> = {
+    capture: ["recipe", "seed", "dt", "max-sec", "max-sample-mb", "force", "budget-tokens"],
+    report: ["run", "format", "budget-tokens"],
+    emitter: ["run", "id", "sections", "from", "to"],
+    evidence: ["run", "id"],
+    events: ["run", "emitter", "type", "from", "to", "limit", "cursor"],
+};
+const EVENT_TYPES: CaptureEventType[] = ["birth", "death", "saturation", "emitter_start", "emitter_end", "unobserved"];
 
 function parseArgs(argv: string[]): { command: string; flags: Map<string, string> } {
     const [command, ...rest] = argv;
@@ -38,6 +62,30 @@ function parseArgs(argv: string[]): { command: string; flags: Map<string, string
         }
     }
     return { command: command ?? "", flags };
+}
+
+/** A flag that must have a value. */
+function need(flags: Map<string, string>, name: string): string {
+    const v = flags.get(name);
+    if (v === undefined || v === "true") {
+        throw new UsageError(`--${name} needs a value`);
+    }
+    return v;
+}
+
+/** "0", "0.5" → a number ≥ 0. */
+function parseTime(text: string, flag: string): number {
+    if (!/^\d+(\.\d+)?$/.test(text)) {
+        throw new UsageError(`--${flag} must be a time in seconds ≥ 0, got "${text}"`);
+    }
+    return Number(text);
+}
+
+function parseCount(text: string, flag: string, min: number): number {
+    if (!/^\d+$/.test(text) || Number(text) < min) {
+        throw new UsageError(`--${flag} must be an integer ≥ ${min}, got "${text}"`);
+    }
+    return Number(text);
 }
 
 /** "1/60", "0.0166", "50" → a positive number. */
@@ -85,39 +133,12 @@ function gitInfo(): Manifest["git"] {
     return { head, dirty };
 }
 
-/** A few lines per emitter from the capture's coverage. The full report (spec section 9) comes with M3. */
-function summary(manifest: Manifest): string {
-    const c = manifest;
-    const lines = [
-        `recipe ${c.recipe.name} · seed ${c.seed} (Math.random stubbed) · dt ${c.dt_s.toPrecision(4)} s`,
-        `steps ${c.steps} · window ${c.capture_window_s[0]}–${c.capture_window_s[1]} s · events ${c.events}` +
-            (c.truncated ? " · TRUNCATED at max-sec" : "") +
-            (c.particle_stride > 1 ? ` · particles every ${c.particle_stride}th step` : ""),
-    ];
-    for (const e of c.emitters) {
-        const span = e.first_birth_t_s === null ? "no particles" : `first birth ${e.first_birth_t_s} s, last death by ${e.last_death_by_t_s ?? "–"} s`;
-        const extra = [
-            e.alive_at_end ? `${e.alive_at_end} alive at end` : "",
-            e.unobserved ? `${e.unobserved} unobserved` : "",
-            e.saturated_steps ? `at maxParticles ${e.max_particles} for ${e.saturated_steps} steps` : "",
-        ].filter(Boolean);
-        lines.push(`  ${e.id}: births ${e.births} · deaths ${e.deaths} · peak ${e.peak_alive} @ ${e.peak_t_s} s · ${span}${extra.length ? " · " + extra.join(" · ") : ""}`);
-    }
-    for (const issue of c.adapter_issues) {
-        lines.push(`  adapter issue ${issue.emitterId} ${issue.field}: ${issue.severity}, ${issue.note}`);
-    }
-    const runSpecific = c.limitations.slice(3);
-    for (const l of runSpecific) {
-        lines.push(`  limitation: ${l}`);
-    }
-    return lines.join("\n");
-}
-
 function capture(flags: Map<string, string>): number {
     const recipeArg = flags.get("recipe");
     if (!recipeArg || recipeArg === "true") {
         throw new UsageError("capture needs --recipe <name|path>");
     }
+    budgetFlag(flags);
     const path = recipePath(recipeArg);
     if (!existsSync(path)) {
         throw new UsageError(`no recipe at ${relative(process.cwd(), path)}`);
@@ -142,10 +163,8 @@ function capture(flags: Map<string, string>): number {
 
     const cached = readManifest(id);
     if (!flags.has("force") && cached && runComplete(id)) {
-        console.log(`run ${id} (cached; --force to capture again)`);
-        console.log(`dir ${relative(process.cwd(), runDir(id))}`);
-        console.log(summary(cached));
-        console.log(analysisSummary(ensureAnalysis(id)));
+        console.log(overview(id, flags, true));
+        console.log(`dir: ${relative(process.cwd(), runDir(id))}`);
         return 0;
     }
 
@@ -166,10 +185,8 @@ function capture(flags: Map<string, string>): number {
     };
     const dir = writeRun(manifest, result, recipe);
     const pruned = pruneRuns(id);
-    console.log(`run ${id}`);
-    console.log(`dir ${relative(process.cwd(), dir)}  (${captureMs} ms${pruned.length ? `, removed ${pruned.length} old run(s)` : ""})`);
-    console.log(summary(readManifest(id)!));
-    console.log(analysisSummary(ensureAnalysis(id)));
+    console.log(overview(id, flags, false));
+    console.log(`dir: ${relative(process.cwd(), dir)} (captured in ${captureMs} ms${pruned.length ? `, removed ${pruned.length} old run(s)` : ""})`);
     return 0;
 }
 
@@ -186,31 +203,136 @@ function ensureAnalysis(id: string): Analysis {
     return analysis;
 }
 
-/** Conformance counts per emitter and one line per finding. The full report (spec section 9) comes with M3. */
-function analysisSummary(a: Analysis): string {
-    const lines = [`analysis ${a.analyzer_version} · evidence ${a.evidence.length} · findings ${a.findings.length}`];
-    for (const e of a.emitters) {
-        const c = e.conformance;
-        const off = a.evidence.filter((x) => x.emitter_id === e.id && x.verdict && x.verdict !== "match").map((x) => `${x.id} ${x.metric.replace("conformance.", "")} ${x.verdict}`);
-        lines.push(`  ${e.id}: conformance ${c.match} match, ${c.mismatch} mismatch, ${c.not_testable} not testable${off.length ? ` (${off.join("; ")})` : ""}`);
+function budgetFlag(flags: Map<string, string>): number {
+    return flags.has("budget-tokens") ? parseCount(need(flags, "budget-tokens"), "budget-tokens", 100) : OVERVIEW_BUDGET;
+}
+
+/** A run id from --run that names a complete run folder. */
+function runFlag(flags: Map<string, string>): string {
+    const id = need(flags, "run");
+    if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+        throw new UsageError(`bad run id "${id}"`);
     }
-    for (const f of a.findings) {
-        lines.push(`  ${f.id} ${f.rule} ${f.severity} ${f.emitter_ids.join(",") || "effect"}: ${f.measurement} [${f.evidence_ids.join(", ")}]`);
+    if (!runComplete(id)) {
+        throw new NotFound(`no complete run "${id}" in ${relative(process.cwd(), runDir(id).replace(/[\\/][^\\/]*$/, ""))}`);
     }
-    return lines.join("\n");
+    return id;
+}
+
+/** report.json for a run (analysis made or reused first); report.json and report.md are rewritten every time. */
+function ensureReport(id: string): { report: Report; analysis: Analysis } {
+    const analysis = ensureAnalysis(id);
+    const manifest = readManifest(id)!;
+    const report = buildReport(manifest, analysis, readRunRecipe(id));
+    writeRunFile(id, "report.json", JSON.stringify(report, null, 2) + "\n");
+    writeRunFile(id, "report.md", renderMarkdown(report, analysis.evidence) + "\n");
+    return { report, analysis };
+}
+
+function overview(id: string, flags: Map<string, string>, cached: boolean): string {
+    return renderOverview(ensureReport(id).report, { budgetTokens: budgetFlag(flags), cached });
+}
+
+function report(flags: Map<string, string>): number {
+    const id = runFlag(flags);
+    const format = flags.get("format") ?? "text";
+    if (!["text", "md", "json"].includes(format)) {
+        throw new UsageError(`--format must be text, md or json, got "${format}"`);
+    }
+    const budget = budgetFlag(flags);
+    const { report: r, analysis } = ensureReport(id);
+    console.log(format === "json" ? JSON.stringify(r, null, 2) : format === "md" ? renderMarkdown(r, analysis.evidence) : renderOverview(r, { budgetTokens: budget }));
+    return 0;
+}
+
+function emitter(flags: Map<string, string>): number {
+    const id = runFlag(flags);
+    const name = need(flags, "id");
+    const sections = flags.has("sections") ? need(flags, "sections").split(",") : DEFAULT_SECTIONS;
+    for (const s of sections) {
+        if (!(SECTIONS as readonly string[]).includes(s)) {
+            throw new UsageError(`unknown section "${s}" (sections: ${SECTIONS.join(", ")})`);
+        }
+    }
+    const hasWindow = flags.has("from") || flags.has("to");
+    const from = flags.has("from") ? parseTime(need(flags, "from"), "from") : 0;
+    const to = flags.has("to") ? parseTime(need(flags, "to"), "to") : Infinity;
+    if (from > to) {
+        throw new UsageError("--from must not be after --to");
+    }
+    const analysis = ensureAnalysis(id);
+    const index = analysis.emitters.findIndex((e) => e.id === name);
+    if (index < 0) {
+        throw new NotFound(`run ${id} has no emitter "${name}" (emitters: ${analysis.emitters.map((e) => e.id).join(", ")})`);
+    }
+    const recipe = readRunRecipe(id);
+    const window = hasWindow ? (() => {
+        const { capture } = loadRun(id);
+        return windowSummary(capture, recipe, index, from, Math.min(to, capture.capture_window_s[1]));
+    })() : undefined;
+    console.log(renderEmitter(analysis, recipe, { run: id, emitter: name, sections: sections as Section[], window }));
+    return 0;
+}
+
+function evidence(flags: Map<string, string>): number {
+    const id = runFlag(flags);
+    const ids = need(flags, "id").split(",").map((x) => x.trim().toUpperCase());
+    const analysis = ensureAnalysis(id);
+    const missing = ids.filter((x) => !analysis.evidence.some((e) => e.id === x));
+    if (missing.length) {
+        throw new NotFound(`run ${id} has no evidence ${missing.join(", ")} (E01–E${String(analysis.evidence.length).padStart(2, "0")})`);
+    }
+    console.log(renderEvidence(analysis, ids, id));
+    return 0;
+}
+
+function events(flags: Map<string, string>): number {
+    const id = runFlag(flags);
+    const type = flags.get("type");
+    if (type !== undefined && !EVENT_TYPES.includes(type as CaptureEventType)) {
+        throw new UsageError(`--type must be one of ${EVENT_TYPES.join(", ")}, got "${type}"`);
+    }
+    const manifest = readManifest(id)!;
+    const emitterId = flags.get("emitter");
+    if (emitterId !== undefined && !manifest.emitters.some((e) => e.id === emitterId)) {
+        throw new NotFound(`run ${id} has no emitter "${emitterId}" (emitters: ${manifest.emitters.map((e) => e.id).join(", ")})`);
+    }
+    const limit = flags.has("limit") ? parseCount(need(flags, "limit"), "limit", 1) : 20;
+    const cursor = flags.has("cursor") ? parseCount(need(flags, "cursor"), "cursor", 0) : 0;
+    const filter = {
+        emitter: emitterId,
+        type: type as CaptureEventType | undefined,
+        from: flags.has("from") ? parseTime(need(flags, "from"), "from") : undefined,
+        to: flags.has("to") ? parseTime(need(flags, "to"), "to") : undefined,
+    };
+    const lines = readFileSync(join(runDir(id), "events.ndjson"), "utf8").split("\n").filter((l) => l.length);
+    console.log(renderEvents(lines.map((l) => JSON.parse(l)), filter, id, limit, cursor).text);
+    return 0;
 }
 
 function main(argv: string[]): number {
     const { command, flags } = parseArgs(argv);
+    const allowed = FLAGS[command];
+    if (allowed) {
+        for (const f of flags.keys()) {
+            if (!allowed.includes(f)) {
+                throw new UsageError(`${command} has no --${f}`);
+            }
+        }
+    }
     switch (command) {
         case "capture":
             return capture(flags);
         case "report":
+            return report(flags);
         case "emitter":
+            return emitter(flags);
         case "evidence":
+            return evidence(flags);
         case "events":
+            return events(flags);
         case "compare":
-            throw new UsageError(`"${command}" is not implemented yet (spec milestones M3–M4)`);
+            throw new UsageError(`"compare" is not implemented yet (spec milestone M4)`);
         default:
             throw new UsageError(command ? `unknown command "${command}"` : "no command");
     }
@@ -223,6 +345,9 @@ try {
         console.error(err.message);
         console.error(USAGE);
         process.exitCode = 2;
+    } else if (err instanceof NotFound) {
+        console.error(err.message);
+        process.exitCode = 3;
     } else {
         throw err;
     }

@@ -114,7 +114,8 @@ src/inspector/
   schema.ts      # versioned types for manifest, samples, events
   analyzers/     # types.ts (evidence, findings, analysis), math.ts, context.ts (per-emitter tracks, engine model),
                  # conformance.ts (7.1), metrics.ts (7.2–7.5), analyze.ts (rules 8.1, ids 8.2)
-  report/        # JSON + Markdown rendering, budget enforcement
+  report/        # report.ts (report.json), render.ts (overview, report.md), queries.ts (emitter, evidence, events),
+                 # format.ts (numbers, token estimate); pure, budgets enforced here
   node/          # Node only: store.ts (run ids, run files, cache), cli.ts (entry)
   parity.html + parity.ts   # dev-only browser page, not linked from the preview, not in the build
   tests/
@@ -373,6 +374,15 @@ benchmark):
 When a budget would be exceeded, drop lowest-severity findings and least important metrics first, and print
 `omitted: <n> (see: <command>)`. Never drop a high-severity finding or a limitation.
 
+As built (M3), the overview degrades in this order until it fits: info findings; each emitter's `space` line; medium
+findings; emitter blocks become one line each and a long timeline (> 6 emitters) becomes its span; then whole emitters
+are omitted, emitters with a high finding kept first. Each step prints its `omitted:` line with a command. If the high
+findings and limitations alone exceed the budget, the output says so instead of dropping them. Every output ends with
+`est. tokens: <n> of <budget>`. The emitter, evidence and events queries add lines while they fit and name what they
+cut (`truncated:`, `omitted:`, `next: … --cursor n`). Numbers in the overview and emitter query have 3 significant
+digits; the evidence query prints exact values. With drag, the overview shows the net acceleration next to the ids
+of the per-step gravity and drag checks, so a net vector is not read as a gravity mismatch.
+
 Overview shape (placeholders, not data):
 
 ```yaml
@@ -398,15 +408,20 @@ Run with `npm run inspect -- <command>`. Recipe arguments accept a name (`public
 | Command | Purpose |
 |---|---|
 | `capture --recipe <name\|path> [--seed n] [--seeds a,b,c] [--dt 1/60] [--max-sec s]` | capture (or reuse cached run) and print the overview |
-| `report --run <id> [--format md\|json] [--budget-tokens n]` | print the report again |
+| `report --run <id> [--format text\|md\|json] [--budget-tokens n]` | print the overview again (text), or report.md / report.json in full |
 | `emitter --run <id> --id <emitter> [--sections timing,motion,lifecycle,spatial,conformance,config] [--from s --to s]` | one emitter, chosen sections |
 | `evidence --run <id> --id E07[,E08]` | evidence items with method and locator |
 | `events --run <id> [--emitter id] [--type birth\|death\|saturation] [--from s --to s] [--limit n] [--cursor c]` | event page |
 | `compare --baseline <id> --candidate <id> [--tolerance-file f]` | controlled comparison |
 
+As built in M3: `capture`, `report`, `emitter`, `evidence`, `events`; `--seeds` and `compare` come with M4. `capture`
+also takes `--max-sample-mb`, `--force` and `--budget-tokens`; `events` also takes `--limit` (default 20) and
+`--cursor`. With `--from/--to`, `emitter` adds a `window` block measured from the samples of that window; its other
+sections stay whole-run. Unknown flags are errors (exit 2).
+
 `--seeds` makes a run group; reports then show min / median / max across seeds for counts and timings, and a finding
 lists how many seeds it fired on. Exit codes: 0 ok, 1 invalid recipe (print `checkRecipe` errors, capture nothing),
-2 bad arguments, 3 unknown run or emitter. Reads and writes stay inside the project and `.inspector/`.
+2 bad arguments, 3 unknown run, emitter or evidence id. Reads and writes stay inside the project and `.inspector/`.
 
 ## 11. Visual escalation (outside V1 core)
 
@@ -540,6 +555,29 @@ Exit: 13.1 and 13.2 pass; `fire-explosion` conformance clean or each mismatch ex
 Exit: an agent explains `fire-explosion` per emitter from text alone, overview within budget; it can fetch one
 emitter's lifecycle and one evidence item.
 
+*M3 done 2026-12-08.* Results:
+- `src/inspector/report/`: `report.json` (schema `ps-inspector-report/1`) is built from manifest + analysis + recipe;
+  `report.md` and the overview are rendered from it; both files are rewritten in the run folder by `capture` and
+  `report`. Queries `emitter`, `evidence`, `events` with the budgets of section 9; exit code 3 for an unknown run,
+  emitter or evidence id; unknown flags and bad run ids (anything but letters, digits, `-`, `_`) exit 2.
+- `fire-explosion` overview: ~1,000 of 1,500 est. tokens, every emitter in full, no `omitted:` line. Default emitter
+  query ~730 of 800; one evidence item ~480 of 600.
+- Large run (13.2): 20 emitters × 2,000 particles (40,000 births), capture + analysis ~2.4 s; at a 500-token budget
+  the overview keeps both high findings (R1, alpha halved on two emitters) and every limitation, and prints omitted
+  counts with commands for the 20 medium findings and the emitters (484 est. tokens). Its default size limit would
+  record only every 24th step (the estimate assumes every emitter full at every step), so the test raises it.
+- Repo `CLAUDE.md` holds the protocol of section 17 (adapted: real commands; `compare` pending M4). No `AGENTS.md`: Codex
+  is used for visual review only.
+- Exit gate: a fresh agent (no prior context, told to use only CLI output) explained all four emitters from the first
+  overview alone, then fetched `sparks` lifecycle and evidence E06 and E43. Its confusion points were fixed: "rise"
+  renamed "highest point above spawn"; with drag the net acceleration vector (a median over mixed speeds that read
+  like a gravity mismatch) is replaced by "gravity + drag, both applied as declared (per-step checks E.., E..)";
+  "visible" defined inline; `--run` moved to the front of the queries line.
+- `npm test`: 47 checks (new: overview content and budget, report determinism, markdown completeness, emitter /
+  evidence / events budgets and paging, `--from/--to` window, the large run, CLI queries and exit codes).
+- Not done here (by plan): `compare`, `--seeds` and the comparison budget (M4); threshold overrides (8.1) are still
+  constants.
+
 **M4 — comparison and benchmark.** `compare`, `--seeds`, section 16 benchmark.
 Exit: comparison fixtures pass; benchmark results recorded with their caveats, whatever they show.
 
@@ -597,12 +635,12 @@ When asked to explain, diagnose or change a recipe's behaviour:
 
 ## 18. Definition of done
 
-- [ ] `toUnityData` moved; preview unchanged and typechecks.
-- [ ] Headless capture is reproducible (identical bytes) and matches the browser parity page.
-- [ ] `fire-explosion` produces a report within budget, with evidence ids and recipe references.
+- [x] `toUnityData` moved; preview unchanged and typechecks.
+- [x] Headless capture is reproducible (identical bytes) and matches the browser parity page.
+- [x] `fire-explosion` produces a report within budget, with evidence ids and recipe references.
 - [ ] Fixtures in 13.1 and 13.2 pass via `npm test`.
 - [ ] Six CLI commands work with the stated bounds, exit codes and cache behaviour.
-- [ ] Repo `CLAUDE.md` contains the protocol.
+- [x] Repo `CLAUDE.md` contains the protocol.
 - [ ] Comparison flags uncontrolled runs.
 - [ ] Benchmark run and reported with caveats, or the blocker documented.
 - [ ] Limitations and deferred items written in the README section for the inspector.

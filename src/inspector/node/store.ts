@@ -170,9 +170,19 @@ export function readAnalysis(id: string, version: string): Analysis | null {
 }
 
 export function writeAnalysis(id: string, analysis: Analysis): void {
-    const path = join(runDir(id), "analysis.json");
-    writeFileSync(`${path}.tmp-${process.pid}`, JSON.stringify(analysis, null, 2) + "\n");
+    writeRunFile(id, "analysis.json", JSON.stringify(analysis, null, 2) + "\n");
+}
+
+/** Writes a derived file (analysis.json, report.json, report.md) into a complete run folder, atomically. */
+export function writeRunFile(id: string, name: "analysis.json" | "report.json" | "report.md", text: string): void {
+    const path = join(runDir(id), name);
+    writeFileSync(`${path}.tmp-${process.pid}`, text);
     renameSync(`${path}.tmp-${process.pid}`, path);
+}
+
+/** The recipe a run was captured from (recipe.json), without loading its samples. */
+export function readRunRecipe(id: string): ParticleRecipe {
+    return JSON.parse(readFileSync(join(runDir(id), "recipe.json"), "utf8")) as ParticleRecipe;
 }
 
 export function readManifest(id: string): Manifest | null {
