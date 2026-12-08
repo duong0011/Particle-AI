@@ -1,0 +1,541 @@
+# Particle Inspector — Implementation Specification (Particle AI)
+
+**Version:** 2.0, rewritten for this repository (replaces the engine-generic v1.0 draft)
+**Target:** Claude Code / Codex implementation agent
+**Goal:** let an agent understand how a recipe actually behaves in the `babylon-unity` engine from a short text report and
+a few targeted queries, instead of reviewing screenshot sequences.
+
+### What changed from v1.0
+
+- Capture runs **headless in Node** on the engine's simulation, with a fixed time step and a seeded `Math.random`. v1.0
+  assumed a capture inside the running preview, which here is frame-rate driven and not reproducible.
+- Particle identity comes from the engine's own birth counter (`born[]`); births and deaths come from comparing IDs
+  between steps. No engine hooks.
+- "Declared configuration" is the **recipe** (plus what `toUnityData()` made of it). Evidence points at recipe fields,
+  not file line ranges. The main analyzer checks observed behaviour against the recipe.
+- Every particle is recorded at every step (effects here hold ~100 particles for ~1–2 s). Sampling, ring buffers, GPU
+  readback and coverage estimates are dropped.
+- Six CLI commands instead of eleven tool operations; no MCP server.
+- Structure graphs, moving emitters, sub-emitters, rendering and performance analysis are deferred until the recipe
+  schema or a real need requires them (section 15).
+
+---
+
+## 1. Goal and non-goals
+
+The inspector observes the simulation, analyzes it with deterministic local code, and prints a compact report. It
+explains, per emitter: when it starts and stops, how many particles it makes, how they move, how they change over their
+life, where they go, and where any of that differs from the recipe. It separates measured facts, values derived from
+them, what the recipe declares, hypotheses, and unknowns.
+
+**Success means**
+
+- An agent can describe the whole lifecycle of a recipe without loading images.
+- Before proposing a change, the agent can name an emitter, a time window, a measured symptom and the recipe field
+  responsible.
+- Two recipe versions can be compared under identical conditions (same seed, same `dt`, same engine build).
+- Raw captures stay on disk. Only reports and requested slices reach the model.
+- No extra LLM call is needed to produce a report.
+
+**Non-goals**
+
+- No particle generator, no automatic fix loop, no beauty score, no second AI reviewer.
+- No changes to the engine copy in `src/renderers/babylon-unity/engine/` (see section 14 for the one open question).
+- No claim about final appearance: texture shape, blending result, stretched-billboard length and draw order are not in
+  the simulation state. Those questions go to a targeted visual check (section 11).
+
+## 2. What the repository provides (verified 2026-12-08)
+
+| Fact | Where |
+|---|---|
+| Recipes are engine-independent JSON, checked by `checkRecipe()`, v0.1.0: Y-up, metres, seconds, curves on normalized age, sRGB hex colours. | `src/recipe.ts`, `public/recipes/*.json` |
+| One renderer, `babylon-unity`. `toUnityData(recipe, index)` turns one emitter into `IUnityParticleSystemData` and returns `AdapterIssue[]`. It touches no scene. (Before M0 it lived in `adapter.ts`, which imports `Engine`, `Scene`, cameras and textures.) | `src/renderers/babylon-unity/toUnityData.ts` |
+| `UnityParticleSimulation` is the CPU simulation. It imports only pure Babylon math (`math.vector.pure`) and sibling engine files, and needs an `IUnitySimulationHost` with 4 members: `getEmitterNode()`, `getSubSimulations()`, `gravity`, `timeScale`. With `getEmitterNode()` returning `null` the emitter sits at the origin with identity transform. | `engine/src/unity/unityParticleSimulation.ts` |
+| Particles are struct-of-arrays (`position`, `totalVelocity`, `size`, `rotation`, `color`, `elapsed`, `lifetimes`, `lifeParts`, `birthTime`, `seed`, `born`, …) with `count` live entries. Removal is swap-remove (`_release`), so slot indexes are **not** stable. | same file |
+| `born[u] = ++this._bornCount` at spawn: a per-simulation monotonic counter, copied on swap. **This is the stable particle ID.** | same file, spawn path |
+| In the preview, `UnityParticleSystem._tick` steps the simulation from `scene.onBeforeRenderObservable` with `dt = updateSpeed × animationRatio / 60`, capped at `maximumDeltaTime = 1/3`. Time steps depend on frame rate. | `engine/src/unity/unityParticleSystem.ts` |
+| Randomness: module-wide `SeedRandom`, `StartRandom` (xorshift32) shared by every system, reseeded by `UnityParticleRandomReset(seed)`; per-system `_random` seeded from `main.randomSeed`; and **13 calls to `Math.random()`**, including burst counts, burst probability, random start delay and linked random. A recipe `seed` alone does not make runs repeat. | `unityParticleSimulation.ts`, `unityRandom.ts` |
+| Because the shared generators are consumed in order, stepping emitters in a different order changes their values. The preview creates (and therefore steps) systems in recipe order. | `adapter.ts` `load()` |
+| Death in recipe v0.1.0 is lifetime expiry only (`_cleanup`, float32 edge). No collisions, no sub-emitters, ring buffer off, emitter never moves. | `adapter.ts` `toUnityData` |
+| When `count` reaches `maxParticles`, burst particles are added to `_accumulator` and may spawn on a later step rather than being dropped. To be confirmed by a fixture in M2. | `_emit` |
+| Gradient colours stay sRGB 0–1; `color[4u+3]` is the simulation alpha (start colour × gradient alpha), not final on-screen opacity. | `adapter.ts` `gradientOf` |
+| No test runner, no Node TS runner, no `CLAUDE.md` in the repo. | `package.json` |
+| The current visual review workflow is outside this repo: the user's global `codex-visual-review` skill sends screenshots/video to Codex. | `~/.claude/skills/codex-visual-review` |
+
+Line numbers are deliberately not quoted here; the engine file is ~2,700 lines and they drift. Cite symbols.
+
+## 3. Principles
+
+1. **Measure first, infer second.** Observed simulation state beats recipe values; recipe values beat guesses.
+2. **Declared ≠ observed.** A recipe gravity does not prove gravity acted; a burst range does not prove the count.
+3. **Deterministic and local.** Same inputs → same capture → same report, byte for byte.
+4. **Progressive disclosure.** Overview first; emitter, evidence and event detail only on request.
+5. **Provenance.** Every number carries an evidence ID, time range, units and the recipe field it relates to.
+6. **Do not fabricate.** Unsupported values are omitted with a stated limitation. Hypotheses are labelled as such.
+7. **The preview is untouched.** The inspector is a separate tool; the preview's behaviour and cost do not change.
+
+## 4. Architecture
+
+```text
+recipe JSON ──checkRecipe──▶ toUnityData (moved to its own pure module)
+                                   │ IUnityParticleSystemData × N
+                                   ▼
+            capture core (pure TS, no fs, no DOM)
+              · seeded Math.random for the duration of the capture
+              · UnityParticleRandomReset(seed)
+              · new UnityParticleSimulation(data, stubHost) × N, play() in recipe order
+              · fixed-dt loop: update every simulation in recipe order, then snapshot all particles
+                                   │ CaptureResult (in memory)
+                 ┌─────────────────┴─────────────────┐
+                 ▼                                   ▼
+     Node CLI: writes .inspector/runs/<id>/   browser parity page (dev only): prints JSON
+                 │
+                 ▼
+     analyzers (pure functions) ──▶ findings + evidence ──▶ report.json / report.md
+                 │
+                 ▼
+     CLI queries: report · emitter · evidence · events · compare
+```
+
+The capture core must not import Node APIs, so the same function runs in Node and in the browser. That is how parity
+with the real preview environment is checked (M0 exit gate).
+
+### Layout
+
+Code lives under `src/inspector/` so the existing `tsc --noEmit` covers it.
+
+```text
+src/renderers/babylon-unity/toUnityData.ts   # moved out of adapter.ts, imports engine/src/unity/* directly
+src/inspector/
+  capture/       # seeded random, stub host, step loop, snapshot (pure: runs in Node and the browser)
+  schema.ts      # versioned types for manifest, samples, events, findings, report
+  analyzers/     # conformance, emission, motion, lifecycle, spatial
+  findings.ts    # anomaly rules
+  report/        # JSON + Markdown rendering, budget enforcement
+  node/          # Node only: store.ts (run ids, run files, cache), cli.ts (entry)
+  parity.html + parity.ts   # dev-only browser page, not linked from the preview, not in the build
+  tests/
+    fixtures/    # recipe fixtures (*.json) and hand-built sample streams
+    *.test.ts
+.inspector/runs/<run-id>/   # gitignored
+tsconfig.node.json          # typechecks src/inspector with Node types and no DOM; the root config excludes node/ and tests/
+```
+
+Dependencies: `tsx` and `@types/node` as devDependencies (TS CLI and `node:test` tests). No test framework.
+Scripts: `"inspect": "tsx src/inspector/node/cli.ts"`, `"test": "tsx --test src/inspector/tests/*.test.ts"`,
+`"typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json"`.
+
+## 5. Prerequisites (M0)
+
+1. **Move `toUnityData`** (and its helpers `rangeCurve`, `linearCurve`, `curveOf`, `gradientOf`, `hexToRgb`, `seedFor`,
+   `SHAPE_TYPE`) into `src/renderers/babylon-unity/toUnityData.ts`, importing `UnityParticleSystemDataDefaults`,
+   `UnityConstant` and types from `engine/src/unity/unityParticleSystemData` directly, not from `engine/src/index`
+   (which pulls in the effect loader). `adapter.ts` imports it from there. Pure move: no behaviour change.
+2. **Seeded `Math.random`.** For the duration of one capture, replace `Math.random` with a seeded generator (e.g.
+   mulberry32 seeded from `hash(seed, "math-random")`) and restore it in `finally`. Record
+   `seed_control: "recipe seed + stubbed Math.random"` in the manifest. The preview keeps the real `Math.random`, so
+   preview runs and captures draw different random values from the same rules; say so in every report's limitations.
+3. **Step loop.** Fixed `dt` (default `1/60` s, configurable). Each step: `update(dt, step)` on every simulation in
+   recipe order, then snapshot. Stop when every simulation has `isActive === false`, or at `maxSec` (default: the
+   latest `startSec + (durationSec ?? recipe.durationSec) + lifetimeSec[1]` over all emitters, at least
+   `recipe.durationSec`, plus 1 s; hard cap 30 s). Hitting `maxSec` sets `truncated: true`.
+4. **Stub host.** `getEmitterNode: () => null`, `getSubSimulations: () => []`, `gravity` = the emitter's
+   `gravityMps2` as a `Vector3`, `timeScale: 1`. This matches the preview, where emitter nodes sit at the origin under
+   an identity root. If M0 finds a difference (e.g. scaling mode with a null node), use a minimal node stub with an
+   identity matrix instead and note it.
+5. **Node importability.** Confirm the simulation and its imports load under `tsx` without DOM globals. If something
+   needs one, stub it in the capture module only and document it.
+
+## 6. Capture contract
+
+### 6.1 Manifest (`manifest.json`)
+
+| Field | Meaning |
+|---|---|
+| `schema` | `"ps-inspector/2"` |
+| `run_id` | `<recipe-name>-<12 hex of input hash>`; equal inputs give the same id |
+| `recipe` | name, path, `schemaVersion`, SHA-256 of canonical JSON |
+| `engine` | contents hash of `engine/BUILD.txt` + `SOURCE.md` change log, `@babylonjs/core` version |
+| `adapter_hash` | SHA-256 of `toUnityData.ts` |
+| `inspector_version` | capture + analyzer version string |
+| `git` | `HEAD` and a dirty flag (informational; hashes above are what invalidate) |
+| `seed`, `seed_control` | recipe seed (or override) and how randomness was controlled |
+| `dt_s`, `steps`, `capture_window_s`, `truncated` | time model and coverage |
+| `time_origin` | `"play()"`: t = 0 is the effect start; emitter `startSec` is relative to it |
+| `space` | `"world, metres, Y-up"`; emitter at origin, not moving |
+| `colour_space` | `"sRGB 0–1 (simulation colour, not final pixels)"` |
+| `adapter_issues` | the `AdapterIssue[]` from `toUnityData` |
+| `limitations` | fixed list plus run-specific ones (section 6.4) |
+| `capture_ms` | wall time of the capture |
+
+### 6.2 Samples (`samples.ndjson`)
+
+One line per step: `{ "step", "t_s", "emitters": [{ "id", "alive", "particles": [...] }] }`. Every live particle, every
+step:
+
+| Field | Source | Note |
+|---|---|---|
+| `id` | `born[u]` | Global id in reports: `<emitterId>#<born>` |
+| `age_s` | `elapsed[u]` | |
+| `lifetime_s` | `lifetimes[u]` | |
+| `pos` | `particleWorldPosition(u)` | world space |
+| `vel` | `totalVelocity[3u…]` | the velocity that moved the particle during this step: `pos_k − pos_{k−1} = vel_k·dt` (verified M0) |
+| `size` | `size[3u…]` | `startSize × sizeCurve(age)`, full quad width: the quad spans ±0.5 × size (verified M0) |
+| `rot_z_rad` | `rotation[3u+2]` | billboard spin |
+| `rgba` | `color[4u…]` | sRGB, simulation alpha |
+
+Round floats to 6 significant digits on write. Volume check: `fire-explosion` is ~120 particles × ~80 steps, well under
+1 MB. If a recipe would exceed `maxSampleBytes` (default 50 MB), keep every step's aggregates and all events but record
+particles only every k-th step, and state it as a limitation. Do not silently sample.
+
+### 6.3 Events (`events.ndjson`)
+
+Derived by comparing the ID sets of consecutive steps, per emitter:
+
+- **birth**: id present at step k, absent at k−1. `t_s = t_k − age_s` (the engine gives burst particles a sub-step
+  age). Payload: initial `pos`, `vel`, `size`, `rgba`, `lifetime_s`.
+- **death**: id present at k−1, absent at k. Time is the interval `(t_{k−1}, t_k]`. `reason: "lifetime"` when
+  `age_last + dt ≥ lifetime_s` (within float32 tolerance), otherwise `"unknown"`. Payload: last observed state.
+- **emitter_start / emitter_end**: first birth, and the step where `isActive` becomes false.
+- **saturation**: a step where `alive == maxParticles` (one event per contiguous interval).
+
+Particles born and removed within one step are invisible to this method. Flag the risk when the recipe's
+`lifetimeSec[0] < 2·dt` (finding R5).
+
+### 6.4 Standing limitations (always reported)
+
+- Final on-screen opacity, colour and size are not measured: texture, blend mode, stretched length and sort order act
+  after the simulation.
+- Random values differ from the live preview (stubbed `Math.random`); rules and distributions are the same.
+- Results depend on `dt`; compare only runs with equal `dt`.
+- The capture never calls `sim.sort()`; the preview does, with its camera. With `renderer.sortMode = 0` (all recipes
+  today: `toUnityData` leaves the default) sorting does nothing. If a recipe ever sets a sort mode, slot order changes
+  the order shared random values are drawn in: re-run the parity page before trusting captures of it.
+
+## 7. Analyzers
+
+Each analyzer is a pure function `(capture, recipe, unityData[]) → { metrics, evidence[], findings[] }`. All must
+handle: zero births, one particle, truncated captures, a single step, and missing fields, without NaN or division by
+zero. Use robust statistics (median, p5/p95, min/max, n).
+
+### 7.1 Recipe conformance (primary)
+
+Checks each declared value against observation. Every check yields an evidence item with `declared`, `observed`,
+`tolerance` and a verdict `match | mismatch | not_testable`.
+
+| Recipe field | Observation | Default tolerance |
+|---|---|---|
+| `startSec` | first birth time | ≤ 1 step |
+| `burst.count` | births within the burst step | inside `[min, max]` |
+| `ratePerSec`, `durationSec` | births per second over the emission window | ±10% or ±1 particle |
+| `lifetimeSec` | `lifetime_s` at birth; observed age at death | inside range; age at death within 1 step of lifetime |
+| `speedMps` | `|vel|` at birth (before forces) | inside range ± one step of acceleration |
+| `shape` | birth positions (radius) and initial directions (`cone`/`hemisphere`: upward half-space; `cone`: angle ≤ `angleDeg`) | radius ≤ declared + ε; ≥ 99% within angle |
+| `gravityMps2`, `drag` | median per-step acceleration vs `g − drag·v̂` (drag only while speed > 0) | residual median ≤ 5% of `|g|+drag` or 0.05 m/s² |
+| `noise` | spread of the residual above | reported as measured noise magnitude, not a mismatch |
+| `startSize` + `sizeCurve` | `size / startSize` at normalized age | max deviation ≤ 0.02 |
+| `opacityCurve` | `rgba.a` at normalized age | ≤ 0.02 |
+| `colorGradient` | `rgba.rgb` at normalized age | ≤ 0.02 per channel |
+| `startRotationDeg`, `angularVelocityDeg` | initial `rot_z`, `d rot_z / dt` | inside range |
+| `maxParticles` | peak alive | ≤ declared; equal → saturation finding |
+
+The curves should match almost exactly because the adapter uses linear keys; a mismatch points at the adapter or the
+engine, which is exactly what this analyzer is for. Fields the adapter reported in `adapter_issues` are
+`not_testable` with that issue attached.
+
+### 7.2 Emission and timing
+
+Per emitter and for the whole effect: first birth, last birth, last death, births, deaths, peak alive and its time,
+alive-count envelope compressed to change points (rise start, peak, plateau start/end, last death), births per 50 ms
+bin around bursts. Effect timeline: ordered emitter starts and peaks with the delays between them. Keep short bursts
+(a 1-particle, 0.09 s flash must appear).
+
+### 7.3 Motion
+
+Per emitter, tracked by `id`: displacement, path length, speed at birth/peak/death, median speed vs normalized age
+(10 bins), direction at birth (mean direction, angular spread), ascent/descent (max height reached relative to birth,
+time of apex), lateral spread. Acceleration from consecutive `vel` samples of the same id: `a = (v₂ − v₁)/dt`.
+Velocity jumps: `|Δv| / dt` above `k ×` the declared bound (`|g| + drag + noise.strength × c`, `k = 3`) is a candidate
+discontinuity (R4). Never compute "acceleration" from population means.
+
+### 7.4 Lifecycle
+
+Normalized-age curves (`age / lifetime`, 10 bins) for size ratio, alpha, colour and a **visible-intensity proxy**:
+
+- additive emitters: `luminance(rgb) × a` (Rec. 709 luma on sRGB values, labelled approximate)
+- alpha-blended emitters: `a`
+
+Observed lifespan distribution vs declared range; deaths per 50 ms bin; the narrowest window holding 80% of deaths
+(concentrated expiry). End state at death: median and p95 of the proxy, relative to that emitter's peak proxy.
+
+### 7.5 Spatial
+
+Per emitter and for the effect, over time (at change points from 7.2, not every step): axis-aligned bounds (absolute
+and p5/p95), centroid, per-axis spread, radial distance from origin (median, p95), maximum extent and when it occurs.
+No camera projection in V1.
+
+## 8. Findings and evidence
+
+### 8.1 Rules (V1)
+
+Thresholds live in one config object, overridable per recipe via CLI flag or `inspector.config.json`.
+
+| Rule | Fires when | Severity | Exception to state |
+|---|---|---|---|
+| R1 conformance mismatch | any 7.1 check is `mismatch` | high | none; points at adapter/engine or a wrong expectation |
+| R2 abrupt end | ≥ 25% of an emitter's deaths have visible proxy ≥ 0.25 × its peak | medium | intended pops/flashes |
+| R3 saturation | alive reached `maxParticles` while emission was due | medium | intentional cap; note deferred spawns |
+| R4 motion discontinuity | same-id velocity jump beyond bound (7.3), not at birth | medium | noise at high strength |
+| R5 missed-event risk | `lifetimeSec[0] < 2·dt` | info | use a smaller `--dt` |
+| R6 silent emitter | zero births | high | burst count range includes 0 |
+| R7 truncated capture | `maxSec` reached before the effect ended | info | looping recipes (not in v0.1.0) |
+
+Layer timing is covered by R1 on `startSec`. A finding is a reason to look, not a defect verdict.
+
+### 8.2 Evidence model
+
+Classifications: `observed` (recorded state), `derived` (computed from observations; method stated), `declared`
+(recipe or Unity data), `hypothesis` (needs more evidence), `verified_cause` (a controlled re-run changing only the
+suspected field removed the symptom; state the run ids), `unknown`.
+
+Evidence item:
+
+```json
+{
+  "id": "E07",
+  "run_id": "<run id>",
+  "emitter_id": "sparks",
+  "metric": "death_visible_proxy",
+  "classification": "derived",
+  "time_range_s": [0, 0],
+  "method": "luminance(rgb) × a at last sample before each death, additive emitter",
+  "value": { "median": 0, "p95": 0, "n": 0 },
+  "declared": { "field": "/emitters/2/opacityCurve", "unity": "colorOverLifetime.color" },
+  "locator": "events.ndjson?emitter=sparks&type=death",
+  "limitations": ["final pixel opacity not measured"]
+}
+```
+
+(Values shown as 0 are placeholders, not measurements.) Recipe references are JSON pointers into the recipe file,
+followed by the emitter id for readability. Evidence IDs are assigned in a fixed order (emitter order, then metric
+name) so the same capture always yields the same IDs. Finding IDs (`A01`…) likewise.
+
+Each finding: `id`, `rule`, `emitter_ids`, `time_range_s`, `severity`, `measurement`, `threshold`, `classification`,
+`evidence_ids`, `recipe_refs`, `cause_hypothesis` (optional, labelled), `next_query`, `limitations`. No numeric
+confidence scores.
+
+## 9. Report
+
+`report.json` is canonical; `report.md` is rendered from it. The overview printed by `capture` and `report` is a
+compact YAML-like text block.
+
+Budgets (estimated as `characters / 4`, labelled "est." in output; real token counts are measured only in the
+benchmark):
+
+| Tier | Content | Budget |
+|---|---|---|
+| Overview | run conditions, limitations, effect timeline, one block per emitter, top findings | ≤ 1,500 est. tokens |
+| Emitter detail | requested sections of one emitter | ≤ 800 |
+| Evidence detail | requested evidence items | ≤ 600 |
+| Events page | filtered events | ≤ 600, cursor for more |
+| Comparison | changed metrics only, conditions, new/removed findings | ≤ 1,500 |
+
+When a budget would be exceeded, drop lowest-severity findings and least important metrics first, and print
+`omitted: <n> (see: <command>)`. Never drop a high-severity finding or a limitation.
+
+Overview shape (placeholders, not data):
+
+```yaml
+schema: ps-inspector/2
+run: fire-explosion-<hash>   seed: 42 (Math.random stubbed)   dt: 1/60 s   window: 0.00–<t> s
+space: world m, Y-up, emitter fixed at origin
+limits: final pixels not measured; random draws differ from live preview
+effect: births <n>, peak alive <n> @ <t> s, last death <t> s
+timeline: flash <t> → fire-core <t> → sparks <t> → smoke <t>; peak <t> s
+emitters:
+  - sparks: additive, stretched | births <n> (recipe [24,32]) | active <t>–<t> s
+    motion: <speed at birth> m/s, apex <h> m @ <t> s, then falls; accel <vec> vs declared <vec>
+    life: <lifespan range> s; deaths 80% within <t>–<t> s; end proxy <x> of peak
+    conformance: <k>/<m> match  [E03–E11]
+findings:
+  - A01 R2 abrupt end · sparks · <t>–<t> s · <measurement> · next: emitter sparks --sections lifecycle
+```
+
+## 10. CLI
+
+Run with `npm run inspect -- <command>`. Recipe arguments accept a name (`public/recipes/<name>.json`) or a path.
+
+| Command | Purpose |
+|---|---|
+| `capture --recipe <name\|path> [--seed n] [--seeds a,b,c] [--dt 1/60] [--max-sec s]` | capture (or reuse cached run) and print the overview |
+| `report --run <id> [--format md\|json] [--budget-tokens n]` | print the report again |
+| `emitter --run <id> --id <emitter> [--sections timing,motion,lifecycle,spatial,conformance,config] [--from s --to s]` | one emitter, chosen sections |
+| `evidence --run <id> --id E07[,E08]` | evidence items with method and locator |
+| `events --run <id> [--emitter id] [--type birth\|death\|saturation] [--from s --to s] [--limit n] [--cursor c]` | event page |
+| `compare --baseline <id> --candidate <id> [--tolerance-file f]` | controlled comparison |
+
+`--seeds` makes a run group; reports then show min / median / max across seeds for counts and timings, and a finding
+lists how many seeds it fired on. Exit codes: 0 ok, 1 invalid recipe (print `checkRecipe` errors, capture nothing),
+2 bad arguments, 3 unknown run or emitter. Reads and writes stay inside the project and `.inspector/`.
+
+## 11. Visual escalation (outside V1 core)
+
+Telemetry cannot answer appearance questions: how the soft texture reads, whether stretched sparks look like streaks,
+additive saturation of the flash, smoke draw order against additive layers. When a question needs that:
+
+1. Use the report to pick the moment (`t`) and emitter.
+2. Request a visual check through the user's `codex-visual-review` workflow, naming the recipe, time and what to look at.
+3. Note that the live preview cannot yet pause at an exact `t` with the capture's random draws. A deterministic
+   preview mode (`?t=<s>&seed-stub=1`, fixed-`dt` stepping, render loop paused) is deferred work (section 15).
+
+The agent states why telemetry was insufficient before asking for images. Default images per review: 0.
+
+## 12. Comparison and caching
+
+**Comparable** only when `dt`, seed set, engine hash and inspector version match. Otherwise `compare` still prints
+deltas but heads the output `UNCONTROLLED: <which conditions differ>` and labels no change as caused by the recipe
+edit.
+
+Output: per emitter matched by `id` (unmatched listed separately), metrics whose change exceeds tolerance (counts:
+any change; times: > 1 step; continuous values: > 5% or the 7.1 tolerance), findings added/removed, conformance
+verdicts that flipped. Recipe field diff between the two runs is shown first, so changes can be tied to edits.
+
+**Cache.** `run_id` hashes recipe JSON, seed(s), `dt`, `maxSec`, engine hash, adapter hash and capture version. An
+existing run with the same id is reused. Analysis results carry the analyzer version and are recomputed from stored
+samples when it changes, without recapturing. Keep the newest 50 runs; delete older ones on capture.
+
+## 13. Tests
+
+### 13.1 Recipe fixtures (through the real adapter + engine)
+
+| Fixture | Expected |
+|---|---|
+| burst `[100,100]`, `maxParticles 100` | exactly 100 births at `startSec` (± 1 step), 0 conformance mismatches |
+| burst `[50,50]`, `maxParticles 20` | R3; documents whether the 30 extra spawn later (accumulator) |
+| `ratePerSec 30`, 1 s | 30 ± 1 births, even spacing |
+| rate 60, lifetime 0.5 (steady state) | births and deaths both counted exactly while alive stays flat |
+| speed `[2,2]`, gravity 0, drag 0, `point` | speed 2, acceleration ≈ 0 |
+| gravity `[0,-9.81,0]` | fitted acceleration within tolerance; apex time ≈ v₀/g |
+| drag 2, gravity 0 | speed falls 2 m/s per s and stops at 0 |
+| staggered lifetimes `[0.1, 1.0]`, many particles | every id's trajectory continuous (no jumps from swap-remove) |
+| opacity `[[0,1],[1,1]]` vs `[[0,1],[1,0]]` | R2 on the first only |
+| lifetime `[0.01, 0.01]`, dt 1/60 | R5 |
+| burst `[0,0]` | R6, no NaN, report still renders |
+| `hemisphere` / `cone 20°` | initial directions in upper half-space / within 20° |
+| same recipe + seed twice | identical `samples.ndjson` bytes |
+| different seed / dt / recipe byte | different `run_id` |
+
+### 13.2 Analyzer fixtures (hand-built sample streams, no engine)
+
+Constant velocity with irregular timestamps; analytic gravity; a stream truncated mid-effect; a single step; an
+emitter with one particle; a stream whose alpha deviates from the declared curve (R1 must fire); a large synthetic
+run (20 emitters × 2,000 particles) with a 500-token budget (omitted count and handles present, high findings kept);
+`compare` of runs with different `dt` (UNCONTROLLED).
+
+### 13.3 Integration
+
+- `fire-explosion`: report renders; every conformance check is `match` or explained; the flash's single particle and
+  0.09 s life appear in the timeline.
+- Parity: the browser parity page and the Node CLI produce identical captures for `fire-explosion` (same seed, same
+  `dt`; positions within 1e-6).
+- The preview still typechecks and renders after the `toUnityData` move (load `?recipe=fire-explosion`, no console
+  errors, same `AdapterIssue` list).
+
+## 14. Milestones
+
+**M0 — prerequisites.** Section 5, plus `tsx`, scripts, `.inspector/` in `.gitignore`.
+Exit: `npm run inspect -- capture --recipe fire-explosion` writes samples twice with identical bytes; parity page
+matches; preview unchanged.
+
+*M0 done 2026-12-08.* Results:
+- `toUnityData` lives in `src/renderers/babylon-unity/toUnityData.ts` (pure move); `adapter.ts` imports it.
+- `capture --recipe fire-explosion`: 80 steps at 1/60 s, ~12 ms, ~475 KB `samples.ndjson`; `--force` recapture is
+  byte-identical; seed 7 differs.
+- Parity page: the browser's headless capture has the same SHA-256 as the Node file, and the preview's own stack
+  (`babylonUnityAdapter` + `scene.render()` with the render loop stopped and animation ratio 1) matches every field at
+  every step (max difference 0). Negative control (preview stack given seed + 1) reports a mismatch at step 2.
+- `npm test`: 8 checks (determinism, seed sensitivity, `Math.random` restored on success and error, natural end vs
+  truncation, burst counts within ranges over 5 seeds, `vel` meaning, burst sub-step age = `startSec`).
+- Preview loads `fire-explosion` with no console errors and no adapter issues; `vite build` does not include the
+  parity page.
+- Run ids are `<recipe file stem>-<12 hex>`, hashing recipe, seed, `dt`, `maxSec` and the code inputs
+  (`toUnityData.ts`, engine `BUILD.txt`/`SOURCE.md`/`src/unity`, `src/inspector/capture`, `schema.ts`). A cached run is
+  reused unless `--force`.
+
+**M1 — capture store.** Manifest, samples, events, run ids, cache reuse, limits.
+Exit: 13.1 count/identity fixtures pass.
+
+**M2 — analyzers and findings.** Section 7–8, evidence index.
+Exit: 13.1 and 13.2 pass; `fire-explosion` conformance clean or each mismatch explained in the report.
+
+**M3 — report, CLI, agent protocol.** Section 9–10; add the protocol below to a new repo `CLAUDE.md` (and
+`AGENTS.md` for Codex if used).
+Exit: an agent explains `fire-explosion` per emitter from text alone, overview within budget; it can fetch one
+emitter's lifecycle and one evidence item.
+
+**M4 — comparison and benchmark.** `compare`, `--seeds`, section 16 benchmark.
+Exit: comparison fixtures pass; benchmark results recorded with their caveats, whatever they show.
+
+**Open decision (ask the user, do not decide alone):** patching the engine copy to draw from a seeded generator
+instead of `Math.random` would make the live preview reproducible too, but it changes the "unmodified copy" and may
+diverge from Luna's behaviour. Default: no patch; stub in the capture only.
+
+## 15. Deferred (and when to bring back)
+
+| Item | Bring back when |
+|---|---|
+| Deterministic preview mode + frame capture at `t` | the first time visual escalation is needed twice for one review |
+| Rendering metrics (pixel coverage, flicker) | visual questions recur and frame capture exists |
+| Performance analysis | recipes approach thousands of particles or frame drops are reported |
+| Emitter graph, sub-emitter causality | recipe schema adds sub-emitters |
+| Moving/rotating emitter frames | recipe schema adds emitter motion |
+| Looping effects (warm-up, cycles) | recipe schema adds `loop` |
+| Second renderer adapters | a second renderer exists in `src/renderers/` |
+| MCP server | the CLI proves too slow or awkward for the agent |
+
+## 16. Benchmark (M4)
+
+Small and honest:
+
+- **Set:** `fire-explosion` plus 4 variants, each with one known defect — opacity ending at 0.9 on `sparks`, `smoke`
+  `startSec` moved to 0.6, `sparks` gravity sign flipped, `fire-core` `maxParticles` below its burst — plus the clean
+  original as control. Ground truth is the diff from the original.
+- **Condition A:** today's workflow — `codex-visual-review` reviewing the preview (Codex model). Record its real frame
+  count and resolution, and its token usage if Codex logs it.
+- **Condition B:** Claude with the inspector CLI, images only via section 11.
+- **Optional A′:** Claude given A's frames, for a same-model comparison.
+- **Same task prompt** for every condition: describe each emitter, find what is wrong, name the recipe field.
+- **Record:** input/output tokens per condition (from usage records; mark estimates), images sent, tool calls,
+  latency, capture/analysis time, defects found, correct field named, false findings, unsupported claims.
+- A and B use different models, so a token or accuracy difference between them is not a controlled result; report it
+  with that caveat. Do not claim savings that were not measured.
+
+## 17. Agent protocol (goes into the repo `CLAUDE.md` in M3)
+
+```markdown
+# Inspecting particle recipes
+
+When asked to explain, diagnose or change a recipe's behaviour:
+
+1. Run `npm run inspect -- capture --recipe <name>` first. Do not start from screenshots.
+2. Read the conditions, limitations, timeline, per-emitter blocks and findings.
+3. Query only what the question needs: `emitter`, `evidence`, `events`.
+4. Tie each claim to an evidence id and a recipe field. Say "hypothesis" unless a controlled re-run confirmed it.
+5. Appearance questions (texture, blending, streak look, draw order) need a visual check: pick the time from the
+   report and use the codex-visual-review workflow; say why telemetry was not enough.
+6. Change a recipe only when asked. Before claiming an improvement, capture baseline and candidate with the same seed
+   and dt and run `compare`.
+7. If a capability is missing, say so. Never present an estimate or a guess as a measurement.
+```
+
+## 18. Definition of done
+
+- [ ] `toUnityData` moved; preview unchanged and typechecks.
+- [ ] Headless capture is reproducible (identical bytes) and matches the browser parity page.
+- [ ] `fire-explosion` produces a report within budget, with evidence ids and recipe references.
+- [ ] Fixtures in 13.1 and 13.2 pass via `npm test`.
+- [ ] Six CLI commands work with the stated bounds, exit codes and cache behaviour.
+- [ ] Repo `CLAUDE.md` contains the protocol.
+- [ ] Comparison flags uncontrolled runs.
+- [ ] Benchmark run and reported with caveats, or the blocker documented.
+- [ ] Limitations and deferred items written in the README section for the inspector.
