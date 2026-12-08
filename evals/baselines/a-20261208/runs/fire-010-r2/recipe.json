@@ -1,0 +1,307 @@
+{
+  "schemaVersion": "0.1.0",
+  "name": "Soft Ember Bloom",
+  "seed": 14637,
+  "durationSec": 1,
+  "emitters": [
+    {
+      "id": "warm_glow",
+      "startSec": 0,
+      "burst": {
+        "count": [
+          1,
+          1
+        ]
+      },
+      "lifetimeSec": [
+        0.55,
+        0.55
+      ],
+      "speedMps": [
+        0,
+        0
+      ],
+      "shape": {
+        "type": "point",
+        "radius": 0
+      },
+      "gravityMps2": [
+        0,
+        0.28,
+        0
+      ],
+      "startSize": [
+        0.46,
+        0.46
+      ],
+      "sizeCurve": [
+        [
+          0,
+          0.5
+        ],
+        [
+          0.23,
+          0.93
+        ],
+        [
+          0.65,
+          1.2
+        ],
+        [
+          1,
+          1.28
+        ]
+      ],
+      "colorGradient": [
+        [
+          0,
+          "#FFC160"
+        ],
+        [
+          0.5,
+          "#FF934D"
+        ],
+        [
+          1,
+          "#E86651"
+        ]
+      ],
+      "opacityCurve": [
+        [
+          0,
+          0
+        ],
+        [
+          0.14,
+          0.54
+        ],
+        [
+          0.35,
+          0.39
+        ],
+        [
+          0.72,
+          0.11
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "render": {
+        "mode": "billboard",
+        "blend": "alpha",
+        "texture": "soft",
+        "sortOrder": -1
+      },
+      "maxParticles": 1
+    },
+    {
+      "id": "flame_puffs",
+      "startSec": 0,
+      "burst": {
+        "count": [
+          12,
+          15
+        ]
+      },
+      "lifetimeSec": [
+        0.46,
+        0.74
+      ],
+      "speedMps": [
+        0.36,
+        0.87
+      ],
+      "shape": {
+        "type": "hemisphere",
+        "radius": 0.08
+      },
+      "gravityMps2": [
+        0,
+        0.72,
+        0
+      ],
+      "drag": 0.48,
+      "startSize": [
+        0.19,
+        0.31
+      ],
+      "sizeCurve": [
+        [
+          0,
+          0.62
+        ],
+        [
+          0.22,
+          1.03
+        ],
+        [
+          0.49,
+          1.11
+        ],
+        [
+          0.78,
+          0.85
+        ],
+        [
+          1,
+          0.48
+        ]
+      ],
+      "colorGradient": [
+        [
+          0,
+          "#FFD079"
+        ],
+        [
+          0.26,
+          "#FFAB55"
+        ],
+        [
+          0.62,
+          "#FF8049"
+        ],
+        [
+          1,
+          "#D95046"
+        ]
+      ],
+      "opacityCurve": [
+        [
+          0,
+          0
+        ],
+        [
+          0.1,
+          0.59
+        ],
+        [
+          0.29,
+          0.47
+        ],
+        [
+          0.61,
+          0.24
+        ],
+        [
+          0.85,
+          0.06
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "render": {
+        "mode": "billboard",
+        "blend": "alpha",
+        "texture": "soft",
+        "sortOrder": 0
+      },
+      "maxParticles": 15
+    },
+    {
+      "id": "rising_embers",
+      "startSec": 0.09,
+      "burst": {
+        "count": [
+          5,
+          8
+        ]
+      },
+      "lifetimeSec": [
+        0.57,
+        0.9
+      ],
+      "speedMps": [
+        0.45,
+        0.83
+      ],
+      "shape": {
+        "type": "cone",
+        "radius": 0.1,
+        "angleDeg": 48
+      },
+      "gravityMps2": [
+        0,
+        0.28,
+        0
+      ],
+      "drag": 0.39,
+      "startSize": [
+        0.045,
+        0.082
+      ],
+      "sizeCurve": [
+        [
+          0,
+          0.69
+        ],
+        [
+          0.19,
+          1
+        ],
+        [
+          0.51,
+          0.76
+        ],
+        [
+          0.83,
+          0.4
+        ],
+        [
+          1,
+          0.2
+        ]
+      ],
+      "colorGradient": [
+        [
+          0,
+          "#FFD88B"
+        ],
+        [
+          0.43,
+          "#FFB45F"
+        ],
+        [
+          1,
+          "#F1704D"
+        ]
+      ],
+      "opacityCurve": [
+        [
+          0,
+          0
+        ],
+        [
+          0.13,
+          0.82
+        ],
+        [
+          0.37,
+          0.67
+        ],
+        [
+          0.68,
+          0.32
+        ],
+        [
+          0.88,
+          0.09
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "render": {
+        "mode": "billboard",
+        "blend": "alpha",
+        "texture": "soft",
+        "sortOrder": 1
+      },
+      "maxParticles": 8
+    }
+  ]
+}

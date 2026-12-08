@@ -93,8 +93,48 @@ particle's size". The first run keeps the old contract (its manifest has the old
 Known gaps carried into Phase 1: no rendered reference frames; the visual reviewer is the same model family (D7);
 the inspector flags the ember layer's rate (E102: 12 births for 13.6 expected), not yet explained.
 
-## Next experiment (Phase 1, needs approval)
+## D10. Baseline A: 24 runs, scored by Codex, with one preview limit recorded (2026-12-08)
 
-Write 10–15 fire-explosion prompts (scale, colour, style, duration, particle budget), keep 3–5 as holdout, lock the
-harness settings and rubric weights, then run variant A 2–3 times per prompt with the fixed contract. Save every
-output, error, preview and score in `evals/baselines/`; never overwrite.
+Baseline `evals/baselines/a-20261208/` contains 12 cases × 2 repeats of variant A, run with `npm run baseline`. Its
+contents:
+- 8 dev cases and 4 holdout cases (`evals/cases/index.json`).
+- The locked rubric v1 (`evals/rubric.md`).
+- Codex visual review in 4 parallel batches, merged with `npm run scores`.
+
+Results:
+- 24/24 recipes were valid, and every case limit passed.
+- The mean weighted score is 3.76: dev 3.80, holdout 3.68.
+- The two repeats of a case differ by up to 0.60.
+
+Three choices for later variants follow from this run:
+- **Reading score differences.** A difference below about 0.4 on one case is noise. Compare variants on case means
+  and on repeated problems, not on single runs.
+- **Preview background.** The preview's black background hides dark smoke (fire-012). Change it before variant B,
+  then re-shoot and re-score A's recipes with the same background so A and B are compared under one condition. The
+  recipes do not need to be regenerated.
+- **Flame textures.** Recipe 0.1.0 has only radial textures, so flames read as beads in every run. A skill cannot
+  remove this. Adding a flame or noise texture to the format is a separate decision, and every group needs it at the
+  same time.
+
+Details: `evals/baselines/a-20261208/report.md`.
+
+## Phase 1 status (2026-12-08)
+
+| Plan item | State | Where |
+|---|---|---|
+| 10–15 prompts for one concept, varied | 12 (scale, colour, style, duration, budget) | `evals/cases/` |
+| 3–5 holdout | 4: fire-003, 006, 009, 011 | `evals/cases/index.json` |
+| Same model, schema, settings, adapter, camera for every group | Recorded with hashes | `baseline.json` |
+| 2–3 runs per prompt, errors kept | 2 runs each; no errors occurred | `summary.md` |
+| Request, response, recipe, validation, frames, latency, usage, visual notes | All saved per run | `runs/`, `review/` |
+| Lock the baseline in Git, never overwrite | Harness refuses an existing id; **not committed yet** | |
+
+Acceptance: a baseline can be replayed from its saved recipes. The reviewer names specific problems with frame
+regions and recipe pointers (`scores.md`), not "good/bad". A human review of the scores is still missing (D7).
+
+## Next experiment (Phase 2)
+
+1. Commit the baseline.
+2. Set a neutral preview background, record it, and re-score A's recipes with it.
+3. Build the knowledge base from the dev cases only (`scores.md` lists dev problems only).
+4. Run variant B against the same cases and settings, then compare case means with A.

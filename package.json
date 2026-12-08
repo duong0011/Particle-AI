@@ -11,7 +11,9 @@
     "inspect": "tsx src/inspector/node/cli.ts",
     "test": "tsx --test src/inspector/tests/*.test.ts",
     "generate": "tsx src/harness/generate.ts",
-    "screenshot": "tsx src/harness/screenshot.ts"
+    "screenshot": "tsx src/harness/screenshot.ts",
+    "baseline": "tsx src/harness/baseline.ts",
+    "scores": "tsx src/harness/scores.ts"
   },
   "dependencies": {
     "@babylonjs/core": "9.38.0"

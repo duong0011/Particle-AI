@@ -1,0 +1,157 @@
+[
+  {
+    "run": "fire-010-r1",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 4,
+      "hierarchy": 4,
+      "color": 4,
+      "polish": 5
+    },
+    "weighted": 4.1,
+    "problems": [
+      {
+        "what": "Gold centers merge into the orange puffs at `t0.100.png` (300,260)–(496,431), weakening the fire silhouette.",
+        "pointer": "/emitters/2/render/texture",
+        "support": "hypothesis"
+      },
+      {
+        "what": "The initial tile-clear cue is faint at `t0.017.png` (330,297)–(451,392) and builds by `t0.100.png` (300,260)–(496,431).",
+        "pointer": "/emitters/1/opacityCurve",
+        "support": "frames+inspector"
+      }
+    ]
+  },
+  {
+    "run": "fire-010-r2",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 3,
+      "hierarchy": 3,
+      "color": 4,
+      "polish": 5
+    },
+    "weighted": 3.75,
+    "problems": [
+      {
+        "what": "The fire body spreads into a shallow row at `t0.200.png` (271,249)–(556,426) and `t0.300.png` (245,214)–(590,420).",
+        "pointer": "/emitters/1/shape",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "The warm glow is hard to distinguish behind the puffs at `t0.100.png` (304,285)–(515,422).",
+        "pointer": "/emitters/0/render/sortOrder",
+        "support": "hypothesis"
+      }
+    ]
+  },
+  {
+    "run": "fire-011-r1",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 4,
+      "hierarchy": 3,
+      "color": 3,
+      "polish": 3
+    },
+    "weighted": 3.65,
+    "problems": [
+      {
+        "what": "The fire core turns white at `t0.050.png` (389,315)–(398,326) and `t0.100.png` (387,330)–(398,345), losing some of the requested warm gold.",
+        "pointer": "/emitters/0/opacityCurve",
+        "support": "hypothesis"
+      },
+      {
+        "what": "Light brown smoke reads as a modest cluster underneath the fire at `t0.500.png` (300,245)–(470,365).",
+        "pointer": "/emitters/4/ratePerSec",
+        "support": "frames+inspector"
+      }
+    ]
+  },
+  {
+    "run": "fire-011-r2",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 4,
+      "hierarchy": 4,
+      "color": 4,
+      "polish": 4
+    },
+    "weighted": 4.0,
+    "problems": [
+      {
+        "what": "The smoke has a weak silhouette during the handoff at `t0.500.png` (330,262)–(450,366) and after the fire fades at `t0.800.png` (310,230)–(460,380).",
+        "pointer": "/emitters/4/opacityCurve",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "A small white patch interrupts the gold flash at `t0.050.png` (409,329)–(422,340).",
+        "pointer": "/emitters/0/opacityCurve",
+        "support": "hypothesis"
+      }
+    ]
+  },
+  {
+    "run": "fire-012-r1",
+    "valid": true,
+    "scores": {
+      "intent": 3,
+      "timing": 4,
+      "motion": 3,
+      "hierarchy": 2,
+      "color": 3,
+      "polish": 3
+    },
+    "weighted": 3.05,
+    "problems": [
+      {
+        "what": "The soot takeover appears as a contrast drop at `t0.500.png` (317,281)–(469,427) and `t0.800.png` (288,233)–(508,476).",
+        "pointer": "/emitters/3/colorGradient",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "Rising smoke breaks into isolated fuzzy blobs at `t1.200.png` (251,141)–(574,473).",
+        "pointer": "/emitters/4/render/texture",
+        "support": "hypothesis"
+      },
+      {
+        "what": "A white-hot patch dominates the first frame at `t0.017.png` (383,368)–(409,383), briefly hiding the orange.",
+        "pointer": "/emitters/0/burst",
+        "support": "hypothesis"
+      }
+    ]
+  },
+  {
+    "run": "fire-012-r2",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 4,
+      "hierarchy": 3,
+      "color": 3,
+      "polish": 3
+    },
+    "weighted": 3.65,
+    "problems": [
+      {
+        "what": "The dark plume is visibly present but subdued at `t0.800.png` (234,247)–(585,400) and `t1.200.png` (181,176)–(632,401).",
+        "pointer": "/emitters/3/colorGradient",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "The plume meets the top edge at `t2.500.png` (395,0)–(548,38).",
+        "pointer": "/emitters/3/gravityMps2",
+        "support": "frames+inspector"
+      }
+    ]
+  }
+]

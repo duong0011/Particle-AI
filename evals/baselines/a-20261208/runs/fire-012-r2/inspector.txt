@@ -1,0 +1,45 @@
+schema: ps-inspector/2 · ps-inspector-report/1 · analyzers-ca8988ca7409
+run: recipe-5596e960f85c · recipe Oil Tank Fireball and Black Smoke (evals/baselines/a-20261208/runs/fire-012-r2/recipe.json)
+seed: 516823 (Math.random stubbed) · dt: 1/60 s · window: 0–4.267 s · steps: 256
+space: world, metres, Y-up; emitter fixed at the origin; sRGB 0–1 simulation colour and alpha, not final pixels
+limits:
+  - Final on-screen opacity, colour and size are not measured: texture, blend mode, stretched length and draw order act after the simulation.
+  - Random draws differ from the live preview (Math.random is stubbed here); the simulation rules and distributions are the same.
+  - Results depend on the time step (dt = 0.0166667 s); compare only runs with the same dt.
+effect: births 87, deaths 87, peak alive 62 @ 1.067 s, last death by 4 s, max extent 7.38 m @ 3.983 s [E02, E01]
+timeline (first birth, s): ignition_flash 0 → orange_fireball 0 → soot_rolling_base 0.065 → black_smoke_column 0.13 → charcoal_billows 0.313; effect peak 1.067 s; all dead by 4 s
+emitters:
+  - ignition_flash: additive billboard | births 4 (recipe burst [3,5]) | alive 0–0.15 s, peak 4 @ 0.017 s
+    motion: start 0.515–0.761 m/s (med 0.588), 50% upward; accel med [0, 0.6, 0] (declared gravity [0, 0.6, 0], checked E07); highest point above spawn med 0.0074 m (rising ones peak at age 0.125 s); at death 0.531–0.729 m/s (med 0.602)
+    life: lifespan 0.0939–0.137 s (med 0.109); by age: alpha 0.991→0.0188, size/startSize 1.27→2.28, visible (luma × alpha) 0.834→0.00825; end visible med 0.0314 of peak
+    space: radial med 0.172 m, p95 0.214 m; max extent 0.224 m @ 0.117 s
+    conformance: 14/14 match [E03–E16]
+    evidence: timing E20 · motion E18 · lifecycle E17 · spatial E19
+  - orange_fireball: alpha billboard | births 21 (recipe burst [20,27]) | alive 0–0.417 s, peak 21 @ 0.017 s
+    motion: start 2.65–5.01 m/s (med 3.91), 100% upward; forces: gravity [0, 1.3, 0] + drag 6.2 m/s² against the velocity, both applied as declared (per-step checks E25, E24); highest point above spawn med 0.411 m (rising ones peak at age 0.267 s); at death 0–4.84 m/s (med 2.92)
+    life: lifespan 0.23–0.41 s (med 0.277); 80% of deaths 0.239–0.367 s; by age: alpha 0.914→0.0554, size/startSize 0.759→1.1, visible (alpha) 0.914→0.0554; end visible med 0.0224 of peak
+    space: radial med 0.651 m, p95 1.24 m; max extent 1.64 m @ 0.4 s
+    conformance: 14/14 match [E21–E34]
+    evidence: timing E38 · motion E36 · lifecycle E35 · spatial E37
+  - soot_rolling_base: alpha billboard | births 22 (recipe burst [22,29]) | alive 0.065–1.933 s, peak 22 @ 0.067 s
+    motion: start 1.77–3.64 m/s (med 2.77), 100% upward; forces: gravity [0, 0.82, 0] + drag 1.7 m/s² against the velocity, both applied as declared (per-step checks E43, E42); highest point above spawn med 0.922 m (rising ones peak at age 1.527 s); at death 0–2.18 m/s (med 1.06)
+    life: lifespan 1.19–1.87 s (med 1.56); 80% of deaths 1.404–1.881 s; by age: alpha 0.43→0.0957, size/startSize 0.908→2.28, visible (alpha) 0.43→0.0957; end visible med 0.0137 of peak
+    space: radial med 1.68 m, p95 3.4 m; max extent 4.01 m @ 1.617 s
+    conformance: 14/14 match [E39–E52]
+    evidence: timing E56 · motion E54 · lifecycle E53 · spatial E55
+  - black_smoke_column: alpha billboard | births 27 (recipe burst [7,10] + rate 24/s) | alive 0.13–3.833 s, peak 27 @ 0.967 s
+    motion: start 0.776–1.98 m/s (med 1.31), 100% upward; forces: gravity [0, 0.98, 0] + drag 0.64 m/s² against the velocity, both applied as declared (per-step checks E61, E60); highest point above spawn med 4.87 m (rising ones peak at age 2.553 s); at death 1.42–3.24 m/s (med 2.52)
+    life: lifespan 2.15–3.05 s (med 2.56); 80% of deaths 2.58–3.413 s; by age: alpha 0.702→0.127, size/startSize 1→2.86, visible (alpha) 0.702→0.127; end visible med 0.0109 of peak
+    space: radial med 2.04 m, p95 5.3 m; max extent 6.9 m @ 3.15 s
+    conformance: 15/15 match [E57–E71]
+    evidence: timing E75 · motion E73 · lifecycle E72 · spatial E74
+  - charcoal_billows: alpha billboard | births 13 (recipe rate 16/s) | alive 0.313–4 s, peak 13 @ 1.067 s
+    motion: start 1.12–2.06 m/s (med 1.74), 100% upward; forces: gravity [0, 0.72, 0] + drag 0.52 m/s² against the velocity, both applied as declared (per-step checks E79, E78); highest point above spawn med 4.67 m (rising ones peak at age 2.767 s); at death 1.58–3.14 m/s (med 2.35)
+    life: lifespan 2.07–2.99 s (med 2.78); 80% of deaths 2.936–3.994 s; by age: alpha 0.172→0.0632, size/startSize 0.956→2.8, visible (alpha) 0.172→0.0632; end visible med 0.00804 of peak
+    space: radial med 2.52 m, p95 5.6 m; max extent 7.38 m @ 3.983 s
+    conformance: 14/14 match [E76–E89]
+    evidence: timing E93 · motion E91 · lifecycle E90 · spatial E92
+findings: none
+queries: npm run inspect -- <command> --run recipe-5596e960f85c ..., commands: emitter --id <emitter> [--sections timing,motion,lifecycle,spatial,conformance,config] · evidence --id E01 · events --emitter <emitter> --type death
+est. tokens: 1270 of 1500
+dir: .inspector/runs/recipe-5596e960f85c (captured in 40 ms, removed 1 old run(s))

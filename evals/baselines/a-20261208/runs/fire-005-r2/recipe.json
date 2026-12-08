@@ -1,0 +1,367 @@
+{
+  "schemaVersion": "0.1.0",
+  "name": "Fireburst Hit",
+  "seed": 184263,
+  "durationSec": 0.5,
+  "emitters": [
+    {
+      "id": "impact_flash",
+      "startSec": 0,
+      "burst": {
+        "count": [
+          1,
+          1
+        ]
+      },
+      "lifetimeSec": [
+        0.095,
+        0.095
+      ],
+      "speedMps": [
+        0,
+        0
+      ],
+      "shape": {
+        "type": "point",
+        "radius": 0
+      },
+      "gravityMps2": [
+        0,
+        0,
+        0
+      ],
+      "startSize": [
+        0.57,
+        0.57
+      ],
+      "sizeCurve": [
+        [
+          0,
+          0.55
+        ],
+        [
+          0.22,
+          1.25
+        ],
+        [
+          1,
+          1.65
+        ]
+      ],
+      "colorGradient": [
+        [
+          0,
+          "#FFF8DB"
+        ],
+        [
+          0.24,
+          "#FFCF59"
+        ],
+        [
+          1,
+          "#FF5618"
+        ]
+      ],
+      "opacityCurve": [
+        [
+          0,
+          1
+        ],
+        [
+          0.24,
+          0.93
+        ],
+        [
+          0.55,
+          0.28
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "render": {
+        "mode": "billboard",
+        "blend": "additive",
+        "texture": "soft",
+        "sortOrder": 3
+      },
+      "maxParticles": 1
+    },
+    {
+      "id": "fire_lobes",
+      "startSec": 0,
+      "burst": {
+        "count": [
+          9,
+          12
+        ]
+      },
+      "lifetimeSec": [
+        0.18,
+        0.29
+      ],
+      "speedMps": [
+        2.3,
+        4.1
+      ],
+      "shape": {
+        "type": "sphere",
+        "radius": 0.065
+      },
+      "gravityMps2": [
+        0,
+        2.1,
+        0
+      ],
+      "drag": 10,
+      "startSize": [
+        0.23,
+        0.41
+      ],
+      "sizeCurve": [
+        [
+          0,
+          0.6
+        ],
+        [
+          0.23,
+          1.3
+        ],
+        [
+          0.58,
+          1.08
+        ],
+        [
+          1,
+          0.34
+        ]
+      ],
+      "colorGradient": [
+        [
+          0,
+          "#FFE695"
+        ],
+        [
+          0.22,
+          "#FFB436"
+        ],
+        [
+          0.52,
+          "#F96314"
+        ],
+        [
+          0.8,
+          "#C3300E"
+        ],
+        [
+          1,
+          "#72180B"
+        ]
+      ],
+      "opacityCurve": [
+        [
+          0,
+          0.8
+        ],
+        [
+          0.16,
+          0.96
+        ],
+        [
+          0.46,
+          0.78
+        ],
+        [
+          0.79,
+          0.29
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "render": {
+        "mode": "billboard",
+        "blend": "alpha",
+        "texture": "soft",
+        "sortOrder": 1
+      },
+      "maxParticles": 12
+    },
+    {
+      "id": "radial_sparks",
+      "startSec": 0.008,
+      "burst": {
+        "count": [
+          15,
+          20
+        ]
+      },
+      "lifetimeSec": [
+        0.13,
+        0.32
+      ],
+      "speedMps": [
+        3.8,
+        7.5
+      ],
+      "shape": {
+        "type": "sphere",
+        "radius": 0.035
+      },
+      "gravityMps2": [
+        0,
+        -6.5,
+        0
+      ],
+      "drag": 6,
+      "startSize": [
+        0.022,
+        0.047
+      ],
+      "sizeCurve": [
+        [
+          0,
+          0.8
+        ],
+        [
+          0.13,
+          1
+        ],
+        [
+          0.54,
+          0.67
+        ],
+        [
+          1,
+          0.18
+        ]
+      ],
+      "colorGradient": [
+        [
+          0,
+          "#FFF4C5"
+        ],
+        [
+          0.24,
+          "#FFD66A"
+        ],
+        [
+          0.61,
+          "#FF9A29"
+        ],
+        [
+          1,
+          "#F74A12"
+        ]
+      ],
+      "opacityCurve": [
+        [
+          0,
+          1
+        ],
+        [
+          0.31,
+          0.94
+        ],
+        [
+          0.73,
+          0.4
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "render": {
+        "mode": "stretched",
+        "lengthScale": 5.5,
+        "blend": "additive",
+        "texture": "soft",
+        "sortOrder": 2
+      },
+      "maxParticles": 20
+    },
+    {
+      "id": "smoke_wisps",
+      "startSec": 0.055,
+      "burst": {
+        "count": [
+          2,
+          3
+        ]
+      },
+      "lifetimeSec": [
+        0.25,
+        0.38
+      ],
+      "speedMps": [
+        0.55,
+        1.2
+      ],
+      "shape": {
+        "type": "hemisphere",
+        "radius": 0.08
+      },
+      "gravityMps2": [
+        0,
+        0.85,
+        0
+      ],
+      "drag": 1.6,
+      "startSize": [
+        0.18,
+        0.27
+      ],
+      "sizeCurve": [
+        [
+          0,
+          0.66
+        ],
+        [
+          0.35,
+          1.04
+        ],
+        [
+          1,
+          1.45
+        ]
+      ],
+      "colorGradient": [
+        [
+          0,
+          "#704538"
+        ],
+        [
+          1,
+          "#584846"
+        ]
+      ],
+      "opacityCurve": [
+        [
+          0,
+          0
+        ],
+        [
+          0.25,
+          0.17
+        ],
+        [
+          0.55,
+          0.09
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "render": {
+        "mode": "billboard",
+        "blend": "alpha",
+        "texture": "soft"
+      },
+      "maxParticles": 3
+    }
+  ]
+}

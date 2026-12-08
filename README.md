@@ -45,6 +45,24 @@ npm run screenshot -- --recipe runs/<run-id> --out <thư mục> --times 0.05,0.3
 
 Chụp các frame đóng băng bằng Chrome headless (cần `npm run dev`), ghi `render-settings.json` cạnh ảnh.
 
+## Baseline (Phase 1)
+
+```bash
+npm run baseline -- --id <id> [--variant A] [--repeats 2] [--concurrency 3] [--cases fire-002,fire-003]
+npm run scores -- --id <id>
+```
+
+`baseline` chạy mọi case trong `evals/cases/index.json` × số lần lặp qua một variant với cùng cài đặt. Kết quả ghi vào
+`evals/baselines/<id>/`:
+- `baseline.json`: điều kiện chạy (model, hash context/schema/rubric, git).
+- `runs/<case>-r<n>/`: từng lần chạy.
+- `summary.md`: tính hợp lệ, giới hạn của case, findings.
+
+Một id đã có thì không bị ghi đè.
+
+Sau khi Codex chấm theo `evals/rubric.md` vào `review/<batch>/scores.json`, `scores` gộp lại thành `scores.md`
+(trung bình dev/holdout, từng case, lỗi của các run dev). Baseline đầu tiên: `evals/baselines/a-20261208/report.md`.
+
 Reference: `references/fire-explosion/README.md` (4 vụ nổ lửa từ playable của công ty, có nguồn; chưa có ảnh render).
 
 ## Luồng

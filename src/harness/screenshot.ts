@@ -128,8 +128,11 @@ async function main() {
         writeFileSync(join(OUT, "render-settings.json"), JSON.stringify(settings, null, 2) + "\n");
         sock.close();
     } finally {
+        // Wait for Chrome to exit before removing its profile (it writes there while shutting down).
+        const exited = new Promise((r) => chrome.once("exit", r));
         chrome.kill();
-        rmSync(profile, { recursive: true, force: true });
+        await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
+        rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
 }
 

@@ -1,0 +1,167 @@
+[
+  {
+    "run": "fire-007-r1",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 5,
+      "motion": 5,
+      "hierarchy": 4,
+      "color": 4,
+      "polish": 3
+    },
+    "weighted": 4.3,
+    "problems": [
+      {
+        "what": "The scarlet petals have feathered edges that soften the graphic silhouette in t0.200.png (x 315–470, y 235–385).",
+        "pointer": "/emitters/1/render/texture",
+        "support": "hypothesis"
+      },
+      {
+        "what": "The separated needles dim quickly in t0.200.png (x 80–670, y 40–580), even though many are still in flight.",
+        "pointer": "/emitters/3/colorGradient",
+        "support": "frames+inspector"
+      }
+    ]
+  },
+  {
+    "run": "fire-007-r2",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 4,
+      "hierarchy": 4,
+      "color": 4,
+      "polish": 3
+    },
+    "weighted": 3.9,
+    "problems": [
+      {
+        "what": "The early flash is surrounded by a broad soft disk in t0.017.png (x 353–450, y 252–349), reducing the sharpness of its silhouette.",
+        "pointer": "/emitters/2/render/texture",
+        "support": "hypothesis"
+      },
+      {
+        "what": "The red burst breaks into many similar soft lobes in t0.200.png (x 242–515, y 181–442) and leaves a hollow ring in t0.300.png (x 252–555, y 134–497).",
+        "pointer": "/emitters/0/render/texture",
+        "support": "hypothesis"
+      },
+      {
+        "what": "The very fast needles are crispest close to the origin, then become dark peripheral dashes in t0.200.png (x 35–700, y 14–550).",
+        "pointer": "/emitters/4/colorGradient",
+        "support": "frames+inspector"
+      }
+    ]
+  },
+  {
+    "run": "fire-008-r1",
+    "valid": true,
+    "scores": {
+      "intent": 3,
+      "timing": 4,
+      "motion": 4,
+      "hierarchy": 3,
+      "color": 3,
+      "polish": 4
+    },
+    "weighted": 3.5,
+    "problems": [
+      {
+        "what": "The spark layer is hard to pick out outside the fire in t0.200.png (x 305–458, y 200–325) and t0.300.png (x 270–500, y 195–403).",
+        "pointer": "/emitters/3/startSize",
+        "support": "hypothesis"
+      },
+      {
+        "what": "Fire is a loose group of round glows in t0.200.png (x 320–439, y 247–373). The flame tongues read mainly as a narrow bright accent at the center.",
+        "pointer": "/emitters/1/render/texture",
+        "support": "hypothesis"
+      }
+    ]
+  },
+  {
+    "run": "fire-008-r2",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 4,
+      "hierarchy": 3,
+      "color": 4,
+      "polish": 4
+    },
+    "weighted": 3.85,
+    "problems": [
+      {
+        "what": "The spark tips are dim outside the flame in t0.200.png (x 298–530, y 212–365) and look like short flecks in t0.500.png (x 140–505, y 125–355).",
+        "pointer": "/emitters/3/startSize",
+        "support": "hypothesis"
+      },
+      {
+        "what": "The fire breaks into a long tail of round glows in t0.500.png (x 302–531, y 182–357), stretching the transition out after the strong early burst.",
+        "pointer": "/emitters/1/lifetimeSec",
+        "support": "frames+inspector"
+      }
+    ]
+  },
+  {
+    "run": "fire-009-r1",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 4,
+      "hierarchy": 3,
+      "color": 3,
+      "polish": 3
+    },
+    "weighted": 3.65,
+    "problems": [
+      {
+        "what": "The spark descent is difficult to see. A few thin, dim lines detach at t0.300.png (x 285–500, y 299–357) and remain sparse across the lower edge in t0.500.png (x 215–585, y 340–385).",
+        "pointer": "/emitters/3/startSize",
+        "support": "hypothesis"
+      },
+      {
+        "what": "Smoke reads as separate dark beads in t0.800.png (x 347–474, y 218–333) and t1.200.png (x 313–505, y 125–286).",
+        "pointer": "/emitters/4/opacityCurve",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "The repeated round fire puffs produce a dotted contour in t0.300.png (x 326–451, y 230–358).",
+        "pointer": "/emitters/2/render/texture",
+        "support": "hypothesis"
+      }
+    ]
+  },
+  {
+    "run": "fire-009-r2",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 4,
+      "hierarchy": 4,
+      "color": 3,
+      "polish": 3
+    },
+    "weighted": 3.8,
+    "problems": [
+      {
+        "what": "The main fire spreads into a shallow fan in t0.300.png (x 277–525, y 238–376), making the upward burst less distinct than the lateral spread.",
+        "pointer": "/emitters/1/shape/angleDeg",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "The smoke tail gets very faint in t1.800.png (x 306–486, y 49–345) and t2.500.png (x 431–512, y 16–260).",
+        "pointer": "/emitters/5/opacityCurve",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "The sparks fall across a wide area in t0.500.png (x 180–645, y 370–440), but their faint final traces provide little sense of returning to the base.",
+        "pointer": "/emitters/3/opacityCurve",
+        "support": "frames+inspector"
+      }
+    ]
+  }
+]

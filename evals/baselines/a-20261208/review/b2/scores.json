@@ -1,0 +1,172 @@
+[
+  {
+    "run": "fire-004-r1",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 3,
+      "hierarchy": 3,
+      "color": 4,
+      "polish": 3
+    },
+    "weighted": 3.55,
+    "problems": [
+      {
+        "what": "The spark spray pulls apart from the blast. In `t0.500.png` isolated streaks reach (407,110)–(421,130) above the core and (745,345)–(764,363) at the far right.",
+        "pointer": "/emitters/3/speedMps",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "At peak expansion the fire reads as soft circular lights around the tongues in `t0.300.png` (245,215)–(580,445).",
+        "pointer": "/emitters/1/render/texture",
+        "support": "hypothesis"
+      },
+      {
+        "what": "The olive smoke is hard to read as a plume in `t0.800.png` (260,195)–(550,405) and `t1.200.png` (215,134)–(556,354).",
+        "pointer": "/emitters/5/opacityCurve",
+        "support": "frames+inspector"
+      }
+    ]
+  },
+  {
+    "run": "fire-004-r2",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 4,
+      "hierarchy": 3,
+      "color": 4,
+      "polish": 3
+    },
+    "weighted": 3.75,
+    "problems": [
+      {
+        "what": "The rising fire and radial fire look like the same soft dots at peak spread in `t0.300.png` (287,207)–(500,449).",
+        "pointer": "/emitters/2/render/texture",
+        "support": "hypothesis"
+      },
+      {
+        "what": "Olive smoke reads at 0.8 s, then loses most of its contrast in the same general plume region by `t1.800.png` (390,280)–(515,360).",
+        "pointer": "/emitters/4/opacityCurve",
+        "support": "frames+inspector"
+      }
+    ]
+  },
+  {
+    "run": "fire-005-r1",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 5,
+      "motion": 4,
+      "hierarchy": 4,
+      "color": 4,
+      "polish": 3
+    },
+    "weighted": 4.1,
+    "problems": [
+      {
+        "what": "The lobes look like separated orange light spots at `t0.100.png` (300,165)–(510,390), making the hit's fire silhouette less defined.",
+        "pointer": "/emitters/1/render/texture",
+        "support": "hypothesis"
+      },
+      {
+        "what": "The first flash has a flat white center in `t0.017.png` (359,269)–(406,315).",
+        "pointer": "/emitters/0/opacityCurve",
+        "support": "hypothesis"
+      },
+      {
+        "what": "A faint amber spark reaches the bottom crop at `t0.200.png` (525,595)–(530,600).",
+        "pointer": "/emitters/2/render/lengthScale",
+        "support": "hypothesis"
+      }
+    ]
+  },
+  {
+    "run": "fire-005-r2",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 5,
+      "motion": 4,
+      "hierarchy": 4,
+      "color": 4,
+      "polish": 4
+    },
+    "weighted": 4.2,
+    "problems": [
+      {
+        "what": "The flame body becomes a ring of separate orange spots in `t0.100.png` (285,220)–(490,390).",
+        "pointer": "/emitters/1/render/texture",
+        "support": "hypothesis"
+      },
+      {
+        "what": "The center turns flat white in `t0.017.png` (373,311)–(396,331), making the small initial flash less textured.",
+        "pointer": "/emitters/0/opacityCurve",
+        "support": "hypothesis"
+      }
+    ]
+  },
+  {
+    "run": "fire-006-r1",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 4,
+      "hierarchy": 3,
+      "color": 4,
+      "polish": 3
+    },
+    "weighted": 3.75,
+    "problems": [
+      {
+        "what": "Glowing embers are difficult to follow by `t1.800.png` (185,64)–(590,353) and effectively disappear from `t2.500.png` (0,0)–(800,600).",
+        "pointer": "/emitters/4/opacityCurve",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "The visual smoke tail has mostly disappeared by `t2.500.png` (0,0)–(800,600). The brightest red-channel pixel is 3/255, following a visible veil at `t1.800.png` (185,64)–(590,353).",
+        "pointer": "/emitters/3/opacityCurve",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "The white center loses flame detail across both opening frames, `t0.017.png` (388,320)–(428,361) and `t0.050.png` (387,318)–(428,366).",
+        "pointer": "/emitters/0/burst",
+        "support": "hypothesis"
+      }
+    ]
+  },
+  {
+    "run": "fire-006-r2",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 4,
+      "hierarchy": 4,
+      "color": 4,
+      "polish": 3
+    },
+    "weighted": 3.9,
+    "problems": [
+      {
+        "what": "The lingering glow drops to a few points by `t1.800.png` (174,53)–(697,366) and no visible orange embers by `t2.500.png` (0,0)–(800,600).",
+        "pointer": "/emitters/4/opacityCurve",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "The remaining smoke at `t2.500.png` (341,135)–(563,258) reads as a few barely visible patches. The brightest red-channel pixel is 10/255.",
+        "pointer": "/emitters/3/opacityCurve",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "The ignition loses detail inside a flat white center in `t0.050.png` (370,330)–(417,379).",
+        "pointer": "/emitters/0/burst",
+        "support": "hypothesis"
+      }
+    ]
+  }
+]
