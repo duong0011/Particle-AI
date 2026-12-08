@@ -22,7 +22,7 @@ const say = (text: string) => {
 };
 
 type Field = Exclude<keyof ParticleSample, "id">;
-const FIELDS: Field[] = ["age_s", "lifetime_s", "pos", "vel", "size", "rot_z_rad", "rgba"];
+const FIELDS: Field[] = ["age_s", "lifetime_s", "pos", "vel", "base_vel", "size", "rot_z_deg", "rgba"];
 
 interface Parity {
     done: boolean;
@@ -81,8 +81,9 @@ async function capturePreview(recipe: ParticleRecipe, maxSteps: number): Promise
 function idOffsets(a: StepSample[], b: StepSample[], emitterCount: number): number[] {
     const first = (steps: StepSample[], i: number) => {
         for (const s of steps) {
-            if (s.emitters[i].particles.length) {
-                return s.emitters[i].particles[0].id;
+            const particles = s.emitters[i].particles;
+            if (particles?.length) {
+                return particles[0].id;
             }
         }
         return 0;
@@ -113,8 +114,9 @@ function compare(a: StepSample[], b: StepSample[], emitterCount: number) {
                 note(`${where}: alive ${ea.alive}/${eb.alive}, active ${ea.active}/${eb.active}`);
                 continue;
             }
-            ea.particles.forEach((pa, j) => {
-                const pb = eb.particles[j];
+            // Default size limit: both runs record particles at every step.
+            ea.particles!.forEach((pa, j) => {
+                const pb = eb.particles![j];
                 if (pb.id - offsets[i] !== pa.id) {
                     note(`${where}: particle ${j} id ${pa.id} vs ${pb.id - offsets[i]}`);
                     return;

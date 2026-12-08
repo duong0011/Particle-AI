@@ -1,4 +1,5 @@
 // M0 checks for the headless capture (docs/particle-inspector-spec.md, sections 5 and 14).
+// Particles are recorded at every step here (default size limit), so particles is never null.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -17,10 +18,10 @@ const recipe = loadRecipe("fire-explosion");
 
 /** Every particle id seen per emitter. */
 function births(capture: ReturnType<typeof captureRecipe>): Map<string, Set<number>> {
-    const out = new Map(capture.emitter_ids.map((id) => [id, new Set<number>()]));
+    const out = new Map<string, Set<number>>(capture.emitters.map((e) => [e.id, new Set<number>()]));
     for (const s of capture.samples) {
         for (const e of s.emitters) {
-            for (const p of e.particles) {
+            for (const p of e.particles ?? []) {
                 out.get(e.id)!.add(p.id);
             }
         }
@@ -74,8 +75,8 @@ test("vel is the velocity that moved the particle during the step", () => {
     let checked = 0;
     for (let k = 1; k < c.samples.length; k++) {
         c.samples[k].emitters.forEach((e, i) => {
-            const before = new Map(c.samples[k - 1].emitters[i].particles.map((p) => [p.id, p]));
-            for (const p of e.particles) {
+            const before = new Map(c.samples[k - 1].emitters[i].particles!.map((p) => [p.id, p]));
+            for (const p of e.particles!) {
                 const q = before.get(p.id);
                 if (!q) {
                     continue;
@@ -93,8 +94,8 @@ test("vel is the velocity that moved the particle during the step", () => {
 test("burst particles carry their sub-step age: birth time = startSec", () => {
     const c = captureRecipe(recipe);
     recipe.emitters.forEach((e, i) => {
-        const first = c.samples.find((s) => s.emitters[i].particles.length)!;
-        for (const p of first.emitters[i].particles) {
+        const first = c.samples.find((s) => s.emitters[i].particles!.length)!;
+        for (const p of first.emitters[i].particles!) {
             assert.ok(Math.abs(first.t_s - p.age_s - e.startSec) < 1e-5, `${e.id}: born ${first.t_s - p.age_s}, startSec ${e.startSec}`);
         }
     });

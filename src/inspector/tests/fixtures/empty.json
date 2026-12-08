@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "0.1.0",
+  "name": "empty",
+  "seed": 42,
+  "durationSec": 0.5,
+  "emitters": [
+    {
+      "id": "e",
+      "startSec": 0,
+      "lifetimeSec": [
+        1,
+        1
+      ],
+      "speedMps": [
+        1,
+        1
+      ],
+      "shape": {
+        "type": "point",
+        "radius": 0
+      },
+      "gravityMps2": [
+        0,
+        0,
+        0
+      ],
+      "startSize": [
+        0.1,
+        0.1
+      ],
+      "sizeCurve": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "colorGradient": [
+        [
+          0,
+          "#FFFFFF"
+        ],
+        [
+          1,
+          "#FFFFFF"
+        ]
+      ],
+      "opacityCurve": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "render": {
+        "mode": "billboard",
+        "blend": "alpha",
+        "texture": "soft"
+      },
+      "maxParticles": 100,
+      "burst": {
+        "count": [
+          0,
+          0
+        ]
+      }
+    }
+  ]
+}

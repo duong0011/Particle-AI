@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "0.1.0",
+  "name": "staggered",
+  "seed": 42,
+  "durationSec": 1,
+  "emitters": [
+    {
+      "id": "e",
+      "startSec": 0,
+      "lifetimeSec": [
+        0.1,
+        1.0
+      ],
+      "speedMps": [
+        1,
+        3
+      ],
+      "shape": {
+        "type": "sphere",
+        "radius": 0.2
+      },
+      "gravityMps2": [
+        0,
+        -9.81,
+        0
+      ],
+      "startSize": [
+        0.1,
+        0.1
+      ],
+      "sizeCurve": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "colorGradient": [
+        [
+          0,
+          "#FFFFFF"
+        ],
+        [
+          1,
+          "#FFFFFF"
+        ]
+      ],
+      "opacityCurve": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "render": {
+        "mode": "billboard",
+        "blend": "alpha",
+        "texture": "soft"
+      },
+      "maxParticles": 400,
+      "ratePerSec": 200
+    }
+  ]
+}

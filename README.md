@@ -71,7 +71,7 @@ Xem kiểu `ParticleRecipe` trong `src/recipe.ts` và ví dụ `public/recipes/f
 `@babylonjs/core` 9.38.0 và `optimizeDeps.exclude: ["@babylonjs/core"]` trong `vite.config.ts` (nếu thiếu: có hai bản
 Babylon, shader không tìm thấy, console báo `Offending line … <!DOCTYPE html>`).
 
-## Particle inspector (đang làm, M0 xong)
+## Particle inspector (M0–M4 xong)
 
 Chạy recipe không cần trình duyệt, bước thời gian cố định, `Math.random` có seed, ghi lại mọi hạt ở mọi bước. Đặc tả:
 `docs/particle-inspector-spec.md`.
@@ -80,9 +80,53 @@ Chạy recipe không cần trình duyệt, bước thời gian cố định, `Ma
 npm run inspect -- capture --recipe fire-explosion
 ```
 
-- Tuỳ chọn: `--seed n`, `--dt 1/60`, `--max-sec s`, `--force` (chụp lại dù đã có run cùng điều kiện).
-- Kết quả ở `.inspector/runs/<run-id>/` (`manifest.json`, `samples.ndjson`), không commit.
-- `npm test`: kiểm tra capture. `npm run typecheck`: kiểm cả code trình duyệt lẫn code Node.
+- Tuỳ chọn: `--seed n`, `--dt 1/60`, `--max-sec s`, `--max-sample-mb n`, `--force` (chụp lại dù đã có run cùng điều kiện).
+- Kết quả ở `.inspector/runs/<run-id>/`, không commit: `manifest.json` (điều kiện chạy, số hạt sinh/chết từng emitter,
+  giới hạn), `recipe.json`, `unity-data.json`, `samples.ndjson` (mọi hạt ở mọi bước), `events.ndjson` (sinh, chết,
+  emitter bắt đầu/kết thúc, chạm maxParticles), `analysis.json` (kết quả phân tích). Giữ 50 run mới nhất.
+- Sau khi chụp, lệnh in bản tổng quan (≤ 1.500 token ước tính): điều kiện chạy, giới hạn, timeline, mỗi emitter một
+  khối (số hạt, chuyển động, vòng đời, không gian, số kiểm tra khớp với recipe) và các phát hiện R1–R7, ví dụ hạt tắt
+  đột ngột (R2) hay chạm `maxParticles` (R3). Mỗi phát hiện chỉ tới các bằng chứng `E..` và lệnh xem tiếp. Báo cáo đầy
+  đủ: `report.md` / `report.json` trong thư mục run. Sửa code phân tích thì run cũ được phân tích lại từ file đã lưu,
+  không cần chụp lại.
+- Hỏi tiếp, dùng run id trong tổng quan:
+
+  ```bash
+  npm run inspect -- report --run <run-id> [--format md|json] [--budget-tokens n]
+  npm run inspect -- emitter --run <run-id> --id sparks --sections lifecycle,conformance [--from 0.3 --to 0.5]
+  npm run inspect -- evidence --run <run-id> --id E53,E54
+  npm run inspect -- events --run <run-id> --emitter sparks --type death --limit 10 [--cursor 10]
+  ```
+
+- Mã thoát: 0 ok, 1 recipe sai, 2 tham số sai, 3 không có run / emitter / bằng chứng đó.
+- Nhiều seed: `capture --recipe fire-explosion --seeds 1,2,3` (2–32 seed) chụp mỗi seed một run và gom thành nhóm
+  `<recipe>-seeds-<hash>`. Tổng quan nhóm ghi min/trung vị/max qua các seed, và mỗi phát hiện xảy ra ở bao nhiêu seed.
+  `report --run <nhóm>` in lại tổng quan đó; `emitter`, `evidence`, `events` cần một run thành viên.
+- So hai run hoặc hai nhóm (trước và sau khi sửa recipe):
+
+  ```bash
+  npm run inspect -- compare --baseline <id> --candidate <id> [--tolerance-file f.json] [--budget-tokens n] [--all]
+  ```
+
+  In phần recipe khác nhau (JSON pointer), các số đo đổi quá ngưỡng, kiểm tra khớp recipe đổi kết quả, phát hiện thêm/
+  bớt. Nếu `dt`, seed, engine, adapter, code capture, bước ghi hạt hay cửa sổ `--max-sec` khác nhau thì dòng đầu là
+  `UNCONTROLLED: …` và không quy thay đổi nào cho chỗ sửa recipe. Ngưỡng mặc định: số đếm đổi là tính; thời gian > 1
+  bước; giá trị liên tục > 5 % và trên mức sàn. File ngưỡng là JSON với các khoá `time_steps`, `relative`,
+  `speed_mps`, `distance_m`, `accel_mps2`, `curve`, `fraction`.
+- Agent (Claude Code) làm theo quy trình trong `CLAUDE.md`: chụp trước, đọc tổng quan, chỉ hỏi phần cần, mỗi nhận
+  định gắn với một bằng chứng và một trường của recipe; trước khi nói một chỉnh sửa tốt hơn thì `compare` với cùng seed
+  và `dt`.
+- Benchmark M4 (inspector so với xem ảnh preview qua Codex): `docs/benchmark-m4.md`.
+- Burst vượt `maxParticles` không bị bỏ: phần dư sinh dần khi có chỗ (đặc điểm của engine).
+- `npm test`: kiểm tra capture và phân tích. `npm run typecheck`: kiểm cả code trình duyệt lẫn code Node.
 - So với preview thật: `npm run dev`, mở `/src/inspector/parity.html?recipe=fire-explosion`, phải ra `PARITY: identical`.
 - Random của capture khác của preview đang chạy (preview dùng `Math.random` thật); luật mô phỏng thì như nhau.
+
+Giới hạn và phần để sau:
+- Số đo là trạng thái mô phỏng (vị trí, vận tốc, màu, alpha), không phải pixel: texture, blend, độ dài vệt, thứ tự vẽ
+  phải xem bằng ảnh (quy trình codex-visual-review).
+- Preview chưa dừng được ở đúng thời điểm `t` với cùng random của capture (để sau, spec mục 15).
+- Chưa có: đo hiệu năng, emitter di chuyển/xoay, hiệu ứng lặp, sub-emitter, renderer thứ hai, MCP server.
+- Ngưỡng của các luật R1–R7 còn là hằng số trong code (chưa chỉnh qua file được).
+- Engine chép sang không bị sửa: capture thay `Math.random` bằng bản có seed chỉ trong lúc chụp.
 
