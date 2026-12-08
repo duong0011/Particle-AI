@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ParticleRecipe } from "../../recipe";
+import type { Analysis } from "../analyzers/types";
 import type { CaptureEvent, CaptureResult, StepSample } from "../schema";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -52,6 +54,11 @@ export function engineInfo(): Manifest["engine"] {
 
 export function adapterHash(): string {
     return hashPath(ADAPTER);
+}
+
+/** Hash of the analyzer code: a stored analysis.json with another version is recomputed from the stored capture. */
+export function analyzerVersion(): string {
+    return `analyzers-${hashPath("src/inspector/analyzers").slice(0, 12)}`;
 }
 
 export interface RunInputs {
@@ -127,6 +134,45 @@ export function writeRun(manifest: Omit<Manifest, "files">, capture: CaptureResu
     rmSync(dir, { recursive: true, force: true });
     renameSync(tmp, dir);
     return dir;
+}
+
+/** Reads a stored run back into the shape captureRecipe() returned. */
+export function loadRun(id: string): { manifest: Manifest; capture: CaptureResult; recipe: ParticleRecipe } {
+    const dir = runDir(id);
+    if (!runComplete(id)) {
+        throw new Error(`run ${id} is missing or incomplete`);
+    }
+    const read = (f: string) => readFileSync(join(dir, f), "utf8");
+    const lines = <T>(f: string): T[] =>
+        read(f)
+            .split("\n")
+            .filter((l) => l.length)
+            .map((l) => JSON.parse(l) as T);
+    const manifest = JSON.parse(read("manifest.json")) as Manifest;
+    const { run_id: _id, recipe: _recipe, engine: _engine, adapter_sha256: _a, code_hash: _c, git: _g, capture_ms: _ms, events: _n, files: _f, ...rest } = manifest;
+    const capture: CaptureResult = {
+        ...rest,
+        unity_data: JSON.parse(read("unity-data.json")) as CaptureResult["unity_data"],
+        samples: lines<StepSample>("samples.ndjson"),
+        events: lines<CaptureEvent>("events.ndjson"),
+    };
+    return { manifest, capture, recipe: JSON.parse(read("recipe.json")) as ParticleRecipe };
+}
+
+/** The stored analysis of a run, if its analyzer version matches. */
+export function readAnalysis(id: string, version: string): Analysis | null {
+    const path = join(runDir(id), "analysis.json");
+    if (!existsSync(path)) {
+        return null;
+    }
+    const a = JSON.parse(readFileSync(path, "utf8")) as Analysis;
+    return a.analyzer_version === version ? a : null;
+}
+
+export function writeAnalysis(id: string, analysis: Analysis): void {
+    const path = join(runDir(id), "analysis.json");
+    writeFileSync(`${path}.tmp-${process.pid}`, JSON.stringify(analysis, null, 2) + "\n");
+    renameSync(`${path}.tmp-${process.pid}`, path);
 }
 
 export function readManifest(id: string): Manifest | null {

@@ -189,7 +189,7 @@ test("size limit: particles kept every k-th step, events and alive counts unchan
 // ------------------------------------------------------------------------------------- EventTracker on its own
 
 function particle(id: number, age: number, lifetime: number): ParticleSample {
-    return { id, age_s: age, lifetime_s: lifetime, pos: [0, 0, 0], vel: [0, 0, 0], size: [1, 1, 1], rot_z_rad: 0, rgba: [1, 1, 1, 1] };
+    return { id, age_s: age, lifetime_s: lifetime, pos: [0, 0, 0], vel: [0, 0, 0], base_vel: [0, 0, 0], size: [1, 1, 1], rot_z_deg: 0, rgba: [1, 1, 1, 1] };
 }
 
 test("ids missing from the birth sequence are reported as unobserved", () => {

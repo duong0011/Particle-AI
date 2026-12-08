@@ -4,7 +4,7 @@ import type { AdapterIssue } from "../renderers/types";
 import type { IUnityParticleSystemData } from "../renderers/babylon-unity/engine/src/unity/unityParticleSystemData";
 
 export const SCHEMA = "ps-inspector/2";
-export const CAPTURE_VERSION = "capture-0.2.0";
+export const CAPTURE_VERSION = "capture-0.3.0";
 
 export interface CaptureOptions {
     /** Seed for the engine's generators and the stubbed Math.random. Default: the recipe's seed. */
@@ -30,9 +30,15 @@ export interface ParticleSample {
     pos: [number, number, number];
     /** totalVelocity: the velocity that moved the particle during this step (pos_k − pos_k−1 = vel_k · dt). */
     vel: [number, number, number];
+    /**
+     * The engine's persistent velocity: start velocity + gravity + drag, without this step's noise (vel − base_vel is the
+     * noise velocity; the engine rebuilds it every step and never accumulates it).
+     */
+    base_vel: [number, number, number];
     /** startSize × size curve, per axis; full quad width (the quad spans ±0.5 × size). */
     size: [number, number, number];
-    rot_z_rad: number;
+    /** Billboard rotation in degrees (the engine's rotation array is in degrees: it converts Unity's radians with RAD2DEG). */
+    rot_z_deg: number;
     rgba: [number, number, number, number];
 }
 

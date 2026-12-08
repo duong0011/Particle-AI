@@ -22,7 +22,7 @@ const say = (text: string) => {
 };
 
 type Field = Exclude<keyof ParticleSample, "id">;
-const FIELDS: Field[] = ["age_s", "lifetime_s", "pos", "vel", "size", "rot_z_rad", "rgba"];
+const FIELDS: Field[] = ["age_s", "lifetime_s", "pos", "vel", "base_vel", "size", "rot_z_deg", "rgba"];
 
 interface Parity {
     done: boolean;

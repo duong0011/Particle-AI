@@ -28,8 +28,8 @@ import { round6 } from "./round";
 export const DEFAULT_DT = 1 / 60;
 export const MAX_CAPTURE_SEC = 30;
 export const DEFAULT_MAX_SAMPLE_BYTES = 50_000_000;
-/** NDJSON bytes of one particle sample, rounded up from fire-explosion (≈ 220). Used only to pick the stride. */
-export const BYTES_PER_PARTICLE_SAMPLE = 250;
+/** NDJSON bytes of one particle sample, rounded up from fire-explosion (≈ 265). Used only to pick the stride. */
+export const BYTES_PER_PARTICLE_SAMPLE = 300;
 
 /** Latest time any particle can still be alive, plus 1 s, at most MAX_CAPTURE_SEC. */
 export function defaultMaxSec(recipe: ParticleRecipe): number {
@@ -73,8 +73,9 @@ export function snapshotParticles(sim: UnityParticleSimulation): ParticleSample[
             lifetime_s: round6(sim.lifetimes[u]),
             pos: [round6(p.x), round6(p.y), round6(p.z)],
             vel: [round6(sim.totalVelocity[h]), round6(sim.totalVelocity[h + 1]), round6(sim.totalVelocity[h + 2])],
+            base_vel: [round6(sim.velocity[h]), round6(sim.velocity[h + 1]), round6(sim.velocity[h + 2])],
             size: [round6(sim.size[h]), round6(sim.size[h + 1]), round6(sim.size[h + 2])],
-            rot_z_rad: round6(sim.rotation[h + 2]),
+            rot_z_deg: round6(sim.rotation[h + 2]),
             rgba: [round6(sim.color[c]), round6(sim.color[c + 1]), round6(sim.color[c + 2]), round6(sim.color[c + 3])],
         });
     }

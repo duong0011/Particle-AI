@@ -1,11 +1,15 @@
-// M1: run ids, retention, and the CLI end to end (docs/particle-inspector-spec.md, sections 6, 10, 12).
+// M1–M2: run ids, retention, the stored analysis, and the CLI end to end (docs/particle-inspector-spec.md, sections 6, 10, 12).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pruneRuns, ROOT, RUN_FILES, runDir, runId, type Manifest, type RunInputs } from "../node/store";
+import { checkRecipe, type ParticleRecipe } from "../../recipe";
+import { analyze } from "../analyzers/analyze";
+import type { Analysis } from "../analyzers/types";
+import { captureRecipe } from "../capture/capture";
+import { analyzerVersion, loadRun, pruneRuns, readAnalysis, ROOT, RUN_FILES, runDir, runId, writeAnalysis, type Manifest, type RunInputs } from "../node/store";
 
 const base: RunInputs = { recipeName: "fire-explosion", recipe: { a: 1 }, seed: 42, dt: 1 / 60, maxSec: 2, maxSampleBytes: 50e6 };
 
@@ -100,4 +104,31 @@ test("CLI exit codes: invalid recipe 1, bad arguments 2", () => {
     assert.equal(cli("capture", "--recipe", "fire-explosion", "--dt", "zero").code, 2);
     assert.equal(cli("report").code, 2);
     assert.equal(cli("nonsense").code, 2);
+});
+
+test("CLI capture stores analysis.json; it equals an analysis of the in-memory capture and is redone for new analyzer code", () => {
+    const path = "src/inspector/tests/fixtures/capacity.json";
+    const out = cli("capture", "--recipe", path);
+    assert.equal(out.code, 0, out.err);
+    assert.match(out.out, /findings 2/);
+    assert.match(out.out, /R3 medium e:/);
+    const id = /^run (\S+)/m.exec(out.out)![1];
+    const version = analyzerVersion();
+    const stored = readAnalysis(id, version);
+    assert.ok(stored);
+
+    // Stored files round-trip: the analysis of the loaded run is the analysis of the capture itself.
+    const recipe = JSON.parse(readFileSync(join(ROOT, path), "utf8")) as ParticleRecipe;
+    assert.deepEqual(checkRecipe(recipe), []);
+    const { capture } = loadRun(id);
+    assert.deepEqual(analyze(capture, recipe, version, id), stored);
+    assert.deepEqual(JSON.parse(JSON.stringify(analyze(captureRecipe(recipe), recipe, version, id))), stored);
+
+    // An analysis made by other analyzer code is not used, and the next capture command replaces it.
+    writeAnalysis(id, { ...stored, analyzer_version: "analyzers-old", findings: [] } satisfies Analysis);
+    assert.equal(readAnalysis(id, version), null);
+    const again = cli("capture", "--recipe", path);
+    assert.equal(again.code, 0);
+    assert.match(again.out, /cached/);
+    assert.deepEqual(readAnalysis(id, version), stored);
 });

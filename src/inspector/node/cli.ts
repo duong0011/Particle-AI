@@ -1,9 +1,10 @@
 // Particle inspector CLI.  npm run inspect -- <command> [options]
-// M1: capture only. The other commands of docs/particle-inspector-spec.md section 10 come with M2–M4.
+// M2: capture (+ analysis). The other commands of docs/particle-inspector-spec.md section 10 come with M3–M4.
 //
 //   capture --recipe <name|path> [--seed n] [--dt 1/60] [--max-sec s] [--max-sample-mb n] [--force]
 //
-// Writes .inspector/runs/<run-id>/: manifest.json, recipe.json, unity-data.json, samples.ndjson, events.ndjson.
+// Writes .inspector/runs/<run-id>/: manifest.json, recipe.json, unity-data.json, samples.ndjson, events.ndjson,
+// and analysis.json (recomputed from the stored files when the analyzer code changes).
 //
 // Exit codes: 0 ok, 1 invalid recipe, 2 bad arguments, 3 unknown run or emitter.
 import { execFileSync } from "node:child_process";
@@ -11,7 +12,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { checkRecipe, type ParticleRecipe } from "../../recipe";
 import { captureRecipe, defaultMaxSec, DEFAULT_DT, DEFAULT_MAX_SAMPLE_BYTES } from "../capture/capture";
-import { adapterHash, codeHash, engineInfo, pruneRuns, readManifest, recipeHash, ROOT, runComplete, runDir, runId, writeRun, type Manifest } from "./store";
+import { analyze } from "../analyzers/analyze";
+import type { Analysis } from "../analyzers/types";
+import { adapterHash, analyzerVersion, codeHash, engineInfo, loadRun, pruneRuns, readAnalysis, readManifest, recipeHash, ROOT, runComplete, runDir, runId, writeAnalysis, writeRun, type Manifest } from "./store";
 
 class UsageError extends Error {}
 
@@ -142,6 +145,7 @@ function capture(flags: Map<string, string>): number {
         console.log(`run ${id} (cached; --force to capture again)`);
         console.log(`dir ${relative(process.cwd(), runDir(id))}`);
         console.log(summary(cached));
+        console.log(analysisSummary(ensureAnalysis(id)));
         return 0;
     }
 
@@ -165,7 +169,35 @@ function capture(flags: Map<string, string>): number {
     console.log(`run ${id}`);
     console.log(`dir ${relative(process.cwd(), dir)}  (${captureMs} ms${pruned.length ? `, removed ${pruned.length} old run(s)` : ""})`);
     console.log(summary(readManifest(id)!));
+    console.log(analysisSummary(ensureAnalysis(id)));
     return 0;
+}
+
+/** The stored analysis of a run, recomputed from its files when missing or made by other analyzer code. */
+function ensureAnalysis(id: string): Analysis {
+    const version = analyzerVersion();
+    const stored = readAnalysis(id, version);
+    if (stored) {
+        return stored;
+    }
+    const { capture, recipe } = loadRun(id);
+    const analysis = analyze(capture, recipe, version, id);
+    writeAnalysis(id, analysis);
+    return analysis;
+}
+
+/** Conformance counts per emitter and one line per finding. The full report (spec section 9) comes with M3. */
+function analysisSummary(a: Analysis): string {
+    const lines = [`analysis ${a.analyzer_version} · evidence ${a.evidence.length} · findings ${a.findings.length}`];
+    for (const e of a.emitters) {
+        const c = e.conformance;
+        const off = a.evidence.filter((x) => x.emitter_id === e.id && x.verdict && x.verdict !== "match").map((x) => `${x.id} ${x.metric.replace("conformance.", "")} ${x.verdict}`);
+        lines.push(`  ${e.id}: conformance ${c.match} match, ${c.mismatch} mismatch, ${c.not_testable} not testable${off.length ? ` (${off.join("; ")})` : ""}`);
+    }
+    for (const f of a.findings) {
+        lines.push(`  ${f.id} ${f.rule} ${f.severity} ${f.emitter_ids.join(",") || "effect"}: ${f.measurement} [${f.evidence_ids.join(", ")}]`);
+    }
+    return lines.join("\n");
 }
 
 function main(argv: string[]): number {
@@ -178,7 +210,7 @@ function main(argv: string[]): number {
         case "evidence":
         case "events":
         case "compare":
-            throw new UsageError(`"${command}" is not implemented yet (spec milestones M2–M4)`);
+            throw new UsageError(`"${command}" is not implemented yet (spec milestones M3–M4)`);
         default:
             throw new UsageError(command ? `unknown command "${command}"` : "no command");
     }

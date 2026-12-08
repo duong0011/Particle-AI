@@ -59,6 +59,8 @@ them, what the recipe declares, hypotheses, and unknowns.
 | Death in recipe v0.1.0 is lifetime expiry only (`_cleanup`, float32 edge). No collisions, no sub-emitters, ring buffer off, emitter never moves. | `adapter.ts` `toUnityData` |
 | When `count` reaches `maxParticles`, burst particles stay in `_accumulator` and spawn on later steps as room frees up; they are not dropped. Confirmed in M1: a burst of 50 into a cap of 20 spawns 20, 20, then 10. | `_emit` |
 | Particles are removed only in `_cleanup`, at the start of an update and before emission, so every particle is alive at the end of the step it was born in and is observed at least once (confirmed in M1 with 0.005 s lifetimes at dt 1/60). | `_lunaUpdate` |
+| Motion per step (verified M2, exact to the 6-digit rounding): the persistent velocity (`velocity`, recorded as `base_vel`) gains gravity × frame time; noise is added on top each step and never accumulated (`vel − base_vel`); drag shortens the total velocity by `drag × dt` along its direction and never reverses it; then `pos += vel × dt`. A particle's birth step adds gravity for the whole frame (`min(dt, t − startSec)`), while drag and movement use its own sub-step age. | `_updateParticles` |
+| The `rotation` array holds **degrees** (the engine converts with `RAD2DEG`); found in M2 when conformance read it as radians and saw ±4,300°/s of spin. | `_spawn`, `_updateParticles` |
 | Gradient colours stay sRGB 0–1; `color[4u+3]` is the simulation alpha (start colour × gradient alpha), not final on-screen opacity. | `adapter.ts` `gradientOf` |
 | No test runner, no Node TS runner, no `CLAUDE.md` in the repo. | `package.json` |
 | The current visual review workflow is outside this repo: the user's global `codex-visual-review` skill sends screenshots/video to Codex. | `~/.claude/skills/codex-visual-review` |
@@ -109,9 +111,9 @@ Code lives under `src/inspector/` so the existing `tsc --noEmit` covers it.
 src/renderers/babylon-unity/toUnityData.ts   # moved out of adapter.ts, imports engine/src/unity/* directly
 src/inspector/
   capture/       # seeded random, stub host, step loop, snapshot (pure: runs in Node and the browser)
-  schema.ts      # versioned types for manifest, samples, events, findings, report
-  analyzers/     # conformance, emission, motion, lifecycle, spatial
-  findings.ts    # anomaly rules
+  schema.ts      # versioned types for manifest, samples, events
+  analyzers/     # types.ts (evidence, findings, analysis), math.ts, context.ts (per-emitter tracks, engine model),
+                 # conformance.ts (7.1), metrics.ts (7.2–7.5), analyze.ts (rules 8.1, ids 8.2)
   report/        # JSON + Markdown rendering, budget enforcement
   node/          # Node only: store.ts (run ids, run files, cache), cli.ts (entry)
   parity.html + parity.ts   # dev-only browser page, not linked from the preview, not in the build
@@ -175,7 +177,8 @@ Scripts: `"inspect": "tsx src/inspector/node/cli.ts"`, `"test": "tsx --test src/
 | `capture_ms` | wall time of the capture |
 
 Run folder: `recipe.json` (the exact input), `unity-data.json` (what `toUnityData` produced per emitter: the
-"declared" side next to the recipe), `samples.ndjson`, `events.ndjson`, `manifest.json`. The folder is written under a
+"declared" side next to the recipe), `samples.ndjson`, `events.ndjson`, `manifest.json`, and `analysis.json` (section
+8; written after the capture, recomputed from the other files when the analyzer version changes). The folder is written under a
 temporary name and renamed into place, manifest last, so a folder with a manifest is complete. The newest 50 runs are
 kept; older ones are deleted after each capture.
 
@@ -191,12 +194,13 @@ particle in birth order, every step (`null`: step skipped by the size limit):
 | `lifetime_s` | `lifetimes[u]` | |
 | `pos` | `particleWorldPosition(u)` | world space |
 | `vel` | `totalVelocity[3u…]` | the velocity that moved the particle during this step: `pos_k − pos_{k−1} = vel_k·dt` (verified M0) |
+| `base_vel` | `velocity[3u…]` | persistent velocity (start velocity + gravity); `vel − base_vel` is this step's noise, before drag (M2) |
 | `size` | `size[3u…]` | `startSize × sizeCurve(age)`, full quad width: the quad spans ±0.5 × size (verified M0) |
-| `rot_z_rad` | `rotation[3u+2]` | billboard spin |
+| `rot_z_deg` | `rotation[3u+2]` | billboard rotation, in degrees as the engine stores it |
 | `rgba` | `color[4u…]` | sRGB, simulation alpha |
 
 Floats are rounded to 6 significant digits. Volume: `fire-explosion` is 2,141 particle samples, 475 KB (222 bytes
-each). Size limit: before the capture, `k = ceil(Σ maxParticles × steps × 250 B / maxSampleBytes)` (default 50 MB,
+each). Size limit: before the capture, `k = ceil(Σ maxParticles × steps × 300 B / maxSampleBytes)` (default 50 MB,
 `--max-sample-mb`); particles are recorded on steps 1, 1+k, 1+2k…, alive counts and events on every step, and a
 limitation says so. The estimate is pessimistic (every emitter full at every step), so it is known up front.
 
@@ -244,23 +248,26 @@ Checks each declared value against observation. Every check yields an evidence i
 
 | Recipe field | Observation | Default tolerance |
 |---|---|---|
-| `startSec` | first birth time | ≤ 1 step |
-| `burst.count` | births within the burst step | inside `[min, max]` |
-| `ratePerSec`, `durationSec` | births per second over the emission window | ±10% or ±1 particle |
-| `lifetimeSec` | `lifetime_s` at birth; observed age at death | inside range; age at death within 1 step of lifetime |
-| `speedMps` | `|vel|` at birth (before forces) | inside range ± one step of acceleration |
-| `shape` | birth positions (radius) and initial directions (`cone`/`hemisphere`: upward half-space; `cone`: angle ≤ `angleDeg`) | radius ≤ declared + ε; ≥ 99% within angle |
-| `gravityMps2`, `drag` | median per-step acceleration vs `g − drag·v̂` (drag only while speed > 0) | residual median ≤ 5% of `|g|+drag` or 0.05 m/s² |
-| `noise` | spread of the residual above | reported as measured noise magnitude, not a mismatch |
+| `startSec` | first birth time | ± 1e-5 s (burst); rate only: within `[startSec, startSec + 1/rate + dt]` |
+| `burst.count` | births at `startSec`, plus burst particles deferred by `maxParticles` | inside `[min, max]` |
+| `ratePerSec`, `durationSec` | births per second over the emission window | ±10% or ±1 particle; `not_testable` while saturated |
+| `lifetimeSec` | `lifetime_s` at birth; death reason | inside range; every death by lifetime |
+| `speedMps` | start speed: first sample with drag, birth-frame gravity and noise undone exactly | inside range |
+| `shape` | birth positions (radius) and start directions (`hemisphere`: upward half-space; `cone`: angle from +Y ≤ `angleDeg`; `sphere`: outward) | radius ≤ declared + ε; cone + 0.5°; sphere ≤ 1°; ≥ 99% of particles |
+| `gravityMps2` | per step pair: (velocity before drag − noise − previous `base_vel`) / dt | p95 of the deviation ≤ 0.01 + 0.001·|g| m/s² |
+| `drag` | per step pair: speed lost between (previous `base_vel` + g·dt + noise) and the recorded `vel`, / dt; pairs stopped by drag skipped | p95 ≤ 0.01 + 0.001·drag m/s² |
+| `noise` | `|vel − base_vel|` | presence only (any vs none), magnitude reported |
 | `startSize` + `sizeCurve` | `size / startSize` at normalized age | max deviation ≤ 0.02 |
 | `opacityCurve` | `rgba.a` at normalized age | ≤ 0.02 |
 | `colorGradient` | `rgba.rgb` at normalized age | ≤ 0.02 per channel |
-| `startRotationDeg`, `angularVelocityDeg` | initial `rot_z`, `d rot_z / dt` | inside range |
+| `startRotationDeg`, `angularVelocityDeg` | initial `rot_z_deg`, `d rot_z_deg / dt` | inside range |
 | `maxParticles` | peak alive | ≤ declared; equal → saturation finding |
 
 The curves should match almost exactly because the adapter uses linear keys; a mismatch points at the adapter or the
 engine, which is exactly what this analyzer is for. Fields the adapter reported in `adapter_issues` are
-`not_testable` with that issue attached.
+`not_testable` with that issue attached. Checks that need two consecutive samples of a particle (gravity, drag, angular
+velocity) are `not_testable` when the size limit skipped steps or every pair was stopped by drag; a `not_testable`
+always carries the reason in `limitations`.
 
 ### 7.2 Emission and timing
 
@@ -274,8 +281,9 @@ bin around bursts. Effect timeline: ordered emitter starts and peaks with the de
 Per emitter, tracked by `id`: displacement, path length, speed at birth/peak/death, median speed vs normalized age
 (10 bins), direction at birth (mean direction, angular spread), ascent/descent (max height reached relative to birth,
 time of apex), lateral spread. Acceleration from consecutive `vel` samples of the same id: `a = (v₂ − v₁)/dt`.
-Velocity jumps: `|Δv| / dt` above `k ×` the declared bound (`|g| + drag + noise.strength × c`, `k = 3`) is a candidate
-discontinuity (R4). Never compute "acceleration" from population means.
+Discontinuities (R4): every step pair is predicted with the engine model (section 2: previous `base_vel` + g·dt + this
+step's noise, then drag); a velocity change the model leaves unexplained by > 0.5 m/s², or a position change off
+`vel × dt` by > 1e-3 m, is a candidate. Never compute "acceleration" from population means.
 
 ### 7.4 Lifecycle
 
@@ -297,14 +305,15 @@ No camera projection in V1.
 
 ### 8.1 Rules (V1)
 
-Thresholds live in one config object, overridable per recipe via CLI flag or `inspector.config.json`.
+Thresholds are named constants in `src/inspector/analyzers/` (M2); overriding them per recipe via a CLI flag or
+`inspector.config.json` comes with the M3 CLI.
 
 | Rule | Fires when | Severity | Exception to state |
 |---|---|---|---|
 | R1 conformance mismatch | any 7.1 check is `mismatch` | high | none; points at adapter/engine or a wrong expectation |
 | R2 abrupt end | ≥ 25% of an emitter's deaths have visible proxy ≥ 0.25 × its peak | medium | intended pops/flashes |
 | R3 saturation | a saturation event during which emission was due (rate active, or a burst still in the accumulator: births at a later step than the burst) | medium | intentional cap; say the excess was deferred, not dropped |
-| R4 motion discontinuity | same-id velocity jump beyond bound (7.3), not at birth | medium | noise at high strength |
+| R4 motion discontinuity | a same-id step the engine model does not explain (7.3), not at birth | medium | noise at high strength |
 | R5 unobserved particles | coverage `unobserved > 0` | info | none expected with this engine; would mean a change in it |
 | R6 silent emitter | zero births | high | burst count range includes 0 |
 | R7 truncated capture | `maxSec` reached before the effect ended | info | looping recipes (not in v0.1.0) |
@@ -322,7 +331,7 @@ Evidence item:
 ```json
 {
   "id": "E07",
-  "run_id": "<run id>",
+  "key": "sparks:death_visible_proxy",
   "emitter_id": "sparks",
   "metric": "death_visible_proxy",
   "classification": "derived",
@@ -336,8 +345,10 @@ Evidence item:
 ```
 
 (Values shown as 0 are placeholders, not measurements.) Recipe references are JSON pointers into the recipe file,
-followed by the emitter id for readability. Evidence IDs are assigned in a fixed order (emitter order, then metric
-name) so the same capture always yields the same IDs. Finding IDs (`A01`…) likewise.
+followed by the emitter id for readability. Evidence lives in the run's `analysis.json`, so it carries no run id; `key`
+(`<emitter or effect>:<metric>`) is unique. Evidence IDs are assigned in a fixed order (effect evidence first, then
+emitters in recipe order, then metric name) so the same capture always yields the same IDs. Finding IDs (`A01`…)
+follow severity, emitter order, rule and measurement.
 
 Each finding: `id`, `rule`, `emitter_ids`, `time_range_s`, `severity`, `measurement`, `threshold`, `classification`,
 `evidence_ids`, `recipe_refs`, `cause_hypothesis` (optional, labelled), `next_query`, `limitations`. No numeric
@@ -501,6 +512,28 @@ Exit: 13.1 count/identity fixtures pass.
 
 **M2 — analyzers and findings.** Section 7–8, evidence index.
 Exit: 13.1 and 13.2 pass; `fire-explosion` conformance clean or each mismatch explained in the report.
+
+*M2 done 2026-12-08.* Results:
+- Analyzers in `src/inspector/analyzers/` (pure; ~20 ms for `fire-explosion`). `capture` now also writes
+  `analysis.json` (schema `ps-inspector-analysis/1`, `analyzer_version` = hash of the analyzer code) and prints
+  conformance counts per emitter and one line per finding. A cached run whose analysis is from other analyzer code is
+  re-analyzed from its stored files, without recapturing; the stored files give the same analysis as the in-memory
+  capture (tested).
+- Samples gained `base_vel`; the rotation field was renamed `rot_z_deg` (it was mislabelled radians). With
+  `base_vel`, gravity and drag are checked per step exactly instead of by fitted medians. `samples.ndjson` therefore
+  differs from M1; the parity page is still identical (browser and Node SHA-256 equal, every field max difference 0).
+- `fire-explosion`: 74 evidence items, 0 mismatches, 0 findings. `flash` 13 match + 1 `not_testable` (drag: its single
+  particle does not move, so no drag acts); `fire-core`, `sparks`, `smoke` 14/14 match.
+- Fixtures: R2 on every fixture with constant opacity (intended: they do not fade); `capacity` R2 + R3 (30 burst
+  particles deferred); `empty` R6 at info (burst `[0,0]` allows it); a 0.2 s capture of `fire-explosion` R7. No R1 or
+  R4 on any fixture.
+- `npm test`: 40 checks. New: constant velocity, gravity (acceleration and apex ≈ v₀/g), drag (speed = max(3 − 2·age,
+  0) at every sample), hemisphere and cone 20°, R2 constant vs fading opacity, all M1 fixtures free of mismatches and
+  NaN, R7, `not_testable` (not mismatch) when the size limit skips steps, stable evidence ids; hand-built streams with
+  irregular timestamps, analytic gravity, a single step, one particle, truncation, and alpha off its curve (R1); the
+  stored analysis and its invalidation.
+- Not done here (by plan): the 13.2 large synthetic run with a token budget belongs to the M3 report, and `compare`
+  with different `dt` to M4. Threshold overrides come with the M3 CLI (8.1).
 
 **M3 — report, CLI, agent protocol.** Section 9–10; add the protocol below to a new repo `CLAUDE.md` (and
 `AGENTS.md` for Codex if used).
