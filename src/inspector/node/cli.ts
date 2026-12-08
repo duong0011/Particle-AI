@@ -1,11 +1,11 @@
 // Particle inspector CLI.  npm run inspect -- <command> [options]   (docs/particle-inspector-spec.md, section 10)
 //
-//   capture  --recipe <name|path> [--seed n] [--dt 1/60] [--max-sec s] [--max-sample-mb n] [--force] [--budget-tokens n]
-//   report   --run <id> [--format text|md|json] [--budget-tokens n]
+//   capture  --recipe <name|path> [--seed n | --seeds a,b,c] [--dt 1/60] [--max-sec s] [--max-sample-mb n] [--force] [--budget-tokens n]
+//   report   --run <id|group> [--format text|md|json] [--budget-tokens n]
 //   emitter  --run <id> --id <emitter> [--sections timing,motion,lifecycle,spatial,conformance,config] [--from s --to s]
 //   evidence --run <id> --id E07[,E08]
 //   events   --run <id> [--emitter id] [--type birth|death|...] [--from s] [--to s] [--limit n] [--cursor n]
-//   compare  (M4)
+//   compare  --baseline <id|group> --candidate <id|group> [--tolerance-file f] [--budget-tokens n] [--all]
 //
 // A run folder .inspector/runs/<run-id>/ holds manifest.json, recipe.json, unity-data.json, samples.ndjson,
 // events.ndjson, and the derived analysis.json (recomputed when the analyzer code changes), report.json and report.md.
@@ -20,23 +20,27 @@ import { analyze } from "../analyzers/analyze";
 import type { Analysis } from "../analyzers/types";
 import { renderEmitter, renderEvents, renderEvidence, SECTIONS, DEFAULT_SECTIONS, windowSummary, type Section } from "../report/queries";
 import { buildReport, type Report } from "../report/report";
+import { compareSides, DEFAULT_TOLERANCES, renderComparison, type RunData, type Side, type Tolerances } from "../report/compare";
+import { renderGroupOverview, type GroupMember } from "../report/group";
 import { OVERVIEW_BUDGET, renderMarkdown, renderOverview } from "../report/render";
 import type { CaptureEventType } from "../schema";
-import { adapterHash, analyzerVersion, codeHash, engineInfo, loadRun, pruneRuns, readAnalysis, readManifest, readRunRecipe, recipeHash, ROOT, runComplete, runDir, runId, writeAnalysis, writeRun, writeRunFile, type Manifest } from "./store";
+import { adapterHash, analyzerVersion, codeHash, engineInfo, groupId, loadRun, pruneRuns, readAnalysis, readGroup, readManifest, readRunRecipe, recipeHash, ROOT, runComplete, runDir, runId, writeAnalysis, writeGroup, writeRun, writeRunFile, type Manifest } from "./store";
 
 class UsageError extends Error {}
 /** Unknown run, emitter or evidence id: exit code 3. */
 class NotFound extends Error {}
 
 const USAGE = `usage: npm run inspect -- <command>
-  capture  --recipe <name|path> [--seed n] [--dt 1/60] [--max-sec s] [--max-sample-mb n] [--force] [--budget-tokens n]
-  report   --run <id> [--format text|md|json] [--budget-tokens n]
+  capture  --recipe <name|path> [--seed n | --seeds a,b,c] [--dt 1/60] [--max-sec s] [--max-sample-mb n] [--force] [--budget-tokens n]
+  report   --run <id|group> [--format text|md|json] [--budget-tokens n]
   emitter  --run <id> --id <emitter> [--sections ${SECTIONS.join(",")}] [--from s --to s]
   evidence --run <id> --id E07[,E08]
-  events   --run <id> [--emitter id] [--type birth|death|saturation|emitter_start|emitter_end|unobserved] [--from s] [--to s] [--limit n] [--cursor n]`;
+  events   --run <id> [--emitter id] [--type birth|death|saturation|emitter_start|emitter_end|unobserved] [--from s] [--to s] [--limit n] [--cursor n]
+  compare  --baseline <id|group> --candidate <id|group> [--tolerance-file f] [--budget-tokens n] [--all]`;
 
 const FLAGS: Record<string, string[]> = {
-    capture: ["recipe", "seed", "dt", "max-sec", "max-sample-mb", "force", "budget-tokens"],
+    capture: ["recipe", "seed", "seeds", "dt", "max-sec", "max-sample-mb", "force", "budget-tokens"],
+    compare: ["baseline", "candidate", "tolerance-file", "budget-tokens", "all"],
     report: ["run", "format", "budget-tokens"],
     emitter: ["run", "id", "sections", "from", "to"],
     evidence: ["run", "id"],
@@ -133,12 +137,63 @@ function gitInfo(): Manifest["git"] {
     return { head, dirty };
 }
 
+interface CaptureInputs {
+    path: string;
+    recipe: ParticleRecipe;
+    dt: number;
+    maxSec: number;
+    maxSampleBytes: number;
+    force: boolean;
+}
+
+/** Captures one seed, or reuses a complete cached run. */
+function captureOne(c: CaptureInputs, seed: number, code: string): { id: string; cached: boolean; ms: number } {
+    const fileStem = c.path.replace(/^.*[\\/]/, "").replace(/\.json$/, "");
+    const id = runId({ recipeName: fileStem, recipe: c.recipe, seed, dt: c.dt, maxSec: c.maxSec, maxSampleBytes: c.maxSampleBytes }, code);
+    if (!c.force && readManifest(id) && runComplete(id)) {
+        return { id, cached: true, ms: 0 };
+    }
+    const started = performance.now();
+    const result = captureRecipe(c.recipe, { seed, dt: c.dt, maxSec: c.maxSec, maxSampleBytes: c.maxSampleBytes });
+    const ms = Math.round(performance.now() - started);
+    const { samples: _samples, events, unity_data: _unity, ...rest } = result;
+    writeRun(
+        {
+            run_id: id,
+            ...rest,
+            recipe: { name: c.recipe.name, path: relative(ROOT, c.path), schemaVersion: c.recipe.schemaVersion, sha256: recipeHash(c.recipe) },
+            engine: engineInfo(),
+            adapter_sha256: adapterHash(),
+            code_hash: code,
+            git: gitInfo(),
+            capture_ms: ms,
+            events: events.length,
+        },
+        result,
+        c.recipe
+    );
+    return { id, cached: false, ms };
+}
+
+/** "1,2,3" → distinct seeds, at most 32. */
+function parseSeeds(text: string): number[] {
+    const seeds = text.split(",").map((x) => parseSeed(x.trim()));
+    if (new Set(seeds).size !== seeds.length || seeds.length < 2 || seeds.length > 32) {
+        throw new UsageError(`--seeds needs 2–32 distinct seeds, got "${text}"`);
+    }
+    return seeds;
+}
+
 function capture(flags: Map<string, string>): number {
     const recipeArg = flags.get("recipe");
     if (!recipeArg || recipeArg === "true") {
         throw new UsageError("capture needs --recipe <name|path>");
     }
-    budgetFlag(flags);
+    if (flags.has("seed") && flags.has("seeds")) {
+        throw new UsageError("give --seed or --seeds, not both");
+    }
+    const budget = budgetFlag(flags);
+    const seeds = flags.has("seeds") ? parseSeeds(need(flags, "seeds")) : null;
     const path = recipePath(recipeArg);
     if (!existsSync(path)) {
         throw new UsageError(`no recipe at ${relative(process.cwd(), path)}`);
@@ -153,41 +208,48 @@ function capture(flags: Map<string, string>): number {
         return 1;
     }
     const recipe = input as ParticleRecipe;
-    const seed = flags.has("seed") ? parseSeed(flags.get("seed")!) : recipe.seed;
-    const dt = flags.has("dt") ? parsePositive(flags.get("dt")!, "dt") : DEFAULT_DT;
-    const maxSec = flags.has("max-sec") ? parsePositive(flags.get("max-sec")!, "max-sec") : defaultMaxSec(recipe);
-    const maxSampleBytes = flags.has("max-sample-mb") ? Math.round(parsePositive(flags.get("max-sample-mb")!, "max-sample-mb") * 1e6) : DEFAULT_MAX_SAMPLE_BYTES;
+    const inputs: CaptureInputs = {
+        path,
+        recipe,
+        dt: flags.has("dt") ? parsePositive(flags.get("dt")!, "dt") : DEFAULT_DT,
+        maxSec: flags.has("max-sec") ? parsePositive(flags.get("max-sec")!, "max-sec") : defaultMaxSec(recipe),
+        maxSampleBytes: flags.has("max-sample-mb") ? Math.round(parsePositive(flags.get("max-sample-mb")!, "max-sample-mb") * 1e6) : DEFAULT_MAX_SAMPLE_BYTES,
+        force: flags.has("force"),
+    };
     const code = codeHash();
-    const fileStem = path.replace(/^.*[\\/]/, "").replace(/\.json$/, "");
-    const id = runId({ recipeName: fileStem, recipe, seed, dt, maxSec, maxSampleBytes }, code);
 
-    const cached = readManifest(id);
-    if (!flags.has("force") && cached && runComplete(id)) {
-        console.log(overview(id, flags, true));
-        console.log(`dir: ${relative(process.cwd(), runDir(id))}`);
+    if (!seeds) {
+        const seed = flags.has("seed") ? parseSeed(flags.get("seed")!) : recipe.seed;
+        const run = captureOne(inputs, seed, code);
+        const pruned = run.cached ? [] : pruneRuns(run.id);
+        console.log(renderOverview(ensureReport(run.id).report, { budgetTokens: budget, cached: run.cached }));
+        console.log(`dir: ${relative(process.cwd(), runDir(run.id))}${run.cached ? "" : ` (captured in ${run.ms} ms${pruned.length ? `, removed ${pruned.length} old run(s)` : ""})`}`);
         return 0;
     }
 
-    const started = performance.now();
-    const result = captureRecipe(recipe, { seed, dt, maxSec, maxSampleBytes });
-    const captureMs = Math.round(performance.now() - started);
-    const { samples: _samples, events, unity_data: _unity, ...rest } = result;
-    const manifest = {
-        run_id: id,
-        ...rest,
-        recipe: { name: recipe.name, path: relative(ROOT, path), schemaVersion: recipe.schemaVersion, sha256: recipeHash(recipe) },
-        engine: engineInfo(),
-        adapter_sha256: adapterHash(),
-        code_hash: code,
-        git: gitInfo(),
-        capture_ms: captureMs,
-        events: events.length,
-    };
-    const dir = writeRun(manifest, result, recipe);
-    const pruned = pruneRuns(id);
-    console.log(overview(id, flags, false));
-    console.log(`dir: ${relative(process.cwd(), dir)} (captured in ${captureMs} ms${pruned.length ? `, removed ${pruned.length} old run(s)` : ""})`);
+    const runs = seeds.map((seed) => ({ seed, ...captureOne(inputs, seed, code) }));
+    const members = runs.map((r) => r.id);
+    const gid = groupId(path.replace(/^.*[\\/]/, "").replace(/\.json$/, ""), members);
+    writeGroup({ schema: "ps-inspector-group/1", group_id: gid, recipe_path: relative(ROOT, path), seeds, runs: runs.map((r) => ({ seed: r.seed, run_id: r.id })) });
+    const pruned = pruneRuns(members);
+    console.log(groupOverview(gid, budget));
+    const fresh = runs.filter((r) => !r.cached);
+    console.log(`dir: ${relative(process.cwd(), runDir(gid))} · ${fresh.length} captured (${fresh.reduce((a, r) => a + r.ms, 0)} ms), ${runs.length - fresh.length} cached${pruned.length ? `, removed ${pruned.length} old run(s)` : ""}`);
     return 0;
+}
+
+/** The group's member reports, or NotFound naming the missing runs. */
+function groupMembers(gid: string): GroupMember[] {
+    const g = readGroup(gid)!;
+    const missing = g.runs.filter((m) => !runComplete(m.run_id));
+    if (missing.length) {
+        throw new NotFound(`group ${gid}: run(s) ${missing.map((m) => m.run_id).join(", ")} were removed; capture again with --recipe ${g.recipe_path} --seeds ${g.seeds.join(",")}`);
+    }
+    return g.runs.map((m) => ({ seed: m.seed, run_id: m.run_id, report: ensureReport(m.run_id).report }));
+}
+
+function groupOverview(gid: string, budget: number): string {
+    return renderGroupOverview(gid, groupMembers(gid), budget);
 }
 
 /** The stored analysis of a run, recomputed from its files when missing or made by other analyzer code. */
@@ -207,11 +269,18 @@ function budgetFlag(flags: Map<string, string>): number {
     return flags.has("budget-tokens") ? parseCount(need(flags, "budget-tokens"), "budget-tokens", 100) : OVERVIEW_BUDGET;
 }
 
-/** A run id from --run that names a complete run folder. */
-function runFlag(flags: Map<string, string>): string {
-    const id = need(flags, "run");
+/** A run id from --run (or another flag) that names a complete run folder; a seed group only if `groups`. */
+function runFlag(flags: Map<string, string>, groups = false, flag = "run"): string {
+    const id = need(flags, flag);
     if (!/^[A-Za-z0-9_-]+$/.test(id)) {
         throw new UsageError(`bad run id "${id}"`);
+    }
+    const group = readGroup(id);
+    if (group) {
+        if (!groups) {
+            throw new UsageError(`${id} is a seed group; query one of its runs: ${group.runs.map((m) => `seed ${m.seed} ${m.run_id}`).join(", ")}`);
+        }
+        return id;
     }
     if (!runComplete(id)) {
         throw new NotFound(`no complete run "${id}" in ${relative(process.cwd(), runDir(id).replace(/[\\/][^\\/]*$/, ""))}`);
@@ -229,17 +298,20 @@ function ensureReport(id: string): { report: Report; analysis: Analysis } {
     return { report, analysis };
 }
 
-function overview(id: string, flags: Map<string, string>, cached: boolean): string {
-    return renderOverview(ensureReport(id).report, { budgetTokens: budgetFlag(flags), cached });
-}
-
 function report(flags: Map<string, string>): number {
-    const id = runFlag(flags);
+    const id = runFlag(flags, true);
     const format = flags.get("format") ?? "text";
     if (!["text", "md", "json"].includes(format)) {
         throw new UsageError(`--format must be text, md or json, got "${format}"`);
     }
     const budget = budgetFlag(flags);
+    if (readGroup(id)) {
+        if (format !== "text") {
+            throw new UsageError(`a seed group has only the text overview; --format ${format} works on its runs`);
+        }
+        console.log(groupOverview(id, budget));
+        return 0;
+    }
     const { report: r, analysis } = ensureReport(id);
     console.log(format === "json" ? JSON.stringify(r, null, 2) : format === "md" ? renderMarkdown(r, analysis.evidence) : renderOverview(r, { budgetTokens: budget }));
     return 0;
@@ -310,6 +382,76 @@ function events(flags: Map<string, string>): number {
     return 0;
 }
 
+/** One side of a comparison: a run or a seed group, with the conditions that must match. */
+function side(id: string): Side {
+    const g = readGroup(id);
+    const members = g ? g.runs : [{ seed: readManifest(id)!.seed, run_id: id }];
+    if (g) {
+        groupMembers(id); // NotFound when a member is gone
+    }
+    const runs: RunData[] = members.map((m) => {
+        const { report: r, analysis } = ensureReport(m.run_id);
+        return { run_id: m.run_id, seed: m.seed, report: r, analysis, recipe: readRunRecipe(m.run_id) };
+    });
+    const ms = members.map((m) => readManifest(m.run_id)!);
+    const first = ms[0];
+    return {
+        id,
+        runs,
+        conditions: {
+            dt_s: first.dt_s,
+            seeds: members.map((m) => m.seed).sort((a, b) => a - b),
+            engine: `${first.engine.build_sha256}:${first.engine.source_sha256}`,
+            adapter: first.adapter_sha256,
+            code: first.code_hash,
+            max_s: first.max_s,
+            truncated: ms.some((m) => m.truncated),
+            particle_stride: Math.max(...ms.map((m) => m.particle_stride)),
+        },
+    };
+}
+
+/** --tolerance-file: a JSON object with some of the DEFAULT_TOLERANCES keys, inside the project. */
+function tolerances(flags: Map<string, string>): Tolerances {
+    if (!flags.has("tolerance-file")) {
+        return DEFAULT_TOLERANCES;
+    }
+    const file = resolve(process.cwd(), need(flags, "tolerance-file"));
+    if (relative(ROOT, file).startsWith("..") || !existsSync(file)) {
+        throw new UsageError(`--tolerance-file must be an existing file inside the project, got "${flags.get("tolerance-file")}"`);
+    }
+    let input: unknown;
+    try {
+        input = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+        throw new UsageError(`--tolerance-file is not JSON`);
+    }
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+        throw new UsageError("--tolerance-file must hold a JSON object");
+    }
+    const out: Tolerances = { ...DEFAULT_TOLERANCES };
+    for (const [k, v] of Object.entries(input)) {
+        if (!(k in DEFAULT_TOLERANCES) || typeof v !== "number" || !(v >= 0)) {
+            throw new UsageError(`--tolerance-file: "${k}" must be one of ${Object.keys(DEFAULT_TOLERANCES).join(", ")} with a number ≥ 0`);
+        }
+        out[k as keyof Tolerances] = v;
+    }
+    return out;
+}
+
+function compare(flags: Map<string, string>): number {
+    const baseline = runFlag(flags, true, "baseline");
+    const candidate = runFlag(flags, true, "candidate");
+    const tol = tolerances(flags);
+    const budget = budgetFlag(flags);
+    const all = flags.has("all");
+    const c = compareSides(side(baseline), side(candidate), tol);
+    console.log(renderComparison(c, { budgetTokens: budget, all, allCommand: inspect(`compare --baseline ${baseline} --candidate ${candidate} --all`) }));
+    return 0;
+}
+
+const inspect = (args: string) => `npm run inspect -- ${args}`;
+
 function main(argv: string[]): number {
     const { command, flags } = parseArgs(argv);
     const allowed = FLAGS[command];
@@ -332,7 +474,7 @@ function main(argv: string[]): number {
         case "events":
             return events(flags);
         case "compare":
-            throw new UsageError(`"compare" is not implemented yet (spec milestone M4)`);
+            return compare(flags);
         default:
             throw new UsageError(command ? `unknown command "${command}"` : "no command");
     }

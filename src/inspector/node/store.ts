@@ -204,7 +204,13 @@ export function recipeHash(recipe: unknown): string {
  * .inspector/runs that hold a manifest.json, plus .tmp- folders older than 10 minutes.
  * @returns the deleted run ids
  */
-export function pruneRuns(current: string, keep = KEEP_RUNS, runsDir = RUNS_DIR): string[] {
+/**
+ * Keeps the newest `keep` runs (and every id in `current`), deletes older run folders, stale .tmp- folders, and seed
+ * groups that lost a member.
+ * @returns the deleted run ids
+ */
+export function pruneRuns(current: string | string[], keep = KEEP_RUNS, runsDir = RUNS_DIR): string[] {
+    const protect = new Set(typeof current === "string" ? [current] : current);
     if (!existsSync(runsDir)) {
         return [];
     }
@@ -227,9 +233,46 @@ export function pruneRuns(current: string, keep = KEEP_RUNS, runsDir = RUNS_DIR)
         }
     }
     runs.sort((a, b) => b.time - a.time || a.id.localeCompare(b.id));
-    const doomed = runs.filter((r) => r.id !== current).slice(Math.max(0, keep - 1));
+    const doomed = runs.filter((r) => !protect.has(r.id)).slice(Math.max(0, keep - protect.size));
     for (const r of doomed) {
         rmSync(join(runsDir, r.id), { recursive: true, force: true });
     }
+    for (const name of readdirSync(runsDir)) {
+        const file = join(runsDir, name, "group.json");
+        if (existsSync(file)) {
+            const g = JSON.parse(readFileSync(file, "utf8")) as Group;
+            if (g.runs.some((m) => !existsSync(join(runsDir, m.run_id, "manifest.json")))) {
+                rmSync(join(runsDir, name), { recursive: true, force: true });
+            }
+        }
+    }
     return doomed.map((r) => r.id);
+}
+
+// ------------------------------------------------------------------------------------------------ seed groups
+
+export interface Group {
+    schema: "ps-inspector-group/1";
+    group_id: string;
+    recipe_path: string;
+    seeds: number[];
+    runs: Array<{ seed: number; run_id: string }>;
+}
+
+/** <recipe-name>-seeds-<12 hex> over the member run ids. */
+export function groupId(recipeName: string, memberIds: string[]): string {
+    const slug = recipeName.replace(/[^a-z0-9_-]+/gi, "-").toLowerCase();
+    return `${slug}-seeds-${sha256(memberIds.join(",")).slice(0, 12)}`;
+}
+
+/** A group folder holds only group.json; it is removed by pruneRuns once a member run is gone. */
+export function writeGroup(group: Group): void {
+    const dir = runDir(group.group_id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "group.json"), JSON.stringify(group, null, 2) + "\n");
+}
+
+export function readGroup(id: string): Group | null {
+    const file = join(runDir(id), "group.json");
+    return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Group) : null;
 }

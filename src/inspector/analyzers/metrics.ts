@@ -165,7 +165,7 @@ export function motion(e: EmitterContext, dt: number): { evidence: EvidenceDraft
             prev = p.pos;
             speedByAge.push({ x: p.age_s / p.lifetime_s, v: len(p.vel) });
         }
-        rise.push(top - pos0[1]);
+        rise.push(Math.max(0, top - pos0[1])); // the spawn point is on the path: never below 0
         if (top > pos0[1] + 1e-6) {
             apexAge.push(topAge);
         }

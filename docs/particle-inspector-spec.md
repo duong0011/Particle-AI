@@ -412,15 +412,18 @@ Run with `npm run inspect -- <command>`. Recipe arguments accept a name (`public
 | `emitter --run <id> --id <emitter> [--sections timing,motion,lifecycle,spatial,conformance,config] [--from s --to s]` | one emitter, chosen sections |
 | `evidence --run <id> --id E07[,E08]` | evidence items with method and locator |
 | `events --run <id> [--emitter id] [--type birth\|death\|saturation] [--from s --to s] [--limit n] [--cursor c]` | event page |
-| `compare --baseline <id> --candidate <id> [--tolerance-file f]` | controlled comparison |
+| `compare --baseline <id\|group> --candidate <id\|group> [--tolerance-file f] [--budget-tokens n] [--all]` | controlled comparison |
 
-As built in M3: `capture`, `report`, `emitter`, `evidence`, `events`; `--seeds` and `compare` come with M4. `capture`
+As built (M3, M4): all six commands. `capture`
 also takes `--max-sample-mb`, `--force` and `--budget-tokens`; `events` also takes `--limit` (default 20) and
 `--cursor`. With `--from/--to`, `emitter` adds a `window` block measured from the samples of that window; its other
 sections stay whole-run. Unknown flags are errors (exit 2).
 
 `--seeds` makes a run group; reports then show min / median / max across seeds for counts and timings, and a finding
-lists how many seeds it fired on. Exit codes: 0 ok, 1 invalid recipe (print `checkRecipe` errors, capture nothing),
+lists how many seeds it fired on. As built in M4: `--seeds` takes 2–32 distinct seeds and cannot be combined with
+`--seed`; each seed is an ordinary run, and the group is a folder `<recipe>-seeds-<hash>` holding only `group.json`
+(its members by seed). `report --run <group>` prints the group overview; `emitter`, `evidence` and `events` need one
+member run and name the members when given a group (exit 2). Exit codes: 0 ok, 1 invalid recipe (print `checkRecipe` errors, capture nothing),
 2 bad arguments, 3 unknown run, emitter or evidence id. Reads and writes stay inside the project and `.inspector/`.
 
 ## 11. Visual escalation (outside V1 core)
@@ -444,6 +447,21 @@ edit.
 Output: per emitter matched by `id` (unmatched listed separately), metrics whose change exceeds tolerance (counts:
 any change; times: > 1 step; continuous values: > 5% or the 7.1 tolerance), findings added/removed, conformance
 verdicts that flipped. Recipe field diff between the two runs is shown first, so changes can be tied to edits.
+
+As built in M4:
+- A side is a run or a seed group. Runs are paired by seed, or by position when the seed sets differ (then
+  `UNCONTROLLED`).
+- Conditions compared: `dt`, seed set, engine (build + source hash), adapter hash, capture code hash (named only when
+  engine and adapter match), particle recording stride (`--max-sample-mb`), and the `--max-sec` window when either
+  run was cut short by it. Inspector version is the capture code hash; analyses are recomputed for the current
+  analyzer code before comparing.
+- Tolerances: counts any change; times > 1 step; continuous values > 5 % and above a floor (speed 0.01 m/s,
+  distance 0.01 m, acceleration 0.05 m/s², curve value 0.02, fraction 0.05). `--tolerance-file` is a JSON object
+  with any of `time_steps`, `relative`, `speed_mps`, `distance_m`, `accel_mps2`, `curve`, `fraction`; it must be
+  inside the project.
+- Over a group, a metric change and an added/removed finding say on how many seed pairs they occur.
+- Budget 1,500 est. tokens. The header and recipe diff are never cut; metric lines are cut from the end with
+  `omitted: n lines (see: … --all)`; `--all` prints everything with no budget.
 
 **Cache.** `run_id` hashes recipe JSON, seed(s), `dt`, `maxSec`, engine hash, adapter hash and capture version. An
 existing run with the same id is reused. Analysis results carry the analyzer version and are recomputed from stored
@@ -581,6 +599,36 @@ emitter's lifecycle and one evidence item.
 **M4 — comparison and benchmark.** `compare`, `--seeds`, section 16 benchmark.
 Exit: comparison fixtures pass; benchmark results recorded with their caveats, whatever they show.
 
+*M4 done 2026-12-08.* Results:
+- `src/inspector/report/compare.ts`, `group.ts`; `compare` and `capture --seeds` in the CLI (section 10 and 12
+  "as built"). Groups live in `.inspector/runs/<recipe>-seeds-<hash>/group.json`; retention protects a group's members
+  and removes groups that lost one.
+- `npm test`: 60 checks. New ones cover:
+  - a run against itself;
+  - an opacity edit (recipe diff, R2 added, end alpha);
+  - `dt` and seed differences, plus engine, adapter, capture code, size limit and truncated window (all
+    `UNCONTROLLED`);
+  - the one-step time tolerance;
+  - conformance flips;
+  - emitters matched by id;
+  - seed-group pairing;
+  - the group overview;
+  - the comparison budget and `--all`;
+  - the default tolerances;
+  - the CLI with a tolerance file.
+- `fire-explosion`:
+  - Against itself: controlled, no changes.
+  - At `dt` 1/120: `UNCONTROLLED`.
+  - The `--seeds 1,2,3` group overview: ~740 of 1,500 est. tokens.
+- Benchmark (section 16): `docs/benchmark-m4.md`, raw prompts and answers in `docs/benchmark-m4/`.
+  - Both conditions found 5 of 5 defects with the right field and made no false defect claim.
+  - The models differ, and A could read the recipe JSON while B could not. All four defects are readable from the
+    recipe, so the set does not separate reading the recipe from observing behaviour.
+  - Gaps it found:
+    - no rule for a late, detached emitter (v5 was judged from the timeline);
+    - the R3 line does not say that the excess burst is deferred.
+- `metrics.ts`: the highest point above spawn is clamped at 0 (the spawn point is on the path; it printed −2e-9).
+
 **Open decision (ask the user, do not decide alone):** patching the engine copy to draw from a seeded generator
 instead of `Math.random` would make the live preview reproducible too, but it changes the "unmodified copy" and may
 diverge from Luna's behaviour. Default: no patch; stub in the capture only.
@@ -638,9 +686,9 @@ When asked to explain, diagnose or change a recipe's behaviour:
 - [x] `toUnityData` moved; preview unchanged and typechecks.
 - [x] Headless capture is reproducible (identical bytes) and matches the browser parity page.
 - [x] `fire-explosion` produces a report within budget, with evidence ids and recipe references.
-- [ ] Fixtures in 13.1 and 13.2 pass via `npm test`.
-- [ ] Six CLI commands work with the stated bounds, exit codes and cache behaviour.
+- [x] Fixtures in 13.1 and 13.2 pass via `npm test`.
+- [x] Six CLI commands work with the stated bounds, exit codes and cache behaviour.
 - [x] Repo `CLAUDE.md` contains the protocol.
-- [ ] Comparison flags uncontrolled runs.
-- [ ] Benchmark run and reported with caveats, or the blocker documented.
-- [ ] Limitations and deferred items written in the README section for the inspector.
+- [x] Comparison flags uncontrolled runs.
+- [x] Benchmark run and reported with caveats, or the blocker documented.
+- [x] Limitations and deferred items written in the README section for the inspector.

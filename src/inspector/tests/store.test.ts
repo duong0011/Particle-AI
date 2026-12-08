@@ -1,4 +1,4 @@
-// M1–M3: run ids, retention, the stored analysis and report, and the CLI end to end (docs/particle-inspector-spec.md, sections 6, 10, 12).
+// M1–M4: run ids, retention, seed groups, the stored analysis and report, and the CLI end to end (docs/particle-inspector-spec.md, sections 6, 10, 12).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -175,5 +175,76 @@ test("CLI queries: report (text, md, json), emitter, evidence, events; exit code
     assert.equal(cli("emitter", "--run", id, "--id", "e", "--sections", "colour").code, 2);
     assert.equal(cli("events", "--run", id, "--type", "explosion").code, 2);
     assert.equal(cli("evidence", "--run", id, "--id", "E01", "--extra").code, 2);
-    assert.equal(cli("compare", "--baseline", id, "--candidate", id).code, 2, "compare is M4");
+    assert.equal(cli("compare", "--baseline", id).code, 2);
+    assert.equal(cli("compare", "--baseline", id, "--candidate", "nope-000000000000").code, 3);
+});
+
+test("retention protects every run of a seed group and removes groups that lost a member", () => {
+    const dir = mkdtempSync(join(tmpdir(), "inspector-runs-"));
+    try {
+        const old = Date.now() / 1000 - 3600;
+        for (let k = 0; k < 5; k++) {
+            mkdirSync(join(dir, `run-${k}`));
+            writeFileSync(join(dir, `run-${k}`, "manifest.json"), "{}");
+            utimesSync(join(dir, `run-${k}`, "manifest.json"), old + k, old + k);
+        }
+        const group = (name: string, members: string[]) => {
+            mkdirSync(join(dir, name));
+            writeFileSync(join(dir, name, "group.json"), JSON.stringify({ runs: members.map((run_id, seed) => ({ seed, run_id })) }));
+        };
+        group("g-old", ["run-0", "run-1"]);
+        group("g-new", ["run-3", "run-4"]);
+        const removed = pruneRuns(["run-0", "run-1"], 3, dir);
+        assert.deepEqual(removed.sort(), ["run-2", "run-3"]);
+        assert.ok(existsSync(join(dir, "g-old")), "members protected");
+        assert.ok(!existsSync(join(dir, "g-new")), "lost run-3");
+        assert.ok(existsSync(join(dir, "run-4")));
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test("CLI seed groups and compare: group overview, controlled and uncontrolled comparisons, tolerance file", () => {
+    const recipe = "src/inspector/tests/fixtures/rate-30.json";
+    const g = cli("capture", "--recipe", recipe, "--seeds", "1,2,3");
+    assert.equal(g.code, 0, g.err);
+    const gid = /^group: (\S+)/m.exec(g.out)![1];
+    assert.match(gid, /^rate-30-seeds-[0-9a-f]{12}$/);
+    assert.match(g.out, /seeds 1, 2, 3/);
+    const members = [...g.out.matchAll(/seed \d (rate-30-[0-9a-f]{12})/g)].map((m) => m[1]);
+    assert.equal(members.length, 3);
+    assert.ok(existsSync(join(runDir(gid), "group.json")));
+    assert.equal(cli("report", "--run", gid).out, cli("report", "--run", gid).out);
+    assert.match(cli("report", "--run", gid).out, /^group: /m);
+    assert.equal(cli("report", "--run", gid, "--format", "json").code, 2);
+    const query = cli("emitter", "--run", gid, "--id", "e");
+    assert.equal(query.code, 2);
+    assert.match(query.err, /is a seed group; query one of its runs: seed 1 rate-30-/);
+
+    const same = cli("compare", "--baseline", gid, "--candidate", gid);
+    assert.equal(same.code, 0, same.err);
+    assert.match(same.out, /^conditions: controlled \(dt 1\/60 s, seeds \[1,2,3\]/m);
+    assert.match(same.out, /3 run pairs, paired by seed/);
+
+    const single = cli("capture", "--recipe", recipe, "--dt", "1/30");
+    const sid = /^run: (\S+)/m.exec(single.out)![1];
+    const unc = cli("compare", "--baseline", members[0], "--candidate", sid);
+    assert.equal(unc.code, 0, unc.err);
+    assert.match(unc.out, /^UNCONTROLLED: dt 1\/60 s vs 1\/30 s; seeds \[1\] vs \[42\]/m);
+
+    assert.equal(cli("capture", "--recipe", recipe, "--seed", "1", "--seeds", "1,2").code, 2);
+    assert.equal(cli("capture", "--recipe", recipe, "--seeds", "1,1").code, 2);
+    const dir = mkdtempSync(join(ROOT, ".inspector", "tol-"));
+    try {
+        const tol = join(dir, "tol.json");
+        writeFileSync(tol, JSON.stringify({ time_steps: 100, relative: 10 }));
+        const loose = cli("compare", "--baseline", members[0], "--candidate", sid, "--tolerance-file", tol);
+        assert.equal(loose.code, 0, loose.err);
+        assert.match(loose.out, /times > 100 step; speeds, distances, accelerations > 1000%/);
+        writeFileSync(tol, JSON.stringify({ seconds: 1 }));
+        assert.equal(cli("compare", "--baseline", members[0], "--candidate", sid, "--tolerance-file", tol).code, 2);
+        assert.equal(cli("compare", "--baseline", members[0], "--candidate", sid, "--tolerance-file", "/etc/hosts").code, 2);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
 });
