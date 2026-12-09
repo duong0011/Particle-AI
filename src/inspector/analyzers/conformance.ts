@@ -61,15 +61,52 @@ function burstBirths(e: EmitterContext, dt: number) {
     return { at_burst_time: at, deferred: later, total: later === null ? null : at + later, dt };
 }
 
+/** Tolerance on a looping burst's time: the loop clock is float32 and wraps once per cycle. */
+const LOOP_BURST_TOL_S = 1e-3;
+
+/**
+ * A looping burst's births per cycle start up to the last birth seen. Cycles start at startSec + k × cycle; prewarm
+ * runs the loop clock for one longest lifetime before play, which shifts every later cycle back by that much.
+ */
+function loopBurstCycles(e: EmitterContext, cycle: number): { t_s: number; births: number }[] {
+    const last = Math.max(...e.births.map((b) => b.t_s));
+    const shift = e.recipe.prewarm ? e.recipe.lifetimeSec[1] % cycle : 0;
+    const first = shift > LOOP_BURST_TOL_S ? cycle - shift : 0;
+    const out: { t_s: number; births: number }[] = [];
+    for (let k = 0; cycle > 0 && e.recipe.startSec + first + k * cycle <= last + LOOP_BURST_TOL_S; k++) {
+        const t = e.recipe.startSec + first + k * cycle;
+        out.push({ t_s: round6(t), births: e.births.filter((b) => Math.abs(b.t_s - t) <= LOOP_BURST_TOL_S).length });
+    }
+    return out;
+}
+
 /** @param recipeDurationSec the recipe's durationSec, the default emission duration of every emitter */
 export function conformance(e: EmitterContext, dt: number, issues: AdapterIssue[], recipeDurationSec: number): EvidenceDraft[] {
     const r = e.recipe;
     const out: Check[] = [];
-    const tracks = bornTracks(e);
+    // A prewarmed particle is first seen long after its birth: its start values cannot be recovered.
+    const tracks = bornTracks(e).filter((t) => !(r.prewarm && t.birth.t_s < r.startSec - 1e-5));
 
     // ---------------------------------------------------------------- timing and counts
     const fb = firstBirth(e);
-    {
+    const cycle = r.durationSec ?? recipeDurationSec;
+    if (r.prewarm) {
+        // Prewarm runs one longest lifetime before play: the first particles are born that far back, and the
+        // earliest still alive on the first step may be born up to that long before startSec.
+        const back = r.lifetimeSec[1] + 2 * dt;
+        out.push({
+            metric: "conformance.startSec",
+            field: "startSec",
+            unity: "main.startDelay, main.prewarm",
+            declared: { startSec: r.startSec, prewarm: true },
+            ...(fb === null
+                ? notTestable("no particle was born")
+                : { verdict: fb <= r.startSec + 1e-5 && fb >= r.startSec - back - 1e-5 ? "match" : "mismatch", value: { first_birth_s: fb, expected_s: [round6(r.startSec - back), r.startSec] } }),
+            method: "first birth time; a prewarmed emitter's first particles are born up to one longest lifetime before startSec",
+            tolerance: "±1e-5 s",
+            time_range_s: fb === null ? null : [fb, fb],
+        });
+    } else {
         const rateOnly = !r.burst && (r.ratePerSec ?? 0) > 0;
         const window: [number, number] = rateOnly ? [r.startSec, r.startSec + 1 / r.ratePerSec! + dt] : [r.startSec, r.startSec];
         out.push({
@@ -85,7 +122,26 @@ export function conformance(e: EmitterContext, dt: number, issues: AdapterIssue[
             time_range_s: fb === null ? null : [fb, fb],
         });
     }
-    if (r.burst) {
+    if (r.burst && r.loop) {
+        const [min, max] = r.burst.count;
+        const cycles = e.births.length ? loopBurstCycles(e, cycle) : [];
+        const saturated = e.saturation.length > 0;
+        const bad = cycles.filter((c) => c.births < min || (!r.ratePerSec && c.births > max));
+        out.push({
+            metric: "conformance.burst.count",
+            field: "burst/count",
+            unity: "emission.bursts[0].count, main.loop",
+            declared: { count: r.burst.count, cycleSec: cycle },
+            ...(cycles.length === 0
+                ? notTestable("no particle was born")
+                : bad.length && saturated
+                  ? notTestable("the emitter was at maxParticles: a cycle's burst may have been cut")
+                  : { verdict: bad.length ? "mismatch" : "match", value: { cycles: cycles.length, per_cycle: cycles, outside_range: bad.length } }),
+            method: "births within 1 ms of each cycle start (startSec + k × cycle, shifted by the prewarm time); with rate emission too, only the minimum is checked",
+            tolerance: `inside [min, max] per cycle, cycle start ±${LOOP_BURST_TOL_S} s`,
+            time_range_s: cycles.length ? [cycles[0].t_s, cycles[cycles.length - 1].t_s] : null,
+        });
+    } else if (r.burst) {
         const b = burstBirths(e, dt);
         const [min, max] = r.burst.count;
         const capped = b.at_burst_time >= r.maxParticles;
@@ -114,9 +170,13 @@ export function conformance(e: EmitterContext, dt: number, issues: AdapterIssue[
     }
     if ((r.ratePerSec ?? 0) > 0) {
         const rate = r.ratePerSec!;
-        const dur = r.durationSec ?? recipeDurationSec;
+        // A looping emitter emits until the capture stops: measure up to the last birth seen.
+        const lastBirth = e.births.length ? Math.max(...e.births.map((b) => b.t_s)) : r.startSec;
+        const dur = r.loop ? Math.max(1 / rate, lastBirth - r.startSec) : (r.durationSec ?? recipeDurationSec);
         const end = r.startSec + dur;
-        const n = e.births.filter((b) => b.t_s > r.startSec + 1e-5 && b.t_s <= end + 1e-5).length;
+        // A looping burst fires inside the window too: take its cycles' births out (at most max per cycle).
+        const burstBorn = r.loop && r.burst && e.births.length ? loopBurstCycles(e, r.durationSec ?? recipeDurationSec).filter((c) => c.t_s > r.startSec + 1e-5).reduce((a, c) => a + Math.min(c.births, r.burst!.count[1]), 0) : 0;
+        const n = e.births.filter((b) => b.t_s > r.startSec + 1e-5 && b.t_s <= end + 1e-5).length - burstBorn;
         const expected = rate * dur;
         const tol = Math.max(1, 0.1 * expected);
         const saturated = e.saturation.some((s) => s.t_range_s[0] <= end && s.t_range_s[1] >= r.startSec);
@@ -127,7 +187,7 @@ export function conformance(e: EmitterContext, dt: number, issues: AdapterIssue[
             unity: "emission.rateOverTime",
             declared: { ratePerSec: rate, durationSec: dur },
             ...(ok || !saturated ? { verdict: ok ? "match" : "mismatch", value: { births: n, expected: round6(expected), per_sec: round6(n / dur) } } : notTestable("the emitter was at maxParticles during its emission window")),
-            method: "births after startSec and up to startSec + durationSec",
+            method: r.loop ? "births after startSec and up to the last birth (looping: emission never stops); prewarm births before startSec are left out" : "births after startSec and up to startSec + durationSec",
             tolerance: `±${round6(tol)} births (10%, at least 1)`,
             time_range_s: [r.startSec, round6(end)],
         });
@@ -180,6 +240,11 @@ export function conformance(e: EmitterContext, dt: number, issues: AdapterIssue[
         const s = r.shape;
         const radius = s.type === "point" ? 0 : s.radius;
         const rTol = 1e-4 + 1e-4 * radius;
+        // Spawn positions relative to the shape's offset.
+        const o = s.offsetM ?? [0, 0, 0];
+        for (const x of starts) {
+            x.pos0 = [x.pos0[0] - o[0], x.pos0[1] - o[1], x.pos0[2] - o[2]];
+        }
         const radii = starts.map((x) => len(x.pos0));
         const tooFar = radii.filter((d) => d > radius + rTol).length;
         const up: Vec3 = [0, 1, 0];
@@ -215,7 +280,7 @@ export function conformance(e: EmitterContext, dt: number, issues: AdapterIssue[
         out.push({
             metric: "conformance.shape",
             field: "shape",
-            unity: "shape.shapeType, shape.radius, shape.angle, shape.rotation",
+            unity: "shape.shapeType, shape.radius, shape.angle, shape.rotation, shape.position",
             declared: s,
             ...(starts.length
                 ? {
@@ -230,7 +295,7 @@ export function conformance(e: EmitterContext, dt: number, issues: AdapterIssue[
                       },
                   }
                 : notTestable("no start velocity could be recovered")),
-            method: "spawn position = first position − vel × age; start direction as in conformance.speedMps",
+            method: "spawn position = first position − vel × age − shape offset; start direction as in conformance.speedMps",
             tolerance: `radius +${round6(rTol)} m; cone angle +0.5°; sphere direction ≤ 1° from outward; ≤ 1% of particles may violate a direction rule`,
             limitations: angleIssue ? [`adapter: ${angleIssue.note}`] : [],
         });

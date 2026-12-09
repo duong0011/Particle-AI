@@ -13,9 +13,9 @@ import { CreateLineSystem } from "@babylonjs/core/Meshes/Builders/linesBuilder";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import { UnityParticleSystem, UnityParticleMaterial, UnityParticleRandomReset } from "./engine/src/index";
+import { UnityParticleSystem, UnityParticleMaterial, UnityParticleRandomReset, UnityConstant } from "./engine/src/index";
 import type { ParticleRecipe, TextureId } from "../../recipe";
-import type { AdapterIssue, CameraView, FramePoint, MountOptions, PreviewEffect, PreviewHost, RendererAdapter } from "../types";
+import type { AdapterIssue, CameraView, FramePoint, MountOptions, PreviewEffect, PreviewHost, PreviewSkin, RendererAdapter, SkinLayer } from "../types";
 import { toUnityData } from "./toUnityData";
 import { PREVIEW_BACKGROUND, PREVIEW_GRID } from "../preview-settings";
 
@@ -194,6 +194,7 @@ class BabylonUnityHost implements PreviewHost {
     public readonly autoFit: boolean;
     /** Frozen-frame review (MountOptions.still): frames are drawn only by BabylonUnityEffect.seek(). */
     public readonly still: boolean;
+    private readonly _skin: PreviewSkin | null;
     private _effect: BabylonUnityEffect | null = null;
     private readonly _onResize = () => this.engine.resize();
 
@@ -202,6 +203,7 @@ class BabylonUnityHost implements PreviewHost {
         options: MountOptions
     ) {
         this.still = options.still ?? false;
+        this._skin = options.skin ?? null;
         this.autoFit = !this.still;
         // adaptToDeviceRatio (last argument): draw at the screen's pixel ratio, as the library preview does. Still
         // mode keeps the drawn frame in the buffer so a screenshot always sees it.
@@ -236,15 +238,37 @@ class BabylonUnityHost implements PreviewHost {
         this._effect = null;
         const root = new TransformNode(recipe.name, this.scene);
         const issues: AdapterIssue[] = [];
-        const textures = new Map<TextureId, Texture>();
+        // Texture per emitter: the recipe's allowlisted id, or the skin layer's file in a texture trial.
+        const textures = new Map<string, Texture>();
+        const skinOf = (id: string): SkinLayer | undefined => this._skin?.layers.find((l) => l.keywords.some((k) => id.toLowerCase().includes(k)));
+        const urlOf = (e: ParticleRecipe["emitters"][number]) => skinOf(e.id)?.texture ?? TEXTURE_URLS[e.render.texture as TextureId];
         for (const e of recipe.emitters) {
-            if (!textures.has(e.render.texture)) {
-                textures.set(e.render.texture, await loadTexture(this.scene, TEXTURE_URLS[e.render.texture]));
+            const url = urlOf(e);
+            if (!textures.has(url)) {
+                textures.set(url, await loadTexture(this.scene, url));
             }
         }
         const systems = recipe.emitters.map((e, i) => {
             const { data, issues: found } = toUnityData(recipe, i);
             issues.push(...found);
+            const skin = skinOf(e.id);
+            if (skin) {
+                const file = skin.texture.split("/").pop();
+                issues.push({ emitterId: e.id, field: "render.texture", severity: "approximated", note: `preview skin "${this._skin!.name}" (${skin.role}): ${file}${skin.tiles ? `, ${skin.tiles[0]}×${skin.tiles[1]} sheet, random tile` : ""} instead of "${e.render.texture}"` });
+                if (skin.tiles) {
+                    const t = data.textureSheetAnimation;
+                    t.enabled = true;
+                    t.mode = 0; // Grid
+                    t.timeMode = 0; // Lifetime
+                    t.numTilesX = skin.tiles[0];
+                    t.numTilesY = skin.tiles[1];
+                    t.animation = 0; // Whole sheet
+                    t.frameOverTime = UnityConstant(0);
+                    // Normalized start frame (× tile count in the engine): one random tile per particle, as Real Fire.
+                    t.startFrame = { mode: 3, minScalar: 0, scalar: 0.9999 };
+                    t.cycleCount = 1;
+                }
+            }
             const emitter = new TransformNode(e.id, this.scene);
             emitter.parent = root;
             const ps = new UnityParticleSystem(e.id, e.maxParticles, this.scene, data);
@@ -253,7 +277,7 @@ class BabylonUnityHost implements PreviewHost {
             ps.sortingOrder = e.render.sortOrder ?? 0;
             ps.drawOrder = i;
             const look = new UnityParticleMaterial(`${e.id}-material`);
-            look.mainTexture = textures.get(e.render.texture)!;
+            look.mainTexture = textures.get(urlOf(e))!;
             look.blend = [...BLEND[e.render.blend]];
             ps.particleMaterial = look; // set again after changing a field
             return ps;

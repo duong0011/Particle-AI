@@ -114,14 +114,24 @@ Sau khi Codex chấm theo `evals/rubric.md` vào `review/<batch>/scores.json`, `
 
 ## Kiến thức (Phase 2)
 
-`knowledge/` gồm 7 file kiến thức nháp (v0.1.0). Mỗi mục thuộc một loại: engine, tested, hypothesis hoặc style.
+`knowledge/` gồm 9 file kiến thức nháp. Mỗi mục thuộc một loại: engine, tested, hypothesis hoặc style.
 `npm run knowledge` ghi `knowledge/manifest.json`, danh sách file được phép đưa vào context. Thêm `--check` để kiểm
 tra manifest còn khớp với các file không. Phân tích làm bằng chứng nằm trong `knowledge/analysis/`. Recipe ứng viên
 để duyệt nằm trong `public/recipes/candidates/`.
 
 Preview giờ có nền xám `#474747` (D11).
 
-Reference: `references/fire-explosion/README.md` (4 vụ nổ lửa từ playable của công ty, có nguồn; chưa có ảnh render).
+Reference: `references/fire-explosion/README.md` (4 vụ nổ lửa từ playable của công ty, có nguồn; chưa có ảnh render)
+và `references/real-fire/` (lửa cháy liên tục từ ParticlePower: bảng lớp + `target.json` để chấm thông số).
+
+## Chấm thông số theo reference
+
+```bash
+npm run refscore -- --ref references/real-fire/target.json <tên|path.json|thư mục lượt> [...]
+```
+
+So từng lớp của recipe (nhận vai trò theo từ khoá trong id) với khoảng giá trị của reference: loop/prewarm, cỡ,
+lifetime, tốc độ, số hạt/giây, độ cao phát… In số kiểm đạt và kiểm nào trượt. Chỉ đọc recipe, không chạy engine.
 
 ## Kiểm recipe không cần engine (lint)
 
@@ -161,9 +171,15 @@ Ví dụ một dòng recipe đi qua adapter:
 
 Field adapter không làm đúng được → `AdapterIssue` (hiện trên overlay + console), không bỏ qua âm thầm.
 
-## Recipe v0.1.0
+## Recipe v0.2.0
 
-Xem kiểu `ParticleRecipe` trong `src/recipe.ts` và ví dụ `public/recipes/fire-explosion.json`.
+Xem kiểu `ParticleRecipe` trong `src/recipe.ts` và ví dụ `public/recipes/fire-explosion.json` (0.1.0) và
+`public/recipes/references/real-fire.json` (0.2.0, lặp). Recipe 0.1.0 vẫn hợp lệ nếu không dùng field mới.
+
+- `loop` (emitter): lặp chu kỳ `durationSec` của lớp mãi; burst bắn lại đầu mỗi chu kỳ. Hiệu ứng có lớp lặp thì
+  `durationSec` của recipe chỉ là thời gian xem (cửa sổ capture của inspector).
+- `prewarm` (emitter, chỉ khi `loop`): lớp hiện ra đã đầy hạt, như đã chạy một lifetime dài nhất.
+- `shape.offsetM` [x, y, z]: vị trí shape so với gốc (mét), không đổi hướng phát.
 
 - `drag`: tốc độ mất đi mỗi giây (m/s²), như drag của Unity khi không nhân theo size/velocity.
 - `shape.type`: `point` (phát mọi hướng từ một điểm), `sphere`, `hemisphere` và `cone` mở lên trên (+Y).

@@ -1,8 +1,12 @@
-// Particle recipe v0.1.0: an engine-independent description of a particle effect.
+// Particle recipe v0.2.0: an engine-independent description of a particle effect.
 // Conventions: Y-up, metres, seconds, curve time normalised 0–1 over a particle's life, colours as sRGB hex,
 // size = particle diameter in metres. Renderers (src/renderers/*) translate this into their own systems.
+// 0.2.0 adds looping emitters (loop, prewarm) and an emission offset (shape.offsetM). A 0.1.0 recipe is still valid
+// as long as it uses none of them.
 
-export const RECIPE_SCHEMA_VERSION = "0.1.0";
+export const RECIPE_SCHEMA_VERSION = "0.2.0";
+/** Versions checkRecipe() accepts; fields added after a version are unknown fields in it. */
+export const RECIPE_SCHEMA_VERSIONS = ["0.1.0", "0.2.0"] as const;
 
 /** [min, max]: a value picked at random between the two for each particle. Equal values: a constant. */
 export type Range = [number, number];
@@ -22,16 +26,20 @@ export interface EmitterRecipe {
     id: string;
     /** When the emitter starts, seconds after the effect starts. */
     startSec: number;
-    /** How long the emitter emits (rate); defaults to the recipe's durationSec. */
+    /** How long the emitter emits (rate); defaults to the recipe's durationSec. A looping emitter repeats this cycle. */
     durationSec?: number;
+    /** Repeat the emitter's cycle (durationSec) until the effect stops; a burst fires at the start of every cycle. */
+    loop?: boolean;
+    /** Looping only: start as if the emitter had already run for one particle lifetime (no empty start). */
+    prewarm?: boolean;
     /** One burst at startSec. */
     burst?: { count: Range };
     /** Continuous emission while the emitter runs. */
     ratePerSec?: number;
     lifetimeSec: Range;
     speedMps: Range;
-    /** Shapes point along +Y (up): cone and hemisphere open upwards. */
-    shape: { type: ShapeType; radius: number; angleDeg?: number };
+    /** Shapes point along +Y (up): cone and hemisphere open upwards. offsetM moves the shape from the effect origin. */
+    shape: { type: ShapeType; radius: number; angleDeg?: number; offsetM?: [number, number, number] };
     gravityMps2: [number, number, number];
     /** Speed lost per second, m/s² along the motion (0 = none); speed never goes below 0. */
     drag?: number;
@@ -71,16 +79,22 @@ const TEXTURES: TextureId[] = ["soft", "default"];
 const MAX_GRADIENT_KEYS = 8;
 const MAX_PARTICLES = 20000;
 /** Allowed keys per object (G1): the format has no extension fields, so a misspelt optional field is an error. */
-const KEYS = {
+const KEYS_0_2_0 = {
     recipe: ["schemaVersion", "name", "seed", "durationSec", "emitters"],
     emitter: [
-        "id", "startSec", "durationSec", "burst", "ratePerSec", "lifetimeSec", "speedMps", "shape", "gravityMps2", "drag", "noise",
+        "id", "startSec", "durationSec", "loop", "prewarm", "burst", "ratePerSec", "lifetimeSec", "speedMps", "shape", "gravityMps2", "drag", "noise",
         "startSize", "sizeCurve", "startRotationDeg", "angularVelocityDeg", "colorGradient", "opacityCurve", "render", "maxParticles",
     ],
     burst: ["count"],
-    shape: ["type", "radius", "angleDeg"],
+    shape: ["type", "radius", "angleDeg", "offsetM"],
     noise: ["strength", "frequency"],
     render: ["mode", "lengthScale", "blend", "texture", "sortOrder"],
+};
+/** 0.1.0: the same without the fields 0.2.0 added. */
+const KEYS_0_1_0 = {
+    ...KEYS_0_2_0,
+    emitter: KEYS_0_2_0.emitter.filter((k) => k !== "loop" && k !== "prewarm"),
+    shape: KEYS_0_2_0.shape.filter((k) => k !== "offsetM"),
 };
 
 /**
@@ -156,10 +170,11 @@ export function checkRecipe(input: unknown): RecipeError[] {
     if (!isObj(input)) {
         return [{ path: "", message: "recipe must be an object" }];
     }
-    known(input, "", KEYS.recipe);
-    if (input.schemaVersion !== RECIPE_SCHEMA_VERSION) {
-        fail("schemaVersion", `must be "${RECIPE_SCHEMA_VERSION}"`);
+    if (!(RECIPE_SCHEMA_VERSIONS as readonly unknown[]).includes(input.schemaVersion)) {
+        fail("schemaVersion", `must be one of ${RECIPE_SCHEMA_VERSIONS.map((v) => `"${v}"`).join(", ")}`);
     }
+    const KEYS = input.schemaVersion === "0.1.0" ? KEYS_0_1_0 : KEYS_0_2_0;
+    known(input, "", KEYS.recipe);
     if (typeof input.name !== "string" || !input.name) {
         fail("name", "must be a non-empty string");
     }
@@ -186,6 +201,16 @@ export function checkRecipe(input: unknown): RecipeError[] {
         num(e.startSec, `${p}.startSec`, 0, 60);
         if (e.durationSec !== undefined) {
             num(e.durationSec, `${p}.durationSec`, 0.01, 60);
+        }
+        if (e.loop !== undefined && typeof e.loop !== "boolean") {
+            fail(`${p}.loop`, "must be true or false");
+        }
+        if (e.prewarm !== undefined) {
+            if (typeof e.prewarm !== "boolean") {
+                fail(`${p}.prewarm`, "must be true or false");
+            } else if (e.prewarm && e.loop !== true) {
+                fail(`${p}.prewarm`, "only a looping emitter can prewarm"); // G6
+            }
         }
         if (e.burst === undefined && e.ratePerSec === undefined) {
             fail(p, "needs burst or ratePerSec");
@@ -215,6 +240,13 @@ export function checkRecipe(input: unknown): RecipeError[] {
                 fail(`${p}.shape.angleDeg`, "only a cone has angleDeg"); // G3
             } else if (e.shape.angleDeg !== undefined) {
                 num(e.shape.angleDeg, `${p}.shape.angleDeg`, 0, 90);
+            }
+            if (e.shape.offsetM !== undefined) {
+                if (!Array.isArray(e.shape.offsetM) || e.shape.offsetM.length !== 3) {
+                    fail(`${p}.shape.offsetM`, "must be [x, y, z]");
+                } else {
+                    e.shape.offsetM.forEach((v: unknown, k: number) => num(v, `${p}.shape.offsetM[${k}]`, -1000, 1000));
+                }
             }
         }
         if (!Array.isArray(e.gravityMps2) || e.gravityMps2.length !== 3) {

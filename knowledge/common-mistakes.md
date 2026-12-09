@@ -1,6 +1,6 @@
 ---
 id: common.mistakes
-version: 0.1.0
+version: 0.1.1
 status: draft
 tags: [mistakes, checklist, validation, overdraw, uniform-motion]
 ---
@@ -25,7 +25,8 @@ otherwise.
 | 11 | Particle budget broken | sum of overlapping bursts + rate × lifetime, and `maxParticles` caps | Plan the total first | lifecycle.peak-alive |
 | 12 | `lengthScale` read as metres | `lengthScale` < 1 on a streak | It is a multiple of width: 3–10 | lifecycle.stretched-length |
 | 13 | Request words ignored (palette, "no white", "almost no smoke", style) | re-read the request | Apply the words to every layer | quality.style-consistency |
-| 14 | Fields the format does not have (rings, decals, flipbooks, velocity stretch) | anything not in recipe 0.1.0 | Approximate, or leave out | lifecycle.format-limits |
+| 14 | Fields the format does not have (rings, decals, flipbooks, heat haze, velocity stretch) | anything not in recipe 0.2.0 | Approximate, or leave out | lifecycle.format-limits |
+| 15 | A fire that should keep burning built like an explosion | one-shot layers, tiny fast flames | `loop` + `prewarm`, few large slow flame quads | fire.sustained-vs-explosion |
 
 Status:
 - Rows 10–12 and 14 are **engine** facts.

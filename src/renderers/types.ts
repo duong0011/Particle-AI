@@ -59,11 +59,33 @@ export interface PreviewHost {
     dispose(): void;
 }
 
+/**
+ * Preview-only texture trial (?skin=<name>): emitters whose id matches a layer's keywords are drawn with that layer's
+ * texture, optionally a sheet with a random tile per particle. The recipe and its simulation do not change, and every
+ * swap is reported as an AdapterIssue so a screenshot never passes for the recipe's own look.
+ */
+export interface PreviewSkin {
+    name: string;
+    layers: SkinLayer[];
+}
+
+export interface SkinLayer {
+    role: string;
+    /** Emitter id substrings; an emitter takes the first layer it matches. */
+    keywords: string[];
+    /** Texture URL. */
+    texture: string;
+    /** [columns, rows] of a texture sheet; each particle shows one tile picked at random. */
+    tiles?: [number, number];
+}
+
 export interface MountOptions {
     /** Frozen-frame review: no render loop, camera fit or auto replay; the page moves time with PreviewEffect.seek(). */
     still?: boolean;
     /** Floor grid at y = 0 (PREVIEW_GRID in preview-settings.ts). */
     grid?: boolean;
+    /** Texture trial: preview only, see PreviewSkin. */
+    skin?: PreviewSkin;
 }
 
 export interface RendererAdapter {

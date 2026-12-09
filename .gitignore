@@ -6,3 +6,5 @@ public/recipes/runs/
 # Prompt playground sessions (local tests) and their preview copies
 evals/playground/
 public/recipes/playground/
+# Preview texture trials copied from a library on this machine (npm run skin)
+public/skins/

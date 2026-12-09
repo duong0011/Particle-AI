@@ -1,8 +1,8 @@
 ---
 id: layer.types
-version: 0.1.1
+version: 0.1.2
 status: draft
-tags: [layers, layer-types, per-layer, constraints, recipe-0.1.0, playground]
+tags: [layers, layer-types, per-layer, constraints, recipe-0.2.0, playground]
 ---
 
 # Layer types: how to build each kind of emitter
@@ -40,8 +40,9 @@ the engine forbids it, or a request rule), then why, example, exceptions, common
   the same time. Set each layer's `maxParticles` at or above its own peak.
 
 **Hard limits.**
-- Only these fields exist: `id`, `startSec`, `durationSec`, `burst.count`, `ratePerSec`, `lifetimeSec`, `speedMps`,
-  `shape` {type point | sphere | hemisphere | cone, radius, angleDeg}, `gravityMps2`, `drag`, `noise` {strength,
+- Only these fields exist: `id`, `startSec`, `durationSec`, `loop`, `prewarm`, `burst.count`, `ratePerSec`,
+  `lifetimeSec`, `speedMps`, `shape` {type point | sphere | hemisphere | cone, radius, angleDeg, offsetM},
+  `gravityMps2`, `drag`, `noise` {strength,
   frequency}, `startSize`, `sizeCurve`, `startRotationDeg`, `angularVelocityDeg`, `colorGradient`, `opacityCurve`,
   `render` {mode billboard | stretched, lengthScale, blend additive | alpha, texture soft | default, sortOrder},
   `maxParticles`. No rings, meshes, flipbooks, trails, sub-emitters, velocity-scaled streaks or local/world space.
@@ -49,7 +50,8 @@ the engine forbids it, or a request rule), then why, example, exceptions, common
 - `drag` removes a fixed speed per second: a particle at speed v stops after v / drag s, having travelled
   v² / (2 drag) m (lifecycle.drag-stop).
 - A layer ends at `startSec` + emission time + max lifetime; with `ratePerSec`, emission time is the layer's own
-  `durationSec`, or the recipe's when null (lifecycle.end-time).
+  `durationSec`, or the recipe's when null (lifecycle.end-time). A `loop: true` layer never ends: it repeats that
+  cycle, bursts included (lifecycle.loop).
 - Hard limits in the request (maximum alive, maximum duration, no flash…) override every number in these entries.
 
 **Why.** These rules hold for any effect; the type entries below only add what is particular to each kind of layer.
@@ -541,7 +543,8 @@ moving effect, steady drizzle. Any layer whose particles keep being born over ti
 
 **Hard limits.** End time = `startSec` + own `durationSec` + max lifetime; a null `durationSec` means the recipe's
 whole duration. Peak alive = rate × mean lifetime (+ burst): set `maxParticles` above it or births are dropped
-silently. The effect plays once: there is no loop flag.
+silently. Without `loop` the layer plays once; with `loop: true` it repeats its `durationSec` cycle until the
+effect stops, and `prewarm: true` makes it start full (lifecycle.loop).
 
 **Why.** A steady rate with overlapping lifetimes gives a continuous look; the end time must still fit the request.
 

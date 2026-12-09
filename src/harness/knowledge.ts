@@ -7,7 +7,7 @@
 // must record the manifest hash (run manifests record each context file's hash).
 import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { checkRecipe } from "../recipe";
+import { checkRecipe, RECIPE_SCHEMA_VERSION } from "../recipe";
 import { checkGuide, parseEntries, LAYER_GUIDE } from "./layer-guide";
 import { ROOT, sha256 } from "./run";
 
@@ -100,7 +100,7 @@ function checkContent(): string[] {
                 continue;
             }
             if (!value || typeof value !== "object" || !("render" in value) || !("id" in value)) continue;
-            const recipe = { schemaVersion: "0.1.0", name: "example", seed: 1, durationSec: 2, emitters: [value] };
+            const recipe = { schemaVersion: RECIPE_SCHEMA_VERSION, name: "example", seed: 1, durationSec: 2, emitters: [value] };
             for (const e of checkRecipe(recipe)) errors.push(`knowledge/${file}: example "${value.id}": ${e.path.replace(/^emitters\/0\/?/, "")}: ${e.message}`);
         }
     }

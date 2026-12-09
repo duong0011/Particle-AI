@@ -2,14 +2,14 @@
   "schema": "knowledge-manifest/1",
   "note": "Files allowed in model context. Production uses status approved only; experiments record this file's hash. knowledge/analysis/ is evidence, never context.",
   "totals": {
-    "files": 8,
-    "entries": 43,
-    "estTokens": 18254,
+    "files": 9,
+    "entries": 50,
+    "estTokens": 20920,
     "kinds": {
-      "engine": 8,
+      "engine": 9,
       "tested": 1,
-      "hypothesis": 29,
-      "style": 5
+      "hypothesis": 33,
+      "style": 7
     }
   },
   "files": [
@@ -50,7 +50,7 @@
     {
       "path": "knowledge/common-mistakes.md",
       "id": "common.mistakes",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "status": "draft",
       "tags": [
         "mistakes",
@@ -59,25 +59,25 @@
         "overdraw",
         "uniform-motion"
       ],
-      "sha256": "10609bb5e21ab2bce7e0a3ab02277fcc299e4d793287c34d99d3151367d43006",
-      "estTokens": 705,
+      "sha256": "c7daa5fcc1f5cf114368cb8555c493fac21005a0fee1411b71fc2ef00d7b5b9c",
+      "estTokens": 753,
       "entries": []
     },
     {
       "path": "knowledge/layer-types.md",
       "id": "layer.types",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "status": "draft",
       "tags": [
         "layers",
         "layer-types",
         "per-layer",
         "constraints",
-        "recipe-0.1.0",
+        "recipe-0.2.0",
         "playground"
       ],
-      "sha256": "a747271ac96a51e1e70cf26a5c458ccf37013d07747a4bb45ac3849e59175447",
-      "estTokens": 7477,
+      "sha256": "00a6e412a615edf05adb5ba9df0eaebbf2155363edb1dc50d86853eca4d0d412",
+      "estTokens": 7539,
       "entries": [
         {
           "id": "layer.common",
@@ -167,7 +167,7 @@
     {
       "path": "knowledge/particle-lifecycle.md",
       "id": "particle.lifecycle",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "status": "draft",
       "tags": [
         "emission",
@@ -176,10 +176,11 @@
         "gravity",
         "drag",
         "rendering",
-        "recipe-0.1.0"
+        "loop",
+        "recipe-0.2.0"
       ],
-      "sha256": "edfe9cebbb783f202bb68dfaccdc9089d640f8ed46b049fff30c0308546011ae",
-      "estTokens": 2081,
+      "sha256": "2efca7718a67d541a518cd6547fd2701dc91f39aee095610224faca0264d655d",
+      "estTokens": 2579,
       "entries": [
         {
           "id": "lifecycle.end-time",
@@ -203,6 +204,10 @@
         },
         {
           "id": "lifecycle.blend",
+          "kind": "engine"
+        },
+        {
+          "id": "lifecycle.loop",
           "kind": "engine"
         },
         {
@@ -251,6 +256,52 @@
         {
           "id": "fire.scale-to-request",
           "kind": "style"
+        }
+      ]
+    },
+    {
+      "path": "knowledge/sustained-fire.md",
+      "id": "fire.sustained",
+      "version": "0.1.0",
+      "status": "draft",
+      "tags": [
+        "fire",
+        "flame",
+        "campfire",
+        "torch",
+        "burning",
+        "loop",
+        "prewarm",
+        "sparks",
+        "smoke",
+        "recipe-0.2.0"
+      ],
+      "sha256": "f0b41dec7e486ab2cc6db78af35bda607d6532baa7c42a6157672b177131cd34",
+      "estTokens": 2058,
+      "entries": [
+        {
+          "id": "fire.sustained-vs-explosion",
+          "kind": "style"
+        },
+        {
+          "id": "fire.sustained-stack",
+          "kind": "style"
+        },
+        {
+          "id": "fire.flame-core",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "fire.base-glow",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "fire.sustained-sparks",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "fire.sustained-smoke",
+          "kind": "hypothesis"
         }
       ]
     },

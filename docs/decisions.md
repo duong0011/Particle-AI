@@ -320,3 +320,45 @@ From now on, B is compared with A2, not with A (D15).
 2. Write the skill and the context assembly (which entries for which request, and in what order).
 3. Re-score A on grey.
 4. Run variant B (contract + skill + knowledge) on the same cases and settings, and compare case means with A.
+
+## D17. Recipe 0.2.0 (loop, prewarm, offset), sustained-fire knowledge, parameter score against a reference (2026-12-09)
+
+Why: a "burning fire" request produced a one-shot effect of small, fast particles. Compared with the Real Fire
+reference (`references/real-fire/`, ParticlePower `e07dd69edaa0`), the gap came from the format (no loop, no emission
+offset) and from knowledge written for explosions (`docs/reports/real-fire-gap-2026-12-09.html`).
+
+Changes:
+- **Recipe 0.2.0.** Emitter `loop` and `prewarm`, `shape.offsetM`. `checkRecipe` still accepts 0.1.0, where the new
+  fields are unknown fields. G6: `prewarm` needs `loop`. The adapter maps them to `main.loop`, `main.prewarm`,
+  `shape.position` (not turned by the shape rotation). The engine already had all three.
+- **Contract and schema.** `contract.md` drops "plays once" and explains the fields; schema enum `0.2.0`. Contract
+  hash `9ac547c6…` → `9792409d…`, so later runs are not comparable with A2 without a rerun (D15).
+- **Inspector.** A looping recipe is captured over its `durationSec`; conformance handles prewarm (births before
+  `startSec`), looping bursts (every cycle, shifted by the prewarm time), rate with looping bursts and the offset.
+  W1 and R2 skip a looping burst whose lifetime covers its cycle (`loopHandoff`: a steady glow).
+- **Knowledge.** `sustained-fire.md` (6 entries, from the one reference), `lifecycle.loop`, stale "no loop flag" lines
+  fixed, mistake 15. Knowledge manifest rebuilt.
+- **Reference score.** `npm run refscore -- --ref references/real-fire/target.json <recipe>`: 40 parameter checks by
+  role (ids matched by keyword). The hand translation `public/recipes/references/real-fire.json` passes 40/40, and
+  captures with no conformance mismatch.
+- **Texture trial.** `?skin=<name>` swaps textures (and a random-tile sheet) per role in the preview only; every swap
+  shows as an adapter issue. `npm run skin -- real-fire` copies the library's textures into `public/skins/` (not in
+  git: third-party files). The AllIn1Vfx shaders are not reproduced.
+
+Measured (refscore, playground runs, knowledge + layer guide on, one run each unless noted):
+
+| Prompt | Before (contract 0.1.0, old knowledge) | After |
+|---|---:|---:|
+| Library description only (A) | 11/40 | 30, 35, 31 /40 (3 runs) |
+| Description + layer table (B) | 26/40 | not rerun |
+| "tạo hiệu ứng ngọn lửa đang cháy" | 11/40 | 40/40 |
+
+Limits of this result:
+- Not controlled in the testing-doc sense: one "before" run per prompt, and contract, schema and knowledge changed
+  together. The gain is attributed to the whole change, not to one part.
+- The knowledge and the target come from the same reference, and the after-runs are scored against it: a fit to one
+  dev reference. A second sustained fire (torch, candle, brazier) is needed as a holdout before calling it general.
+- In A the remaining misses are mostly absolute size: "Ngọn lửa cam **nhỏ**" makes the model scale every layer down
+  (flame ≈ 0.5 m instead of 1.2 m) while keeping the ratios (smoke ≈ 2.6 × flame; reference 3 ×). The target checks
+  absolute sizes.
+- No visual review yet: the look with the trial textures has not been judged.

@@ -16,7 +16,9 @@
     "scores": "tsx src/harness/scores.ts",
     "knowledge": "tsx src/harness/knowledge.ts",
     "playground": "tsx src/harness/playground.ts",
-    "lint": "tsx src/harness/lint.ts"
+    "lint": "tsx src/harness/lint.ts",
+    "refscore": "tsx src/harness/refscore.ts",
+    "skin": "tsx src/harness/skin.ts"
   },
   "dependencies": {
     "@babylonjs/core": "9.38.0"

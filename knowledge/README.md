@@ -1,15 +1,16 @@
 # Particle knowledge (Phase 2)
 
-What a model needs to know to make a good particle effect in recipe 0.1.0. A Markdown file changes nothing until a
+What a model needs to know to make a good particle effect in recipe 0.2.0. A Markdown file changes nothing until a
 variant puts it into the model's context. `manifest.json` lists which files may go there.
 
 | File | Teaches |
 |---|---|
-| `particle-lifecycle.md` | How recipe fields behave in the engine: end time, drag, peak alive, size, streak length, blend, format limits |
+| `particle-lifecycle.md` | How recipe fields behave in the engine: end time, drag, peak alive, size, streak length, blend, loop, format limits |
 | `timing-and-spacing.md` | Flash first, front-loaded growth, staged bursts, staggered ends, fades, duration by use |
 | `motion-and-forces.md` | Per-layer motion, variation, hang-then-rise, noise |
 | `color-and-blending.md` | Temperature hierarchy, fire-body blend, smoke visibility, additive budget |
 | `stylized-fire-explosion.md` | Layer stack, flash size, puff overlap, spark visibility, smoke handoff, scale |
+| `sustained-fire.md` | A fire that keeps burning: loop and prewarm, few large flame quads, base glow, sparks, smoke above |
 | `visual-quality.md` | One dominant layer, silhouette, style consistency, small-screen readability |
 | `common-mistakes.md` | A 14-line checklist pointing to the entries above |
 | `layer-types.md` | One entry per kind of layer (flash, energy-core, gas-puffs, smoke, sparks, embers, debris, shockwave, glints, stream) plus `layer.common*` rules: use, field recipe, hard limits, failures, verify. The playground puts only the entries of the layers a step works on into context |
@@ -37,7 +38,7 @@ variant puts it into the model's context. `manifest.json` lists which files may 
   library id in `references/`, never by copied content.
 - **Layer-type entries** (`layer-types.md`) also have **Use for** and **Hard limits**, and must stand alone: a step
   may get one of them without the others. Their ids match `LAYER_TYPES` in `src/layer-plan.ts`; `--check` fails when
-  they drift apart, and when an example emitter (a ```json block with `id` and `render`) is not valid recipe 0.1.0.
+  they drift apart, and when an example emitter (a ```json block with `id` and `render`) is not valid recipe 0.2.0.
 - **`analysis/` is evidence, never context.** It holds `baseline-a.md` and `ratios.py`.
 
 ## Commands

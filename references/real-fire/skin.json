@@ -1,0 +1,16 @@
+{
+  "schema": "skin-source/1",
+  "name": "real-fire",
+  "note": "Preview-only texture trial (?skin=real-fire). Pointers only: npm run skin -- real-fire copies each file from the ParticlePower library on this Mac into public/skins/real-fire/ (git-ignored) and checks its sha256. Third-party textures (AllIn1VfxToolkit demo): for local trials, not for the repo. Tiles and roles as in the Real Fire prefab; the shaders are not reproduced.",
+  "source": {
+    "library": "ParticlePower",
+    "ps_id": "e07dd69edaa0",
+    "blobs": "~/Library/Application Support/ParticlePower/blobs/<sha256>"
+  },
+  "layers": [
+    { "role": "glow", "keywords": ["glow", "halo", "light", "bloom"], "file": "Glow.png", "sha256": "30ff0ad6bc4996e826ece6c1f51d048aee7c365a3f0b0834a28483032459b705" },
+    { "role": "sparks", "keywords": ["spark", "ember", "cinder"], "file": "Sparks4.png", "sha256": "9c6f6aa9f01941c675f7818dbcd4d7af12a481dc9ab5436641e36824655c7f5d", "tiles": [2, 2] },
+    { "role": "smoke", "keywords": ["smoke", "soot", "plume"], "file": "Smoke17.png", "sha256": "9cf2089d4f420b21f893985a6d804deee4ab7fa96ba3b12e5ff913ad0443e407", "tiles": [2, 2] },
+    { "role": "flame", "keywords": ["flame", "fire", "core", "tongue", "body"], "file": "Fire21.png", "sha256": "bd9d691f273ff4210721b352578e15f8085b8a55a8932bfc5a9ec51208869e0f", "tiles": [2, 2] }
+  ]
+}

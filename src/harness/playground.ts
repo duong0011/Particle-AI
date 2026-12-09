@@ -27,7 +27,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { LAYER_TYPES, checkPlan, type LayerPlan, type LayerType } from "../layer-plan";
 import { LAYER_GUIDE, entryId, isCommon, readGuide } from "./layer-guide";
-import type { ParticleRecipe } from "../recipe";
+import { RECIPE_SCHEMA_VERSION, type ParticleRecipe } from "../recipe";
 import { ROOT, SCHEMA, SETTINGS, VARIANTS, assemblePrompt, callModel, parseResponse, rel, runGeneration, sha256, type PromptSection } from "./run";
 import { sessionDir, turnFile, turnsDir, type PlaygroundTurn } from "./playground-store";
 import { chatHistory } from "../playground-chat";
@@ -295,7 +295,8 @@ async function turn(args: string[]): Promise<number> {
                     emitter.id = t.layer!;
                 }
                 const emitters = recipe.emitters.map((e, i) => (i === index ? emitter : e));
-                return { ...recipe, emitters };
+                // The answer follows the current schema; a 0.1.0 base is a valid 0.2.0 recipe, so it moves up.
+                return { ...recipe, schemaVersion: RECIPE_SCHEMA_VERSION, emitters };
             };
         }
 

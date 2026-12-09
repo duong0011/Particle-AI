@@ -11,9 +11,11 @@
 // and live particles per emitter; the overlay is hidden unless there is an error.
 //
 // Floor grid (y = 0, PREVIEW_GRID): on in the live preview, off in still mode; `grid=0` / `grid=1` overrides.
+// Texture trial: `skin=<name>` draws matching emitters with the textures of /skins/<name>/skin.json (written by
+// `npm run skin -- <name>`, not in git). Preview only: the recipe does not change, and the overlay lists each swap.
 // Console: preview.host.setGrid(false).
 import { checkRecipe, type ParticleRecipe } from "./recipe";
-import { renderers, DEFAULT_RENDERER, type CameraView, type FramePoint, type PreviewEffect } from "./renderers";
+import { renderers, DEFAULT_RENDERER, type CameraView, type FramePoint, type PreviewEffect, type PreviewSkin } from "./renderers";
 import { captureRecipe, DEFAULT_DT } from "./inspector/capture/capture";
 import { mathRandomSeed, mulberry32 } from "./inspector/capture/random";
 import { mountPlayground } from "./playground";
@@ -24,6 +26,7 @@ const rendererId = params.get("renderer") ?? DEFAULT_RENDERER;
 const stillAt = params.get("t");
 const cameraParam = params.get("camera");
 const gridParam = params.get("grid");
+const skinParam = params.get("skin");
 const grid = gridParam === null ? stillAt === null : gridParam === "1";
 
 const canvas = document.getElementById("view") as HTMLCanvasElement;
@@ -52,6 +55,23 @@ interface Still {
 }
 const preview: { ready: boolean; recipe?: ParticleRecipe; effect?: PreviewEffect; still?: Still; errors: string[] } = { ready: false, errors: [] };
 Object.assign(window, { preview });
+
+/** The ?skin= texture trial, with texture paths made absolute; undefined without the parameter. */
+async function loadSkin(): Promise<PreviewSkin | undefined> {
+    if (skinParam === null) {
+        return undefined;
+    }
+    if (!/^[a-z0-9][a-z0-9_-]*$/.test(skinParam)) {
+        throw new Error(`bad skin name "${skinParam}"`);
+    }
+    const base = `/skins/${skinParam}/`;
+    const res = await fetch(`${base}skin.json`);
+    if (!res.ok) {
+        throw new Error(`skin "${skinParam}": ${base}skin.json not found (run npm run skin -- ${skinParam})`);
+    }
+    const skin = (await res.json()) as PreviewSkin;
+    return { ...skin, layers: skin.layers.map((l) => ({ ...l, texture: base + l.texture })) };
+}
 
 function parseCamera(text: string): CameraView {
     const v = text.split(",").map(Number);
@@ -109,7 +129,7 @@ async function run() {
             throw new Error(`t must be seconds in [0, 60], got "${stillAt}"`);
         }
         overlay.style.display = "none";
-        const host = await adapter.mount(canvas, { still: true, grid });
+        const host = await adapter.mount(canvas, { still: true, grid, skin: await loadSkin() });
         const effect = await host.load(recipe);
         if (cameraParam) {
             host.setCamera(parseCamera(cameraParam));
@@ -142,7 +162,7 @@ async function run() {
         Object.assign(preview, { recipe, effect, host, ready: true });
         return;
     }
-    const host = await adapter.mount(canvas, { grid });
+    const host = await adapter.mount(canvas, { grid, skin: await loadSkin() });
     let effect = await host.load(recipe);
     Object.assign(preview, { recipe, effect, host, ready: true });
     // Show or solo layers from the panel: the renderer plays a copy of the recipe without the hidden emitters.
