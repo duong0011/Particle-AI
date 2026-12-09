@@ -9,12 +9,15 @@ import { Scene } from "@babylonjs/core/scene";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
+import { CreateLineSystem } from "@babylonjs/core/Meshes/Builders/linesBuilder";
+import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { UnityParticleSystem, UnityParticleMaterial, UnityParticleRandomReset } from "./engine/src/index";
 import type { ParticleRecipe, TextureId } from "../../recipe";
 import type { AdapterIssue, CameraView, FramePoint, MountOptions, PreviewEffect, PreviewHost, RendererAdapter } from "../types";
 import { toUnityData } from "./toUnityData";
+import { PREVIEW_BACKGROUND, PREVIEW_GRID } from "../preview-settings";
 
 const TEXTURE_URLS: Record<TextureId, string> = {
     soft: new URL("./engine/assets/Default-Particle.png", import.meta.url).href,
@@ -26,6 +29,31 @@ const BLEND = { additive: [5, 1], alpha: [5, 10] } as const;
 const DEG = Math.PI / 180;
 
 // ---------------------------------------------------------------------------------------------- scene
+
+/** Floor grid on XZ at y = 0: minor and major lines, and the X and Z axes through the origin (PREVIEW_GRID). */
+function createGrid(scene: Scene): LinesMesh {
+    const g = PREVIEW_GRID;
+    const color = (hex: string) => Color4.FromHexString(`${hex}FF`);
+    const lines: Vector3[][] = [];
+    const colors: Color4[][] = [];
+    const add = (a: Vector3, b: Vector3, c: Color4) => (lines.push([a, b]), colors.push([c, c]));
+    const n = Math.round(g.extentM / g.minorM);
+    const perMajor = Math.round(g.majorM / g.minorM);
+    for (let i = -n; i <= n; i++) {
+        if (i === 0) continue; // the axes are drawn below
+        const v = i * g.minorM;
+        const c = color(i % perMajor === 0 ? g.major : g.minor);
+        add(new Vector3(v, 0, -g.extentM), new Vector3(v, 0, g.extentM), c);
+        add(new Vector3(-g.extentM, 0, v), new Vector3(g.extentM, 0, v), c);
+    }
+    add(new Vector3(-g.extentM, 0, 0), new Vector3(g.extentM, 0, 0), color(g.axisX));
+    add(new Vector3(0, 0, -g.extentM), new Vector3(0, 0, g.extentM), color(g.axisZ));
+    const mesh = CreateLineSystem("preview-grid", { lines, colors }, scene);
+    mesh.isPickable = false;
+    // No depth write: particles drawn later always cover the lines, so the floor never cuts into a particle.
+    mesh.material!.disableDepthWrite = true;
+    return mesh;
+}
 
 function loadTexture(scene: Scene, url: string): Promise<Texture> {
     return new Promise((resolve, reject) => {
@@ -162,6 +190,7 @@ class BabylonUnityHost implements PreviewHost {
     public readonly engine: Engine;
     public readonly scene: Scene;
     private readonly _orbit: ArcRotateCamera;
+    private readonly _grid: LinesMesh;
     public readonly autoFit: boolean;
     /** Frozen-frame review (MountOptions.still): frames are drawn only by BabylonUnityEffect.seek(). */
     public readonly still: boolean;
@@ -178,7 +207,9 @@ class BabylonUnityHost implements PreviewHost {
         // mode keeps the drawn frame in the buffer so a screenshot always sees it.
         this.engine = new Engine(_canvas, true, { stencil: true, preserveDrawingBuffer: this.still }, true);
         this.scene = new Scene(this.engine);
-        this.scene.clearColor = new Color4(0, 0, 0, 1);
+        this.scene.clearColor = Color4.FromHexString(`${PREVIEW_BACKGROUND}FF`);
+        this._grid = createGrid(this.scene);
+        this._grid.setEnabled(options.grid ?? false);
         // Unity's default view: from −Z looking along +Z, FOV 40°, looking down 15°.
         this._orbit = new ArcRotateCamera("cam", -Math.PI / 2, Math.PI / 2 - 15 * DEG, 10, Vector3.Zero(), this.scene);
         this._orbit.fov = 40 * DEG;
@@ -240,6 +271,14 @@ class BabylonUnityHost implements PreviewHost {
     public setCamera(view: CameraView): void {
         this._orbit.target.set(view.target[0], view.target[1], view.target[2]);
         this._orbit.radius = view.radius;
+    }
+
+    public setGrid(visible: boolean): void {
+        this._grid.setEnabled(visible);
+    }
+
+    public whenReady(): Promise<void> {
+        return this.scene.whenReadyAsync();
     }
 
     public frame(points: FramePoint[]) {

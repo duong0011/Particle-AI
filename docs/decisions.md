@@ -132,6 +132,18 @@ Details: `evals/baselines/a-20261208/report.md`.
 Acceptance: a baseline can be replayed from its saved recipes. The reviewer names specific problems with frame
 regions and recipe pointers (`scores.md`), not "good/bad". A human review of the scores is still missing (D7).
 
+## D11. Neutral preview background (2026-12-08)
+
+The preview now clears to mid grey `#474747` instead of black. The value lives in `src/renderers/preview-settings.ts`,
+and `npm run screenshot` writes it to `render-settings.json` as `background`.
+
+Why: on black, dark smoke had no contrast (fire-012, D10). Additive fire still reads clearly brighter than mid grey.
+
+From now on every review group uses this background. The scores of baseline A were taken on black, so before
+variant B is compared with A, A's saved recipes are shot again and re-scored on grey. The recipes are not
+regenerated. Frames in `examples/fire-explosion/preview/` and in the Phase 0 review are on black, and are labelled
+that way.
+
 ## D12. Knowledge base v0.1.0: drafts, sorted by kind, from dev evidence only (2026-12-08)
 
 `knowledge/` has 7 files, 31 entries and about 9.8k tokens (estimate). `npm run knowledge` writes
@@ -187,6 +199,12 @@ This is a tool for exploring, not an experiment variant: the baseline cases stil
 playground's steps add their own instructions (`src/harness/plan-contract.md`, `layer-contract.md`) after the
 unchanged output contract. Every turn keeps its exact prompt and hashes. A "plan, then recipe" variant could later be
 run against A on the cases.
+
+Chats (added the same day): a session has one effect chat (recipe, plan and build turns) and one chat per layer (the
+layer edits of that emitter id), each in its own tab. With history on, a layer edit is sent the effect chat and its own
+layer's edits, never other layers' edits; an effect turn is sent the effect chat only (the base recipe already carries
+the layer edits, and the prompt says so). Why: a layer's thread stays about that layer, and an edit of one layer cannot
+be steered by requests that were meant for another. Rule: `src/playground-chat.ts`.
 
 ## D14. Per-layer knowledge, picked into context by layer type (2026-12-09)
 

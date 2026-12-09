@@ -15,6 +15,8 @@
 //           emitter ids that differ from the plan are noted
 //   layer   contract [+ knowledge] + layer-contract [+ earlier requests] + current recipe + layer id + request
 //           → one emitter; the runner copies every other emitter from the base recipe, so they cannot change
+// "Earlier requests" are those of the turn's own chat (src/playground-chat.ts): the effect chat for recipe, plan and
+// build; the effect chat plus this layer's own edits for layer (other layers' edits are left out).
 // Knowledge = the files of knowledge/manifest.json that are not retired (drafts included: experiments only).
 // Layer guide (plan, build, layer; on unless the turn turns it off, and left out when the whole knowledge is in):
 // only the entries of knowledge/layer-types.md the step needs, as a "Layer guide" section:
@@ -28,6 +30,7 @@ import { LAYER_GUIDE, entryId, isCommon, readGuide } from "./layer-guide";
 import type { ParticleRecipe } from "../recipe";
 import { ROOT, SCHEMA, SETTINGS, VARIANTS, assemblePrompt, callModel, parseResponse, rel, runGeneration, sha256, type PromptSection } from "./run";
 import { sessionDir, turnFile, turnsDir, type PlaygroundTurn } from "./playground-store";
+import { chatHistory } from "../playground-chat";
 
 const KNOWLEDGE_MANIFEST = "knowledge/manifest.json";
 const PLAN_CONTRACT = "src/harness/plan-contract.md";
@@ -203,7 +206,7 @@ async function turn(args: string[]): Promise<number> {
             contextFiles.push(...manifest.files.filter((f) => f.status !== "retired").map((f) => f.path));
         }
         const turns = earlierTurns(session, n);
-        const history = t.context.history ? turns : [];
+        const history = t.context.history ? chatHistory(turns, { kind, layer: t.layer }) : [];
         // The whole knowledge already holds the guide: do not repeat it.
         const useGuide = kind !== "recipe" && t.context.layerGuide !== false && !t.context.knowledge;
         let guide: ReturnType<typeof guideSection>["record"] | null = null;
@@ -221,8 +224,9 @@ async function turn(args: string[]): Promise<number> {
             const lines = [earlierRequests(history)];
             if (base) {
                 baseRecipeTurn = base.n;
+                const edited = base.kind === "layer" ? " It includes layers changed one at a time after the requests above." : "";
                 lines.push(
-                    `### Current recipe (the answer to request ${base.n})\n\n${json(recipeOf(session, base.n))}\n`,
+                    `### Current recipe (the answer to request ${base.n})\n\n${json(recipeOf(session, base.n))}\n${edited}`,
                     kind === "plan"
                         ? "The request below continues this conversation. Plan the layers of the effect it asks for; when it changes the current recipe, plan the changed effect."
                         : "The request below continues this conversation. Unless it asks for a new effect, change the current recipe as asked, keep everything else, and return the whole updated recipe."

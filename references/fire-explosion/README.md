@@ -12,7 +12,7 @@ What a reference here is, and is not:
 - There is **no rendered picture or clip** of these effects yet. Library thumbnails are the main texture, not the
   effect. Rendered frames need Unity, or a converter from the library reading to this preview (not built).
 - Target camera and context: mobile playables, game camera unknown per effect. Reviews in this repo use the preview's
-  camera (Unity default view: from −Z, FOV 40°, 15° down, black background).
+  camera (Unity default view: from −Z, FOV 40°, 15° down; background black until D11, mid grey #474747 since).
 
 Read the tables again with `python3 -I references/fire-explosion/summarize.py <library file>`; the library files are listed with each entry
 (`<Playable Studio>` = `~/Library/Application Support/Playable Studio`).

@@ -1,6 +1,6 @@
 // Prompt playground panel. Three ways to ask the current model (src/harness/run.ts SETTINGS):
 //   Cả hiệu ứng  one prompt → a whole recipe (as the baseline does)
-//   Kế hoạch lớp one prompt → a layer plan you edit here, then "Sinh recipe" writes the recipe from it
+//   Kế hoạch lớp one prompt → a layer plan you edit here, then "Tạo hiệu ứng theo kế hoạch" writes the recipe from it
 //   Sửa một lớp  one prompt → one emitter of the recipe on screen changes; the runner copies the others unchanged
 // Turns are kept per session on disk (evals/playground/), so later turns carry the earlier requests and the recipe
 // they start from. The layer list shows or solos emitters of the recipe on screen (preview only: the recipe is not
@@ -12,6 +12,7 @@
 import type { PlaygroundTurn, TurnKind } from "./harness/playground-store";
 import { LAYER_ROLES, LAYER_TYPES, MAX_LAYERS, checkPlan, guessLayerType, type LayerPlan, type LayerType, type PlanLayer } from "./layer-plan";
 import type { ParticleRecipe } from "./recipe";
+import { EFFECT_CHAT, chatHistory, chatOf } from "./playground-chat";
 
 interface Session {
     id: string;
@@ -40,6 +41,10 @@ interface Saved {
     layerGuide?: boolean;
     open?: boolean;
     mode?: Mode;
+    /** The last mode of the effect chat (recipe or plan), to go back to from a layer chat. */
+    effectMode?: Mode;
+    /** The layer picked for "Sửa một lớp": its chat stays open across page loads. */
+    layer?: string;
     /** Folded sections and the context options box. */
     historyOpen?: boolean;
     layersOpen?: boolean;
@@ -49,9 +54,9 @@ interface Saved {
 const API = "/api/playground";
 const STORE = "particle-ai.playground";
 const MODES: { mode: Mode; label: string; hint: string; send: string }[] = [
-    { mode: "recipe", label: "Cả hiệu ứng", hint: "Model viết cả recipe. Bật Nhớ lịch sử để sửa tiếp recipe đang xem.", send: "Gửi" },
-    { mode: "plan", label: "Kế hoạch lớp", hint: "Model đề xuất các lớp; bạn sửa kế hoạch rồi bấm Sinh recipe.", send: "Lập kế hoạch" },
-    { mode: "layer", label: "Sửa một lớp", hint: "Chỉ lớp được chọn đổi; các lớp khác giữ nguyên từng field.", send: "Sửa lớp" },
+    { mode: "recipe", label: "Hiệu ứng", hint: "Model viết cả recipe; bật Nhớ lịch sử để sửa tiếp recipe đang xem", send: "Gửi" },
+    { mode: "plan", label: "Kế hoạch lớp", hint: "Model đề xuất các lớp; sửa kế hoạch rồi tạo hiệu ứng", send: "Lập kế hoạch" },
+    { mode: "layer", label: "Sửa lớp", hint: "Chỉ lớp được chọn đổi; các lớp khác giữ nguyên", send: "Sửa lớp" },
 ];
 const KIND_LABEL: Record<TurnKind, string> = { recipe: "cả hiệu ứng", plan: "kế hoạch lớp", build: "theo kế hoạch", layer: "sửa lớp" };
 
@@ -132,12 +137,13 @@ export function mountPlayground(currentRecipe: string): Playground {
     let session: Session | null = null;
     let info: Info | null = null;
     let mode: Mode = state.mode ?? "recipe";
+    let effectMode: Mode = state.effectMode && state.effectMode !== "layer" ? state.effectMode : "recipe";
     let recipe: ParticleRecipe | null = null;
     let show: ((ids: string[]) => Promise<void>) | null = null;
     let visible = new Set<string>();
     let poll = 0;
     const editors = new Map<string, Recheckable>();
-    /** Turns opened or closed by hand in this page; the others follow autoOpen(). */
+    /** Details and plan editors opened or closed by hand in this page (key: session.turn, session.turn.plan). */
     const turnOpen = new Map<string, boolean>();
     /** Session and turn count of the last render, to scroll to the newest turn when one arrives. */
     let renderedTurns = "";
@@ -150,7 +156,8 @@ export function mountPlayground(currentRecipe: string): Playground {
 
     // ---- layout: three separate cards ---------------------------------------------------------------------------
     //   right column: "Lịch sử" (session + turns) above "Prompt mới" (the composer, always visible)
-    //   bottom left:  "Lớp trong preview" (show/hide/solo emitters on screen; preview only)
+    //   bottom left:  "Lớp trong preview" (show/hide/solo emitters on screen; preview only); on narrow windows it
+    //                 moves to the top of the right column, since a dock beside the column would cover the composer
 
     /** A card with a title bar; foldable cards keep their open state in localStorage. */
     const card = (className: string, fold?: "historyOpen" | "layersOpen") => {
@@ -177,14 +184,15 @@ export function mountPlayground(currentRecipe: string): Playground {
     };
 
     const sessionSelect = el("select", { title: "Phiên prompt (lưu ở evals/playground/)" });
-    const newButton = el("button", { textContent: "+ Phiên mới", type: "button", title: "Bắt đầu phiên mới với context trống" });
-    const deleteButton = el("button", { textContent: "Xoá", type: "button", title: "Xoá phiên đang chọn (lượt, output của model, recipe preview)" });
+    const newButton = el("button", { textContent: "＋", type: "button", title: "Phiên mới (context trống)" });
+    const deleteButton = el("button", { textContent: "🗑", type: "button", title: "Xoá phiên đang chọn (lượt, output của model, recipe preview)" });
     const pruneButton = el("button", { textContent: "Dọn", type: "button", title: "Xoá mọi phiên khác, giữ phiên đang chọn" });
     let sessionCount = 0;
     const historyCard = card("pg-history", "historyOpen");
-    historyCard.title.textContent = "Lịch sử";
+    historyCard.title.textContent = "Chat";
+    const chatTabs = el("div", { className: "pg-chats", role: "tablist", title: "Chat hiệu ứng và chat riêng của từng lớp" });
     const turnsList = el("div", { className: "pg-turns" });
-    historyCard.content.append(el("div", { className: "pg-session" }, sessionSelect, newButton, deleteButton, pruneButton), turnsList);
+    historyCard.content.append(el("div", { className: "pg-session" }, sessionSelect, newButton, deleteButton, pruneButton), chatTabs, turnsList);
 
     const layersCard = card("pg-layers", "layersOpen");
 
@@ -195,7 +203,6 @@ export function mountPlayground(currentRecipe: string): Playground {
         modeBox.append(b);
         return { ...m, button: b };
     });
-    const modeHint = el("div", { className: "pg-hint" });
     const layerSelect = el("select", { title: "Lớp sẽ được sửa" });
     const typeSelect = el("select", { title: "Loại lớp: chọn entry hướng dẫn trong knowledge/layer-types.md" }, ...LAYER_TYPES.map((t) => el("option", { value: t.id, textContent: `${t.id} · ${t.label}` })));
     /** Types the user picked by hand in this page, per emitter id. */
@@ -211,11 +218,11 @@ export function mountPlayground(currentRecipe: string): Playground {
     const knowledgeHelp = el("span", { className: "pg-note" });
     const layerGuideLabel = option(layerGuide, "Hướng dẫn theo lớp", layerGuideHelp);
     const contextNote = el("div", { className: "pg-note pg-tokens" });
-    const guideNote = el("div", { className: "pg-note", textContent: "Hướng dẫn theo lớp chỉ dùng cho Kế hoạch lớp và Sửa một lớp." });
+    const guideNote = el("div", { className: "pg-note", textContent: "Hướng dẫn lớp: chỉ cho Kế hoạch lớp và Sửa lớp." });
     const options = el(
         "div",
         { className: "pg-options" },
-        option(history, "Nhớ lịch sử", "Gửi kèm các yêu cầu trước và recipe đang xem, để sửa tiếp."),
+        option(history, "Nhớ lịch sử", "Chat trước + recipe đang xem"),
         layerGuideLabel,
         guideNote,
         option(knowledge, "Toàn bộ knowledge", knowledgeHelp),
@@ -229,7 +236,6 @@ export function mountPlayground(currentRecipe: string): Playground {
     composerCard.title.textContent = "Prompt mới";
     composerCard.content.append(
         modeBox,
-        modeHint,
         layerRow,
         input,
         el("div", { className: "pg-row" }, optionsButton, sendButton),
@@ -242,11 +248,19 @@ export function mountPlayground(currentRecipe: string): Playground {
     const panel = el("div", { id: "playground" }, toggle, body);
     const layersDock = el("div", { id: "pg-layers-dock" }, layersCard.root);
     document.body.append(panel, layersDock);
+    // Below this width the sidebar covers the window, so the layers card goes inside it; keep in step with index.html.
+    const narrow = matchMedia("(max-width: 759px)");
+    const placeLayers = () => (narrow.matches ? body.insertBefore(layersCard.root, composerCard.root) : layersDock.append(layersCard.root));
+    placeLayers();
+    narrow.addEventListener("change", placeLayers);
 
     const setOpen = (open: boolean) => {
         panel.classList.toggle("open", open);
         layersDock.classList.toggle("open", open);
-        toggle.textContent = open ? "Prompt ▾" : "Prompt ▴";
+        toggle.textContent = open ? "‹ Ẩn chat" : "Chat ›";
+        // The preview takes the width the sidebar leaves (index.html): let the renderer size its canvas again.
+        document.body.classList.toggle("pg-open", open);
+        window.dispatchEvent(new Event("resize"));
         save({ open });
     };
     setOpen(state.open ?? true);
@@ -265,10 +279,23 @@ export function mountPlayground(currentRecipe: string): Playground {
 
     function setMode(m: Mode) {
         mode = m;
-        save({ mode: m });
+        if (m !== "layer") effectMode = m;
+        save({ mode: m, effectMode });
         renderControls();
         renderLayers();
+        renderTurns();
     }
+
+    /** Opens the chat of one layer: "Sửa một lớp" with that layer picked. */
+    function openLayerChat(id: string) {
+        layerSelect.value = id;
+        save({ layer: id });
+        syncType();
+        setMode("layer");
+    }
+
+    /** The chat on screen follows the composer: the picked layer's chat in "Sửa một lớp", else the effect chat. */
+    const currentChat = () => (mode === "layer" && layerSelect.value ? chatOf({ kind: "layer", layer: layerSelect.value }) : EFFECT_CHAT);
 
     // ---- layers of the recipe on screen -------------------------------------------------------------------------
 
@@ -320,10 +347,7 @@ export function mountPlayground(currentRecipe: string): Playground {
             solo.onclick = () => ((visible = new Set([e.id])), applyVisible().catch(showError));
             const edit = el("button", { type: "button", textContent: "sửa", className: "pg-small", title: "Viết yêu cầu chỉ cho lớp này" });
             edit.onclick = () => {
-                layerSelect.value = e.id;
-                setMode("layer");
-                syncType();
-                renderContextNote();
+                openLayerChat(e.id);
                 input.focus();
             };
             const emission = [e.burst ? `burst ${e.burst.count.join("–")}` : "", e.ratePerSec ? `${e.ratePerSec}/s` : ""].filter(Boolean).join(" + ");
@@ -398,9 +422,9 @@ export function mountPlayground(currentRecipe: string): Playground {
                     el(
                         "div",
                         { className: "pg-row pg-wrap" },
-                        choice(LAYER_TYPES.map((x) => x.id), () => l.type, (v) => (l.type = v), "loại lớp (entry hướng dẫn)"),
-                        choice(LAYER_ROLES, () => l.role, (v) => (l.role = v), "vai trò"),
-                        choice(["additive", "alpha"] as const, () => l.blend, (v) => (l.blend = v), "blend")
+                        field("Loại lớp", choice(LAYER_TYPES.map((x) => x.id), () => l.type, (v) => (l.type = v), "loại lớp (entry hướng dẫn)")),
+                        field("Vai trò", choice(LAYER_ROLES, () => l.role, (v) => (l.role = v), "vai trò")),
+                        field("Blend", choice(["additive", "alpha"] as const, () => l.blend, (v) => (l.blend = v), "blend"))
                     ),
                     el(
                         "div",
@@ -432,7 +456,13 @@ export function mountPlayground(currentRecipe: string): Playground {
                 changed();
                 draw();
             };
+            const jump = el("button", { type: "button", textContent: "↓ Đến nút tạo hiệu ứng", className: "pg-small pg-jump" });
+            jump.onclick = () => {
+                build.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                if (!build.disabled) build.focus({ preventScroll: true });
+            };
             root.replaceChildren(
+                jump,
                 el("div", { className: "pg-row" }, el("span", { className: "pg-field-label", textContent: "Tên" }), text(() => p.name, (v) => (p.name = v), "Tên"), num(() => p.durationSec, (v) => (p.durationSec = v), "durationSec"), "s"),
                 field("Tóm tắt", text(() => p.summary, (v) => (p.summary = v), "Hiệu ứng đọc thế nào", true)),
                 ...layers,
@@ -506,7 +536,7 @@ export function mountPlayground(currentRecipe: string): Playground {
         }
         const base = baseForNext();
         if (history.checked) {
-            const prior = session?.turns.length ?? 0;
+            const prior = chatHistory(session?.turns ?? [], { kind: mode, layer: layerSelect.value }).length;
             tokens.push(prior ? `${prior} yêu cầu trước${base && mode !== "layer" ? ` + recipe #${base}` : ""}` : "chưa có lượt trước");
         }
         if (mode === "layer") tokens.push(base ? `recipe #${base}` : "chưa có recipe để sửa");
@@ -521,40 +551,79 @@ export function mountPlayground(currentRecipe: string): Playground {
         return { cls: "bad", text: r?.parseError ? "không ra JSON" : `${r?.errors.length ?? 0} lỗi` };
     }
 
-    /** Opens by itself: a running turn, and the newest turn when it is a plan to edit or it failed. */
-    function autoOpen(t: PlaygroundTurn, last: number): boolean {
-        if (t.status === "running") return true;
-        return t.n === last && (t.kind === "plan" || badge(t).cls === "bad");
+    /** Tabs: the effect chat, then one chat per layer of the recipe on screen (and layers changed earlier). */
+    function renderChatTabs() {
+        const chat = currentChat();
+        const turns = session?.turns ?? [];
+        const count = (c: string) => turns.filter((t) => chatOf(t) === c).length;
+        const onScreen = recipe?.emitters.map((e) => e.id) ?? [];
+        const edited = turns.filter((t) => t.kind === "layer" && t.layer && !onScreen.includes(t.layer)).map((t) => t.layer!);
+        const tab = (label: string, c: string, onclick: (() => void) | null, title: string) => {
+            const n = count(c);
+            const b = el("button", { type: "button", className: `pg-chat-tab${c === chat ? " active" : ""}${c === EFFECT_CHAT ? " effect" : ""}`, title, disabled: !onclick });
+            b.append(label, n ? el("span", { className: "pg-chat-count", textContent: String(n) }) : "");
+            b.setAttribute("role", "tab");
+            b.setAttribute("aria-selected", String(c === chat));
+            if (onclick) b.onclick = onclick;
+            return b;
+        };
+        chatTabs.replaceChildren(
+            tab("Hiệu ứng", EFFECT_CHAT, () => setMode(effectMode), "Chat cả hiệu ứng: viết recipe, kế hoạch lớp, sinh theo kế hoạch"),
+            ...onScreen.map((id) => tab(id, chatOf({ kind: "layer", layer: id }), () => openLayerChat(id), `Chat riêng của lớp ${id}: chỉ các yêu cầu sửa lớp này`)),
+            ...[...new Set(edited)].map((id) => tab(id, chatOf({ kind: "layer", layer: id }), null, `Lớp ${id} không có trong recipe đang xem`))
+        );
     }
 
+    /** One chat on screen: each turn is the user's message on the right and the model's answer on the left. */
     function renderTurns() {
+        renderChatTabs();
         const content = turnsList;
         content.replaceChildren();
-        historyCard.title.textContent = session?.turns.length ? `Lịch sử · ${session.turns.length} lượt` : "Lịch sử";
+        const chat = currentChat();
+        const layer = chat === EFFECT_CHAT ? null : layerSelect.value;
         const onScreen = viewedTurn();
+        historyCard.title.textContent = layer ? `Chat · lớp ${layer}` : "Chat · hiệu ứng";
         historyCard.extra.replaceChildren(onScreen ? el("span", { className: "pg-viewing", textContent: `▶ đang xem #${onScreen}` }) : "");
-        if (!session || !session.turns.length) {
-            content.append(el("div", { className: "pg-empty", textContent: session ? "Chưa có lượt nào. Viết yêu cầu ở dưới để bắt đầu." : "Chưa chọn phiên. Gửi một yêu cầu sẽ tạo phiên mới." }));
+        const turns = session?.turns.filter((t) => chatOf(t) === chat) ?? [];
+        if (!session || !turns.length) {
+            content.append(
+                el("div", {
+                    className: "pg-empty",
+                    textContent: !session
+                        ? "Viết yêu cầu đầu tiên ở dưới."
+                        : layer
+                          ? `Chưa sửa lớp ${layer}.`
+                          : "Chưa có tin nhắn.",
+                })
+            );
             renderedTurns = "";
             return;
         }
-        const viewed = viewedTurn();
-        const last = session.turns[session.turns.length - 1].n;
-        for (const t of session.turns) {
+        const lastPlan = [...turns].reverse().find((t) => t.kind === "plan")?.n;
+        for (const t of turns) {
             const r = t.result;
             const kind = t.kind ?? "recipe";
             const b = badge(t);
-            const isCurrent = t.n === viewed;
+            const isCurrent = t.n === onScreen;
             const key = `${session.id}.${t.n}`;
-            const open = turnOpen.get(key) ?? autoOpen(t, last);
-            const what = kind === "build" ? `theo kế hoạch #${t.planTurn}` : kind === "layer" ? `sửa ${t.layer}` : KIND_LABEL[kind];
+            const time = new Date(t.createdAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+            const what =
+                kind === "build" ? `sinh theo kế hoạch #${t.planTurn}` : kind === "layer" ? `sửa lớp${t.layerType ? ` · ${t.layerType}` : ""}` : KIND_LABEL[kind];
 
-            // One line per turn: status, number, kind, request; the right end opens its recipe.
+            // The user's message.
+            const text = t.request.trim() || (kind === "build" ? `Sinh recipe theo kế hoạch #${t.planTurn}.` : "(không có chữ)");
+            const user = el(
+                "div",
+                { className: "pg-msg user" },
+                el("div", { className: "pg-msg-meta", textContent: time, title: `#${t.n} · ${what}` }),
+                el("div", { className: "pg-msg-text", textContent: text })
+            );
+
+            // The model's answer: outcome and the way to see it, then notes, errors, the plan, details on demand.
             const action = el("span", { className: "pg-turn-action" });
             if (t.status === "running") {
                 const stopButton = el("button", { type: "button", textContent: "Dừng", className: "pg-small" });
-                stopButton.onclick = async (e) => {
-                    e.stopPropagation();
+                stopButton.onclick = async () => {
                     stopButton.disabled = true;
                     await api(`/sessions/${session!.id}/turns/${t.n}/stop`, { method: "POST" }).catch(showError);
                     await refresh();
@@ -564,57 +633,60 @@ export function mountPlayground(currentRecipe: string): Playground {
                 action.append(
                     isCurrent
                         ? el("span", { className: "pg-viewing", textContent: "đang xem" })
-                        : el("a", { href: previewUrl(session.id, r.previewName), textContent: "Xem", className: "pg-view", onclick: (e: Event) => e.stopPropagation() })
+                        : el("a", { href: previewUrl(session.id, r.previewName), textContent: "Xem", className: "pg-view" })
                 );
             }
-            const head = el(
+            const outcome =
+                t.status === "running"
+                    ? `Đang làm… ${seconds(Date.now() - Date.parse(t.createdAt))}`
+                    : b.cls === "ok"
+                      ? kind === "plan"
+                          ? `Kế hoạch ${r?.plan?.layers.length ?? 0} lớp`
+                          : `${kind === "layer" ? "Đã sửa" : "Xong"}${r?.findings ? ` · ${r.findings} findings` : ""}`
+                      : b.text;
+            const ai = el(
                 "div",
-                { className: "pg-turn-head", title: open ? "Thu gọn" : "Xem chi tiết", role: "button", ariaExpanded: String(open) },
-                el("span", { className: "pg-caret", textContent: open ? "▾" : "▸" }),
-                el("span", { className: `pg-dot ${b.cls}`, title: b.text }),
-                el("b", { textContent: `#${t.n}` }),
-                el("span", { className: "pg-kind", textContent: what }),
-                el("span", { className: "pg-request-line", textContent: t.request }),
-                ...(b.cls === "ok" ? [] : [el("span", { className: `pg-state ${b.cls}`, textContent: b.text })]),
-                action
+                { className: "pg-msg ai" },
+                el("div", { className: "pg-msg-status" }, el("span", { className: `pg-dot ${b.cls}`, title: b.text }), el("span", { className: "pg-msg-outcome", textContent: outcome }), action)
             );
-            head.onclick = () => {
-                turnOpen.set(key, !open);
-                renderTurns();
-            };
-            const children: Node[] = [head];
-
-            if (open) {
-                const detail = el("div", { className: "pg-turn-body" });
-                if (t.request) detail.append(el("div", { className: "pg-request", textContent: t.request }));
+            if (r?.notes?.length) ai.append(el("div", { className: "pg-warn", textContent: r.notes.join("\n") }));
+            if (r && !r.valid) ai.append(el("div", { className: "pg-errors", textContent: r.parseError ?? r.errors.slice(0, 4).join("\n") }));
+            if (t.error) ai.append(el("div", { className: "pg-errors", textContent: t.error }));
+            if (kind === "plan" && r?.plan) {
+                const planOpen = turnOpen.get(`${key}.plan`) ?? t.n === lastPlan;
+                const planToggle = el("button", { type: "button", className: "pg-small pg-msg-toggle", textContent: planOpen ? "Thu gọn kế hoạch ▴" : "Mở kế hoạch ▾" });
+                planToggle.onclick = () => (turnOpen.set(`${key}.plan`, !planOpen), renderTurns());
+                ai.append(planToggle);
+                if (planOpen) ai.append(planEditor(t));
+            }
+            const detailsOpen = turnOpen.get(key) ?? false;
+            const detailsToggle = el("button", { type: "button", className: "pg-small pg-msg-toggle", textContent: detailsOpen ? "Ẩn chi tiết ▴" : "Chi tiết ▾" });
+            detailsToggle.onclick = () => (turnOpen.set(key, !detailsOpen), renderTurns());
+            ai.append(detailsToggle);
+            if (detailsOpen) {
                 const meta: string[] = [b.text];
                 if (r) {
                     meta.push(r.model, seconds(r.latencyMs));
                     const usage = r.usage as { input_tokens?: number; output_tokens?: number } | null;
                     if (usage?.input_tokens) meta.push(`in ${usage.input_tokens} / out ${usage.output_tokens ?? "?"} token`);
-                    if (r.valid && kind !== "plan") meta.push(`${r.findings} findings`);
                 }
                 if (t.assembled?.baseRecipeTurn) meta.push(`từ recipe #${t.assembled.baseRecipeTurn}`);
+                if (t.assembled?.historyTurns?.length) meta.push(`nhớ lượt ${t.assembled.historyTurns.map((n) => `#${n}`).join(", ")}`);
                 const flags = [t.context.history ? "lịch sử" : "", t.context.knowledge ? "knowledge" : t.context.layerGuide && kind !== "recipe" ? "hướng dẫn lớp" : ""].filter(Boolean);
                 meta.push(`context: ${flags.length ? flags.join(" + ") : "chỉ hợp đồng"}`);
-                detail.append(el("div", { className: "pg-note", textContent: meta.join(" · ") }));
-                if (r?.notes?.length) detail.append(el("div", { className: "pg-warn", textContent: r.notes.join("\n") }));
-                if (r && !r.valid) detail.append(el("div", { className: "pg-errors", textContent: r.parseError ?? r.errors.slice(0, 4).join("\n") }));
-                if (t.error) detail.append(el("div", { className: "pg-errors", textContent: t.error }));
-                if (kind === "plan" && r?.plan) {
-                    detail.append(planEditor(t));
-                }
+                ai.append(el("div", { className: "pg-note", textContent: meta.join(" · ") }));
                 if (t.assembled || t.status === "done") {
-                    detail.append(el("div", { className: "pg-links" }, el("a", { href: `${API}/sessions/${session.id}/turns/${t.n}/prompt`, target: "_blank", textContent: "Prompt đã gửi ↗" })));
+                    ai.append(el("div", { className: "pg-links" }, el("a", { href: `${API}/sessions/${session.id}/turns/${t.n}/prompt`, target: "_blank", textContent: "Prompt đã gửi ↗" })));
                 }
-                children.push(detail);
             }
-            content.append(el("div", { className: `pg-turn${isCurrent ? " current" : ""}${open ? " open" : ""}` }, ...children));
+            const row = el("div", { className: `pg-turn${isCurrent ? " current" : ""}` }, user, ai);
+            row.dataset.turn = String(t.n);
+            content.append(row);
         }
         for (const editor of editors.values()) editor.recheck?.();
 
-        // A new session or a new turn: show the newest turn, next to the composer.
-        const now = `${session.id}:${session.turns.length}`;
+        // A new chat or a new turn: show the newest message, next to the composer.
+        const now = `${session.id}:${chat}:${turns.length}`;
         if (now !== renderedTurns) {
             renderedTurns = now;
             requestAnimationFrame(() => (turnsList.scrollTop = turnsList.scrollHeight));
@@ -628,14 +700,14 @@ export function mountPlayground(currentRecipe: string): Playground {
             m.button.classList.toggle("active", m.mode === mode);
             m.button.setAttribute("aria-selected", String(m.mode === mode));
         }
-        modeHint.textContent = current.hint;
         layerRow.style.display = mode === "layer" ? "" : "none";
         const ids = recipe?.emitters.map((e) => e.id) ?? [];
         if (Array.from(layerSelect.options, (o) => o.value).join() !== ids.join()) {
-            const keep = layerSelect.value;
+            const keep = layerSelect.value || saved().layer || "";
             layerSelect.replaceChildren(...ids.map((id) => el("option", { value: id, textContent: id })));
             if (ids.includes(keep)) layerSelect.value = keep;
             syncType();
+            renderTurns();
         }
         const canLayer = mode !== "layer" || (baseForNext() !== undefined && ids.length > 0);
         sendButton.disabled = busy || !canLayer;
@@ -644,11 +716,11 @@ export function mountPlayground(currentRecipe: string): Playground {
         sendButton.title = "⌘/Ctrl+Enter";
         input.placeholder =
             mode === "plan"
-                ? "Mô tả hiệu ứng muốn làm…"
+                ? "Hiệu ứng muốn làm…"
                 : mode === "layer"
                   ? canLayer
                       ? `Lớp "${layerSelect.value}" cần đổi gì?`
-                      : "Bấm Xem một recipe của phiên này để sửa từng lớp."
+                      : "Mở (Xem) một recipe của phiên này trước."
                   : "Mô tả hiệu ứng, hoặc điều cần sửa…";
         renderContextNote();
     }
@@ -704,7 +776,7 @@ export function mountPlayground(currentRecipe: string): Playground {
             const done = session.turns.find((t) => t.n === before.n);
             // A recipe this page asked for is ready: play it. A plan stays here to be edited.
             if (done?.result?.valid && done.result.previewName) location.href = previewUrl(session.id, done.result.previewName);
-            else if (done?.kind === "plan") status.textContent = done.result?.valid ? "Kế hoạch xong: sửa ở trên rồi bấm Sinh recipe." : "Kế hoạch không hợp lệ.";
+            else if (done?.kind === "plan") status.textContent = done.result?.valid ? "Kế hoạch xong: sửa ở trên rồi bấm Tạo hiệu ứng theo kế hoạch." : "Kế hoạch không hợp lệ.";
             await loadSessions(sessionId);
         }
     }
@@ -756,7 +828,7 @@ export function mountPlayground(currentRecipe: string): Playground {
             const s = await api<Session>("/sessions", { method: "POST" });
             await loadSessions(s.id);
             await selectSession(s.id);
-            status.textContent = "Phiên mới: context trống.";
+            status.textContent = "";
             if (mode === "layer") setMode("recipe");
             input.focus();
         } catch (e) {
@@ -765,7 +837,7 @@ export function mountPlayground(currentRecipe: string): Playground {
     };
     history.onchange = () => (save({ history: history.checked }), renderContextNote());
     knowledge.onchange = () => (save({ knowledge: knowledge.checked }), renderControls());
-    layerSelect.onchange = () => (syncType(), renderControls(), renderLayers());
+    layerSelect.onchange = () => openLayerChat(layerSelect.value);
     typeSelect.onchange = () => {
         typeOverrides.set(layerSelect.value, typeSelect.value as LayerType);
         renderLayers();
@@ -805,7 +877,7 @@ export function mountPlayground(currentRecipe: string): Playground {
             await api(`/sessions/${sessionId}/turns`, { method: "POST", body: JSON.stringify(payload) });
             input.value = "";
             save({ draft: "" });
-            status.textContent = "Đã gửi. Model thường mất vài chục giây đến vài phút.";
+            status.textContent = "";
             await refresh();
             await loadSessions(sessionId);
         } catch (e) {

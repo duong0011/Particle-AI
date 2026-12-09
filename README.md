@@ -22,7 +22,10 @@ Mở `http://localhost:5173/?recipe=fire-explosion`. Kéo chuột để xoay, l�
   inspector, vẽ đúng frame `t` rồi dừng. Cùng recipe, `t`, camera, kích thước → cùng một ảnh, và trong ảnh đúng là các
   hạt inspector ghi ở bước đó. Không có `camera=` thì camera fit theo hạt của 0–2 s đầu (từ capture). Kết quả ở
   `preview.still` (số bước, camera, số hạt từng emitter).
-- Console: `preview.effect.stats()`, `preview.effect.issues`, `preview.host.camera()`
+- `?grid=0|1` → sàn grid trên mặt XZ ở y = 0 (ô nhỏ 0,25 m, ô lớn 1 m, trục X đỏ, trục Z xanh; `PREVIEW_GRID` trong
+  `src/renderers/preview-settings.ts`). Mặc định bật ở preview đang chạy, tắt ở chế độ đóng băng để ảnh review giữ đúng
+  điều kiện D11.
+- Console: `preview.effect.stats()`, `preview.effect.issues`, `preview.host.camera()`, `preview.host.setGrid(false)`
 
 Recipe lỗi thì trang chỉ liệt kê lỗi, **không render**.
 
@@ -47,7 +50,7 @@ Chụp các frame đóng băng bằng Chrome headless (cần `npm run dev`), ghi
 
 ## Prompt thử (playground)
 
-Trên trang preview (`npm run dev`), ô **Prompt** ở góc phải dưới gửi yêu cầu tới model hiện tại (cùng `SETTINGS` trong
+Trên trang preview (`npm run dev`), thanh **Chat** bên trái (cao hết màn hình; "‹ Ẩn chat" để thu lại) gửi yêu cầu tới model hiện tại (cùng `SETTINGS` trong
 `src/harness/run.ts`). Recipe hợp lệ tự mở trong preview. Không hiện ở chế độ đóng băng (`?t=`). Có ba chế độ:
 
 | Chế độ | Model trả về | Ghi chú |
@@ -56,8 +59,16 @@ Trên trang preview (`npm run dev`), ô **Prompt** ở góc phải dưới gửi
 | Kế hoạch lớp | kế hoạch lớp (`schemas/layer-plan.schema.json`) | sửa trong panel (id, vai trò, blend, thời gian, nhiệm vụ, phát hạt, chuyển động, hình; thêm/bỏ/đổi thứ tự lớp), rồi **Tạo hiệu ứng theo kế hoạch** |
 | Sửa một lớp | một emitter | chỉ lớp được chọn đổi; runner chép các emitter khác nguyên văn từ recipe đang xem |
 
-Panel gồm ba khung riêng: **Lịch sử** (chọn phiên, mỗi lượt một dòng, bấm để mở chi tiết và sửa kế hoạch) và
-**Prompt mới** (chế độ, yêu cầu, nút "Context" mở các tuỳ chọn gửi kèm) ở cột phải; **Lớp trong preview** ở góc trái dưới.
+Thanh chat gồm: chọn phiên, các tab chat, tin nhắn (yêu cầu bên phải, trả lời của model bên trái, "Chi tiết" mở số
+liệu và prompt đã gửi, lượt kế hoạch có bảng sửa kế hoạch), rồi ô nhập ở dưới (chế độ, yêu cầu, nút "Context" mở các
+tuỳ chọn gửi kèm). Preview chiếm phần còn lại; **Lớp trong preview** ở góc phải dưới (màn hẹp dưới 760 px: nằm trong
+thanh chat).
+
+**Chat tách theo lớp.** Tab **Hiệu ứng** là chat của cả hiệu ứng (Cả hiệu ứng, Kế hoạch lớp, tạo theo kế hoạch); mỗi lớp
+của recipe đang xem có tab chat riêng chỉ gồm các lần sửa lớp đó. Bấm tab một lớp (hoặc "sửa" trong Lớp trong
+preview) là chuyển sang Sửa lớp với lớp đó. Khi nhớ lịch sử, lượt sửa lớp gửi kèm chat hiệu ứng và chat của chính lớp
+đó, không gửi chat của lớp khác; lượt của chat hiệu ứng không gửi các lần sửa lớp (recipe đang xem đã chứa chúng).
+Quy tắc nằm trong `src/playground-chat.ts`, dùng chung cho panel và runner.
 Khung **Lớp trong preview** bật/tắt hoặc solo từng emitter trong preview (chỉ preview, recipe không đổi; bỏ bớt lớp
 thì số ngẫu nhiên của các lớp còn lại khác bản đủ lớp).
 
@@ -107,6 +118,8 @@ Sau khi Codex chấm theo `evals/rubric.md` vào `review/<batch>/scores.json`, `
 `npm run knowledge` ghi `knowledge/manifest.json`, danh sách file được phép đưa vào context. Thêm `--check` để kiểm
 tra manifest còn khớp với các file không. Phân tích làm bằng chứng nằm trong `knowledge/analysis/`. Recipe ứng viên
 để duyệt nằm trong `public/recipes/candidates/`.
+
+Preview giờ có nền xám `#474747` (D11).
 
 Reference: `references/fire-explosion/README.md` (4 vụ nổ lửa từ playable của công ty, có nguồn; chưa có ảnh render).
 

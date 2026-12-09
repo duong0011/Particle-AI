@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { PREVIEW_BACKGROUND } from "../renderers/preview-settings";
 
 function arg(name: string, fallback?: string): string | undefined {
     const i = process.argv.indexOf(`--${name}`);
@@ -123,6 +124,7 @@ async function main() {
             chrome: "headless, SwiftShader",
             mode: "still: 1/60 s steps, Math.random seeded like the inspector capture",
             camera: CAMERA ?? "fit to capture 0–2 s",
+            background: PREVIEW_BACKGROUND,
             shots,
         };
         writeFileSync(join(OUT, "render-settings.json"), JSON.stringify(settings, null, 2) + "\n");
