@@ -84,9 +84,90 @@ function summarizeEvents(jsonl: string) {
     return { usage, itemTypes, toolCalls };
 }
 
+export interface PromptSection {
+    title: string;
+    body: string;
+}
+
+/** Context files, extra sections and the request, joined. With no sections this is the prompt baseline A sent. */
+export function assemblePrompt(contextTexts: string[], sections: PromptSection[], request: string): string {
+    const extra = sections
+        .filter((x) => x.body.trim())
+        .map((x) => `## ${x.title}\n\n${x.body.trim()}\n\n`)
+        .join("");
+    return `${contextTexts.map((t) => t.trim()).join("\n\n")}\n\n${extra}## Request\n\n${request.trim()}\n`;
+}
+
+/**
+ * One model call with SETTINGS, from an empty working folder and without user config (MCP servers, plugins, hooks):
+ * the model gets only the prompt. Writes prompt.md, events.jsonl, stderr.log and response.txt into `dir`.
+ */
+export async function callModel(o: { prompt: string; dir: string; schema: string; say: (text: string) => void }) {
+    mkdirSync(o.dir, { recursive: true });
+    writeFileSync(join(o.dir, "prompt.md"), o.prompt);
+    const workdir = mkdtempSync(join(tmpdir(), "particle-ai-gen-"));
+    const responseFile = join(o.dir, "response.txt");
+    const argv = [
+        "exec",
+        "-m", SETTINGS.model,
+        "-c", `model_reasoning_effort="${SETTINGS.reasoningEffort}"`,
+        "-s", SETTINGS.sandbox,
+        "--ignore-user-config",
+        "--ignore-rules",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "-C", workdir,
+        "--output-schema", join(ROOT, o.schema),
+        "-o", responseFile,
+        "--json",
+        "-",
+    ];
+    const codexVersion = execFileSync("codex", ["--version"], { encoding: "utf8" }).trim();
+    o.say(`${SETTINGS.model} (${SETTINGS.reasoningEffort}) via ${codexVersion} ...`);
+    const result = await runCodex(argv, o.prompt, workdir);
+    rmSync(workdir, { recursive: true, force: true });
+    writeFileSync(join(o.dir, "events.jsonl"), result.stdout);
+    writeFileSync(join(o.dir, "stderr.log"), result.stderr);
+    let response = "";
+    try {
+        response = readFileSync(responseFile, "utf8");
+    } catch {
+        // no final message: the caller reports it
+    }
+    return {
+        code: result.code,
+        ms: result.ms,
+        events: summarizeEvents(result.stdout),
+        response,
+        codexVersion,
+        argv: argv.map((a) => (a === workdir ? "<empty temp dir>" : a.startsWith(ROOT) ? rel(a) : a)),
+        schemaSha256: sha256(readFileSync(join(ROOT, o.schema), "utf8")),
+    };
+}
+
+/** Parses a structured-output answer; optional fields come back null and are dropped. */
+export function parseResponse(response: string): { value: unknown; parseError: string | null } {
+    try {
+        return { value: dropNulls(JSON.parse(response)), parseError: null };
+    } catch (e) {
+        return { value: null, parseError: response ? `not JSON: ${(e as Error).message}` : "no final message" };
+    }
+}
+
 export interface RunOptions {
-    casePath: string;
+    /** A case file (evals/cases/*.md). Give this or `request`. */
+    casePath?: string;
+    /** Request text typed directly (prompt playground), instead of a case file. */
+    request?: string;
     variant: string;
+    /** Context files; default VARIANTS[variant]. */
+    contextFiles?: string[];
+    /** Extra sections between the context and the request, in order (playground: conversation, plan, current recipe). */
+    sections?: PromptSection[];
+    /** Response schema, relative to ROOT; default SCHEMA (a whole recipe). */
+    schema?: string;
+    /** Turns the parsed response into the recipe (playground layer edits answer with one emitter). Throws to reject. */
+    toRecipe?: (response: unknown) => unknown;
     /** Output folder for this run; must not exist yet. */
     dir: string;
     /** Run id written into the manifest. */
@@ -100,7 +181,7 @@ export interface RunOptions {
 /** Runs one request. Never throws for a model failure: the manifest records it. */
 export async function runGeneration(o: RunOptions) {
     const say = (text: string) => console.log(`${o.label ?? o.runId}: ${text}`);
-    const contextFiles = VARIANTS[o.variant];
+    const contextFiles = o.contextFiles ?? VARIANTS[o.variant];
     if (!contextFiles) {
         throw new Error(`unknown variant "${o.variant}" (have: ${Object.keys(VARIANTS).join(", ")})`);
     }
@@ -110,55 +191,35 @@ export async function runGeneration(o: RunOptions) {
     if (existsSync(o.dir)) {
         throw new Error(`${rel(o.dir)} exists: runs are never overwritten`);
     }
-    const caseText = readFileSync(o.casePath, "utf8");
+    if ((o.casePath === undefined) === (o.request === undefined)) {
+        throw new Error("give casePath or request, not both");
+    }
+    const caseText = o.casePath !== undefined ? readFileSync(o.casePath, "utf8") : o.request!;
     const context = contextFiles.map((path) => {
         const text = readFileSync(join(ROOT, path), "utf8");
         return { path, sha256: sha256(text), bytes: Buffer.byteLength(text), text };
     });
-    const prompt = `${context.map((c) => c.text.trim()).join("\n\n")}\n\n## Request\n\n${caseText.trim()}\n`;
+    const sections = (o.sections ?? []).filter((x) => x.body.trim());
+    const prompt = assemblePrompt(context.map((c) => c.text), sections, caseText);
     const dir = o.dir;
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "prompt.md"), prompt);
+    const schema = o.schema ?? SCHEMA;
 
-    // An empty working folder, and no user config (MCP servers, plugins, hooks): the model gets only the prompt.
-    const workdir = mkdtempSync(join(tmpdir(), "particle-ai-gen-"));
-    const responseFile = join(dir, "response.txt");
-    const argv = [
-        "exec",
-        "-m", SETTINGS.model,
-        "-c", `model_reasoning_effort="${SETTINGS.reasoningEffort}"`,
-        "-s", SETTINGS.sandbox,
-        "--ignore-user-config",
-        "--ignore-rules",
-        "--ephemeral",
-        "--skip-git-repo-check",
-        "-C", workdir,
-        "--output-schema", join(ROOT, SCHEMA),
-        "-o", responseFile,
-        "--json",
-        "-",
-    ];
-    const codexVersion = execFileSync("codex", ["--version"], { encoding: "utf8" }).trim();
-    say(`${SETTINGS.model} (${SETTINGS.reasoningEffort}) via ${codexVersion} ...`);
-    const result = await runCodex(argv, prompt, workdir);
-    rmSync(workdir, { recursive: true, force: true });
-    writeFileSync(join(dir, "events.jsonl"), result.stdout);
-    writeFileSync(join(dir, "stderr.log"), result.stderr);
-    const events = summarizeEvents(result.stdout);
+    const call = await callModel({ prompt, dir, schema, say });
+    const result = { code: call.code, ms: call.ms };
+    const events = call.events;
+    const { codexVersion } = call;
 
-    let response = "";
-    try {
-        response = readFileSync(responseFile, "utf8");
-    } catch {
-        // no final message: reported below
+    let { value: recipe, parseError } = parseResponse(call.response);
+    if (recipe !== null && o.toRecipe) {
+        try {
+            recipe = o.toRecipe(recipe);
+        } catch (e) {
+            recipe = null;
+            parseError = (e as Error).message;
+        }
     }
-    let recipe: unknown = null;
-    let parseError: string | null = null;
-    try {
-        recipe = dropNulls(JSON.parse(response));
+    if (recipe !== null) {
         writeFileSync(join(dir, "recipe.json"), JSON.stringify(recipe, null, 2) + "\n");
-    } catch (e) {
-        parseError = response ? `not JSON: ${(e as Error).message}` : "no final message";
     }
     const errors = recipe === null ? [] : checkRecipe(recipe);
     const valid = recipe !== null && errors.length === 0;
@@ -190,12 +251,13 @@ export async function runGeneration(o: RunOptions) {
     const manifest = {
         runId: o.runId,
         createdAt: new Date().toISOString(),
-        case: { path: rel(o.casePath), sha256: sha256(caseText) },
+        case: { path: o.casePath !== undefined ? rel(o.casePath) : null, sha256: sha256(caseText) },
+        sections: sections.map((x) => ({ title: x.title, sha256: sha256(x.body), bytes: Buffer.byteLength(x.body) })),
         variant: o.variant,
         context: context.map(({ text: _text, ...c }) => c),
-        schema: { path: SCHEMA, sha256: sha256(readFileSync(join(ROOT, SCHEMA), "utf8")) },
+        schema: { path: schema, sha256: call.schemaSha256 },
         settings: SETTINGS,
-        runtime: { codexVersion, argv: argv.map((a) => (a === workdir ? "<empty temp dir>" : a.startsWith(ROOT) ? rel(a) : a)) },
+        runtime: { codexVersion, argv: call.argv },
         result: {
             exitCode: result.code,
             latencyMs: result.ms,

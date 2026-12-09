@@ -13,6 +13,7 @@ import { checkRecipe, type ParticleRecipe } from "./recipe";
 import { renderers, DEFAULT_RENDERER, type CameraView, type FramePoint, type PreviewEffect } from "./renderers";
 import { captureRecipe, DEFAULT_DT } from "./inspector/capture/capture";
 import { mathRandomSeed, mulberry32 } from "./inspector/capture/random";
+import { mountPlayground } from "./playground";
 
 const params = new URLSearchParams(location.search);
 const recipeName = params.get("recipe") ?? "fire-explosion";
@@ -22,6 +23,8 @@ const cameraParam = params.get("camera");
 
 const canvas = document.getElementById("view") as HTMLCanvasElement;
 const overlay = document.getElementById("overlay") as HTMLDivElement;
+// The prompt panel (src/playground.ts); still mode stays a bare frame for screenshots.
+const playground = stillAt === null ? mountPlayground(recipeName) : null;
 
 function line(text: string, cls = "") {
     const div = document.createElement("div");
@@ -133,8 +136,14 @@ async function run() {
         return;
     }
     const host = await adapter.mount(canvas);
-    const effect = await host.load(recipe);
+    let effect = await host.load(recipe);
     Object.assign(preview, { recipe, effect, host, ready: true });
+    // Show or solo layers from the panel: the renderer plays a copy of the recipe without the hidden emitters.
+    // Live preview only; the other emitters' random draws differ from the full recipe's.
+    playground?.setRecipe(recipe, async (ids) => {
+        effect = await host.load({ ...recipe, emitters: recipe.emitters.filter((e) => ids.includes(e.id)) });
+        preview.effect = effect;
+    });
 
     line(`${recipe.name}  ·  ${recipe.emitters.length} emitter  ·  ${adapter.id}`);
     const stats = line("");

@@ -45,6 +45,44 @@ npm run screenshot -- --recipe runs/<run-id> --out <thư mục> --times 0.05,0.3
 
 Chụp các frame đóng băng bằng Chrome headless (cần `npm run dev`), ghi `render-settings.json` cạnh ảnh.
 
+## Prompt thử (playground)
+
+Trên trang preview (`npm run dev`), ô **Prompt** ở góc phải dưới gửi yêu cầu tới model hiện tại (cùng `SETTINGS` trong
+`src/harness/run.ts`). Recipe hợp lệ tự mở trong preview. Không hiện ở chế độ đóng băng (`?t=`). Có ba chế độ:
+
+| Chế độ | Model trả về | Ghi chú |
+|---|---|---|
+| Cả hiệu ứng | cả recipe | như baseline: một prompt ra cả hiệu ứng |
+| Kế hoạch lớp | kế hoạch lớp (`schemas/layer-plan.schema.json`) | sửa trong panel (id, vai trò, blend, thời gian, nhiệm vụ, phát hạt, chuyển động, hình; thêm/bỏ/đổi thứ tự lớp), rồi **Tạo hiệu ứng theo kế hoạch** |
+| Sửa một lớp | một emitter | chỉ lớp được chọn đổi; runner chép các emitter khác nguyên văn từ recipe đang xem |
+
+Panel gồm ba khung riêng: **Lịch sử** (chọn phiên, mỗi lượt một dòng, bấm để mở chi tiết và sửa kế hoạch) và
+**Prompt mới** (chế độ, yêu cầu, nút "Context" mở các tuỳ chọn gửi kèm) ở cột phải; **Lớp trong preview** ở góc trái dưới.
+Khung **Lớp trong preview** bật/tắt hoặc solo từng emitter trong preview (chỉ preview, recipe không đổi; bỏ bớt lớp
+thì số ngẫu nhiên của các lớp còn lại khác bản đủ lớp).
+
+Context được lưu theo **phiên** trong `evals/playground/<phiên>/` (bỏ qua trong git):
+- `turns/<nn>.json`: loại lượt, yêu cầu, lựa chọn context, trạng thái, context đã ghép (file + hash, các section, lượt
+  nào được đưa vào, recipe gốc), kết quả, ghi chú (ví dụ id emitter khác kế hoạch).
+- `turns/<nn>/`: `prompt.md` là đúng những gì model nhận, cùng `manifest.json`, `events.jsonl`, `response.txt` và
+  `recipe.json` + inspector (hoặc `plan.json`).
+
+**Hướng dẫn theo lớp** (bật mặc định, cho Kế hoạch lớp / Sinh recipe / Sửa lớp): mỗi lớp có một **loại** (flash,
+energy-core, gas-puffs, smoke, sparks, embers, debris, shockwave, glints, stream, other), và context chỉ nhận đúng
+entry của `knowledge/layer-types.md` cho các lớp đang làm: dùng khi nào, công thức field, ràng buộc cứng, lỗi hay gặp,
+cách kiểm. Kế hoạch lớp nhận hướng dẫn chung + danh sách loại để model chọn `type`; Sinh recipe nhận entry của mọi loại
+trong kế hoạch; Sửa lớp nhận entry của loại lớp đó (lấy từ kế hoạch, hoặc đoán từ field, đổi được ở ô "loại"). Khi
+tick "Kèm toàn bộ knowledge" thì hướng dẫn đã nằm trong đó nên không lặp lại.
+
+Context của một lượt: hợp đồng đầu ra (luôn có) → knowledge trong `knowledge/manifest.json` nếu tick "Kèm toàn bộ
+knowledge" (bản draft, chỉ để thử) → hướng dẫn theo lớp → hướng dẫn của bước (`src/harness/plan-contract.md` hoặc `layer-contract.md`) → nếu tick
+"Nhớ lịch sử phiên": mọi yêu cầu trước trong phiên → recipe gốc (recipe đang xem, hoặc recipe hợp lệ gần nhất) hoặc kế
+hoạch đã sửa → yêu cầu mới. Không có section thêm thì prompt trùng từng byte với prompt của baseline A. "Phiên mới" bắt
+đầu với context trống. "Xoá" xoá hẳn phiên đang chọn (lượt, output của model, recipe trong
+`public/recipes/playground/<phiên>/`); "Dọn" xoá mọi phiên khác. Phiên đang chạy một lượt không bị xoá; capture của
+inspector (`.inspector/`) là cache chung nên giữ nguyên. Mỗi phiên chạy một lượt một lúc; nút "Dừng" dừng model. Chạy lại một lượt bằng tay:
+`npm run playground -- turn --session <id> --turn <n>`.
+
 ## Baseline (Phase 1)
 
 ```bash
@@ -62,6 +100,13 @@ Một id đã có thì không bị ghi đè.
 
 Sau khi Codex chấm theo `evals/rubric.md` vào `review/<batch>/scores.json`, `scores` gộp lại thành `scores.md`
 (trung bình dev/holdout, từng case, lỗi của các run dev). Baseline đầu tiên: `evals/baselines/a-20261208/report.md`.
+
+## Kiến thức (Phase 2)
+
+`knowledge/` gồm 7 file kiến thức nháp (v0.1.0). Mỗi mục thuộc một loại: engine, tested, hypothesis hoặc style.
+`npm run knowledge` ghi `knowledge/manifest.json`, danh sách file được phép đưa vào context. Thêm `--check` để kiểm
+tra manifest còn khớp với các file không. Phân tích làm bằng chứng nằm trong `knowledge/analysis/`. Recipe ứng viên
+để duyệt nằm trong `public/recipes/candidates/`.
 
 Reference: `references/fire-explosion/README.md` (4 vụ nổ lửa từ playable của công ty, có nguồn; chưa có ảnh render).
 

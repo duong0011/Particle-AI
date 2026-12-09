@@ -132,9 +132,104 @@ Details: `evals/baselines/a-20261208/report.md`.
 Acceptance: a baseline can be replayed from its saved recipes. The reviewer names specific problems with frame
 regions and recipe pointers (`scores.md`), not "good/bad". A human review of the scores is still missing (D7).
 
-## Next experiment (Phase 2)
+## D12. Knowledge base v0.1.0: drafts, sorted by kind, from dev evidence only (2026-12-08)
 
-1. Commit the baseline.
-2. Set a neutral preview background, record it, and re-score A's recipes with it.
-3. Build the knowledge base from the dev cases only (`scores.md` lists dev problems only).
-4. Run variant B against the same cases and settings, then compare case means with A.
+`knowledge/` has 7 files, 31 entries and about 9.8k tokens (estimate). `npm run knowledge` writes
+`knowledge/manifest.json` (ids, kinds, hashes) and `--check` keeps it honest.
+
+Every entry has one kind:
+
+| Kind | Entries | Meaning |
+|---|---:|---|
+| engine | 7 | engine behaviour, measured |
+| tested | 1 | flash-first: v3 → v4, one recipe |
+| hypothesis | 18 | from references or reviews |
+| style | 5 | taste |
+
+All files are `draft`. Production context may use `approved` files only. Experiments may use drafts and record the
+manifest hash.
+
+The main hypotheses come from the dev-run ratios in `knowledge/analysis/baseline-a.md`. Higher-scoring dev runs have:
+- larger puffs relative to the fire's spread;
+- a larger first-frame flash;
+- longer sparks.
+
+Case scale is a confounder, so two of these hypotheses are being tested directly. Each test changes one property of
+v4 and is compared blind:
+- T1: alpha instead of additive fire body;
+- T2: twice the puffs at half the size.
+
+The results go into the entries' Evidence.
+
+Holdout note: the knowledge author (Claude) saw aggregate holdout lines while baseline A was reviewed: batch
+summaries and the holdout score means. No holdout recipe, frame or problem is cited in `knowledge/`. One example that
+echoed a holdout case was rewritten. If a later review finds knowledge tuned to the holdout, a new holdout set is
+made, as the plan requires.
+
+Policy is kept apart from craft. The output contract (`src/harness/contract.md`) stays the same for every variant.
+Knowledge holds craft only, with references cited by library id and no copied content.
+
+## D13. Prompt playground: plan the layers, then edit one layer at a time (2026-12-09)
+
+The preview has a prompt panel for trying the current model by hand (README, "Prompt thử"). Besides one prompt → one
+recipe, it has two steps:
+- **Layer plan**: the model answers with a plan (`schemas/layer-plan.schema.json`: per layer id, role
+  primary/secondary/tertiary, purpose, startSec, lifetimeSec, blend, emission, motion, look). The user edits it, and a
+  build turn writes the recipe from the edited plan. Emitter ids that differ from the plan are noted, not rejected.
+- **Layer edit**: the model answers with one emitter (schema generated from the recipe schema). The runner copies every
+  other emitter from the base recipe, so they cannot change.
+
+Why: deciding the layers first is how the fundamentals doc and the knowledge base describe designing an effect, and a
+wrong layer count is cheaper to fix in a plan than in a recipe. Editing one layer with the others locked by code keeps
+an iteration from silently changing parts the user already liked.
+
+This is a tool for exploring, not an experiment variant: the baseline cases still go one prompt → one recipe, and the
+playground's steps add their own instructions (`src/harness/plan-contract.md`, `layer-contract.md`) after the
+unchanged output contract. Every turn keeps its exact prompt and hashes. A "plan, then recipe" variant could later be
+run against A on the cases.
+
+## D14. Per-layer knowledge, picked into context by layer type (2026-12-09)
+
+`knowledge/layer-types.md` has one entry per kind of layer (flash, energy-core, gas-puffs, smoke, sparks, embers,
+debris, shockwave, glints, stream) and `layer.common*` rules for every layer. Each type entry says what the layer is
+for, the field recipe, the hard limits of the format and engine, common failures, how to verify with the inspector,
+and an example emitter. A layer plan now gives each layer a `type`, and the playground puts only the entries a step
+needs into its context: common + type list (plan), common + the plan's types (build), common + the layer's type
+(layer edit). About 1.2–2k tokens per step instead of the 17k of the whole knowledge.
+
+`npm run knowledge -- --check` now also fails when an example emitter in a knowledge file is not valid recipe 0.1.0,
+or when the entries and `LAYER_TYPES` (`src/layer-plan.ts`) drift apart.
+
+Engine finding while checking the examples (entry `layer.common.drag-gravity`, kind engine): the engine adds gravity,
+then removes `drag` × dt from the speed and clamps at 0. A particle that has stopped therefore **stays put when
+|gravity| ≤ drag**; it drifts only when gravity exceeds drag. Controlled runs (speed 3, drag 4, 2 s, same seed and
+dt): gravity +1.8 froze at 0 m/s with a median rise of 0.15 m; +4.1 and +6 kept rising (2.3 m and 5.7 m). This
+contradicts the Exceptions of `lifecycle.drag-stop` ("rising fire keeps drifting up") and the example of
+`motion.hang-then-rise` (drag 6, gravity +1.8, "then drift upward"). Both are now corrected (files 0.1.1), and so is
+the gravity column of `motion.per-layer-profile`: fire pops and holds with gravity below drag and the smoke carries the
+rise, or the fire rises with gravity above drag (drag 3, gravity +4: median rise 1.3 m, against 0.07 m for drag 6,
+gravity +1.8), from controlled captures with one emitter, seed 3, dt 1/60 s. `quality.silhouette` (0.1.1) now says the upward lean
+comes from gravity bending the paths during the burst: with drag 4, gravity +1.5 / +2.5 / +5 lift the fire's centroid
+at 0.2–0.3 s by 0.04 / 0.07 / 0.15 m (seeds 1–3), so its example uses gravity +4 to +5.
+
+All layer entries but the engine one are hypotheses. Their numbers come from the fire entries (dev reviews, v4,
+references R1–R4) or from general practice; the non-fire types (gas-puffs, debris, shockwave, glints, stream) have no
+reviewed run yet. Every example emitter was captured with the inspector without findings.
+
+## Phase 2 status (2026-12-08)
+
+| Plan item | State | Where |
+|---|---|---|
+| Analyse references and baseline problems by layer, curve, timing, space, colour, silhouette | Done for dev runs | `knowledge/analysis/` |
+| Principle, reason, example, exception and verification for every entry | Done (common-mistakes is a checklist pointing to entries) | `knowledge/*.md` |
+| Mark hypothesis, tested rule and style | Every entry has a kind | D12 |
+| Metadata `id`, `version`, `tags`, `status`, evidence; policy apart | Front matter, Evidence sections, contract apart | `knowledge/README.md` |
+| 1–3 approved recipes after hand-tuning and preview review | 2 candidates (v4, crate pop) with Codex review pending; **approval needs a human** | `public/recipes/candidates/` |
+| Knowledge manifest of the files allowed in context | `knowledge/manifest.json`, checked | `npm run knowledge -- --check` |
+
+## Next experiment (Phase 3)
+
+1. Commit Phase 2 once the candidate and pair reviews are in.
+2. Write the skill and the context assembly (which entries for which request, and in what order).
+3. Re-score A on grey.
+4. Run variant B (contract + skill + knowledge) on the same cases and settings, and compare case means with A.
