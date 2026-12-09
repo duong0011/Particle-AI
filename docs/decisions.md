@@ -216,6 +216,75 @@ All layer entries but the engine one are hypotheses. Their numbers come from the
 references R1–R4) or from general practice; the non-fire types (gas-puffs, debris, shockwave, glints, stream) have no
 reviewed run yet. Every example emitter was captured with the inspector without findings.
 
+## D15. Stricter Gate 1 and static warnings; the output contract states the new rules (2026-12-09)
+
+`docs/testing-and-evaluation.md` (v1.1) replaces the draft testing principles. That draft used field names that do
+not exist in recipe 0.1.0, and its "clipped tail" rule does not apply here, because the engine never cuts particles
+at `durationSec`.
+
+Changes to the code:
+- **Gate 1:** `checkRecipe` now rejects five more cases:
+  - G1: unknown fields at any level.
+  - G2: a cone without `angleDeg` (the adapter silently used 25°).
+  - G3: `angleDeg` on a shape that is not a cone.
+  - G4: `stretched` without `lengthScale > 0`.
+  - G5: a curve of two or more keys that does not run from t = 0 to t = 1.
+- **Gate 2a:** static warnings W1–W7 in `src/recipe-warnings.ts`, run with `npm run lint`. The `npm run baseline`
+  summary gets a `warnings` column. Warnings never reject a recipe.
+
+Changes to the output contract: `src/harness/contract.md` now states G2, G4 and G5. Its hash moved from `420e319f…`
+(baseline A) to `9ac547c6…`. G1 and G3 needed no new text, because the response schema already allows no extra
+fields and the contract already said "else null" for `angleDeg`.
+
+Why the contract changed: a rule the model is not told about makes a recipe fail for reasons outside the request.
+
+Checked:
+- All 82 recipes in the repo pass the new Gate 1. This includes the 24 of baseline A, so A's "24/24 valid" stands.
+- W1–W7 raise nothing on baseline A (with each case's limits).
+- On a seeded fixture, W1 gives the same result as inspector R2: static end ratio 0.631, measured median 0.639 (run
+  `w1-end-pop-10b62e11eed0`).
+- The W2–W5 thresholds are hypotheses. No reviewed run has scored their defects yet.
+
+What follows:
+- **Comparing with A.** Baseline A ran on the old contract, so a later variant on the new one differs from A in two
+  things. The contract text must stay identical across compared groups (testing doc §6.2). Before B is compared,
+  run A again on this contract (a new baseline id), and compare B with that run, not with `a-20261208`. As in D9, A
+  keeps its old hash in its manifests.
+- **Playground.** The layer-edit and plan steps append to this contract (D13), so they get the new rules too.
+
+## D16. Baseline A2: variant A again on the D15 contract; W1 now reads the last drawn frame (2026-12-09)
+
+`evals/baselines/a2-20261209/` reruns baseline A with only the contract changed. The contract hash is `9ac547c6…`.
+Model, settings, codex-cli 0.170.0, schema, rubric, cases, 2 repeats and concurrency 3 are as in A. Run with
+`npm run baseline -- --id a2-20261209`.
+
+| | A (`a-20261208`) | A2 (`a2-20261209`) |
+|---|---:|---:|
+| Valid | 24/24 | 24/24 |
+| Case limits passed | 12/12 | 12/12 |
+| Runs with inspector findings | 6 (all R1) | 7 (6 R1, 1 R2) |
+| Layers per recipe, mean | 5.00 | 4.83 |
+| Peak alive, median | 83.5 | 78.5 |
+| Latency, median | 45.9 s | 44.4 s |
+
+The new contract rules rejected nothing. A was already valid under them, so the rules did not change validity.
+The visual scores of A2 are not taken yet. When they are, they are shot on `#474747` (D11).
+
+**W1 corrected.** The one R2 in A2 (`fire-007-r2`, `gold_flame_tongues`) was not flagged by W1 as first written.
+- That emitter's opacity goes from 0.67 at t = 0.9 to 0 at t = 1. With a 0.21–0.38 s life, that is one or two
+  frames, so a particle is last drawn at about half opacity. Reading the curve at t = 1 gives 0 and hides this.
+- W1 now evaluates each particle at its last drawn age (`lastDrawnAge`, testing doc §3.2). The engine ages a
+  particle from its exact birth time, also between steps. Measured: a burst at 0.009 s with lifetime 0.09 s ends at
+  an R2 ratio of 0.544, and the same burst at 0 s ends at 0.231. Both match the formula.
+- Across the 48 recipes of A and A2, W1 and R2 now agree on every recipe: 1 hit on both
+  (estimate 38 %, measured 39 %), 0 W1 alone, 0 R2 alone.
+- A first variant that also skipped shrunken particles missed this hit, so W1 ignores size like R2 does.
+
+A2's `summary.md` `warnings` column was written by the first W1 and shows no warning. The baseline is not rewritten.
+`npm run lint -- evals/baselines/a2-20261209/runs/fire-007-r2/recipe.json` gives the current result.
+
+From now on, B is compared with A2, not with A (D15).
+
 ## Phase 2 status (2026-12-08)
 
 | Plan item | State | Where |

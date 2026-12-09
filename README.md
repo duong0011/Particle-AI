@@ -110,6 +110,16 @@ tra manifest còn khớp với các file không. Phân tích làm bằng chứng
 
 Reference: `references/fire-explosion/README.md` (4 vụ nổ lửa từ playable của công ty, có nguồn; chưa có ảnh render).
 
+## Kiểm recipe không cần engine (lint)
+
+```bash
+npm run lint -- fire-explosion [candidates/crate-pop ...] [--case fire-002]
+```
+
+In lỗi `checkRecipe` (Gate 1), cảnh báo tĩnh W1–W7 và số quad lớn (chỉ để tham khảo). `--case` lấy giới hạn của case
+cho W6/W7. Cảnh báo không làm lệnh thất bại; chỉ recipe không hợp lệ mới trả mã 1. Quy tắc và ngưỡng:
+`docs/testing-and-evaluation.md`. Recipe mẫu có lỗi cố ý: `public/recipes/lint-fixtures/`.
+
 ## Luồng
 
 ```text

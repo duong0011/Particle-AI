@@ -1,0 +1,33 @@
+schema: ps-inspector/2 · ps-inspector-report/1 · analyzers-ca8988ca7409
+run: recipe-1c06e8b49913 · recipe Crate Fire Pop (evals/baselines/a2-20261209/runs/fire-002-r1/recipe.json)
+seed: 24817 (Math.random stubbed) · dt: 1/60 s · window: 0–0.667 s · steps: 40
+space: world, metres, Y-up; emitter fixed at the origin; sRGB 0–1 simulation colour and alpha, not final pixels
+limits:
+  - Final on-screen opacity, colour and size are not measured: texture, blend mode, stretched length and draw order act after the simulation.
+  - Random draws differ from the live preview (Math.random is stubbed here); the simulation rules and distributions are the same.
+  - Results depend on the time step (dt = 0.0166667 s); compare only runs with the same dt.
+effect: births 25, deaths 25, peak alive 25 @ 0.033 s, last death by 0.583 s, max extent 0.884 m @ 0.35 s [E02, E01]
+timeline (first birth, s): flash 0 → fire-puff 0.015 → sparks 0.025; effect peak 0.033 s; all dead by 0.583 s
+emitters:
+  - flash: additive billboard | births 1 (recipe burst [1,1]) | alive 0–0.133 s, peak 1 @ 0.017 s, at maxParticles 1 for 7 steps
+    motion: start 0 m/s, – upward; accel med [0, 0, 0] (declared gravity [0, 0, 0], checked E07); highest point above spawn med 0 m; at death 0 m/s
+    life: lifespan 0.13 s; by age: alpha 0.953→0.0684, size/startSize 1.1→1.62, visible (luma × alpha) 0.872→0.039; end visible med 0.0447 of peak
+    space: radial med 0 m, p95 0 m; max extent 0 m @ 0 s
+    conformance: 13/14 match [E03–E16]; E06 drag not testable: no moving particle was recorded on two consecutive steps
+    evidence: timing E20 · motion E18 · lifecycle E17 · spatial E19
+  - fire-puff: alpha billboard | births 16 (recipe burst [15,19]) | alive 0.015–0.483 s, peak 16 @ 0.017 s
+    motion: start 0.715–1.38 m/s (med 1.04), 38% upward; forces: gravity [0, 0.85, 0] + drag 2.7 m/s² against the velocity, both applied as declared (per-step checks E25, E24); highest point above spawn med 0 m (rising ones peak at age 0.335 s); at death 0–0.587 m/s (med 0.0793)
+    life: lifespan 0.285–0.459 s (med 0.367); 80% of deaths 0.307–0.448 s; by age: alpha 0.769→0.0538, size/startSize 0.809→1.2, visible (alpha) 0.769→0.0538; end visible med 0.0271 of peak
+    space: radial med 0.177 m, p95 0.299 m; max extent 0.329 m @ 0.433 s
+    conformance: 14/14 match [E21–E34]
+    evidence: timing E38 · motion E36 · lifecycle E35 · spatial E37
+  - sparks: additive stretched | births 8 (recipe burst [7,9]) | alive 0.025–0.583 s, peak 8 @ 0.033 s
+    motion: start 1.64–2.66 m/s (med 2.04), 100% upward; forces: gravity [0, -5.2, 0] + drag 1.4 m/s² against the velocity, both applied as declared (per-step checks E43, E42); highest point above spawn med 0.086 m (rising ones peak at age 0.242 s); at death 0.917–2.71 m/s (med 1.63)
+    life: lifespan 0.338–0.542 s (med 0.429); 80% of deaths 0.377–0.567 s; by age: alpha 0.965→0.138, size/startSize 0.986→0.351, visible (luma × alpha) 0.901→0.0621; end visible med 0.0228 of peak
+    space: radial med 0.352 m, p95 0.667 m; max extent 0.884 m @ 0.35 s
+    conformance: 14/14 match [E39–E52]
+    evidence: timing E56 · motion E54 · lifecycle E53 · spatial E55
+findings: none
+queries: npm run inspect -- <command> --run recipe-1c06e8b49913 ..., commands: emitter --id <emitter> [--sections timing,motion,lifecycle,spatial,conformance,config] · evidence --id E01 · events --emitter <emitter> --type death
+est. tokens: 866 of 1500
+dir: .inspector/runs/recipe-1c06e8b49913 (captured in 7 ms, removed 1 old run(s))

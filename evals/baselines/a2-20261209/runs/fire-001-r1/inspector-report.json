@@ -1,0 +1,953 @@
+{
+  "schema": "ps-inspector-report/1",
+  "run_id": "recipe-79c198fcb747",
+  "analyzer_version": "analyzers-ca8988ca7409",
+  "recipe": {
+    "name": "Cartoon Fireburst",
+    "path": "evals/baselines/a2-20261209/runs/fire-001-r1/recipe.json",
+    "schemaVersion": "0.1.0",
+    "sha256": "9c71f38c27e62ff5333dfd36b098a3601e40024f890e65ace1105a80ac5511b9"
+  },
+  "conditions": {
+    "seed": 136590427,
+    "seed_control": "recipe seed (engine generators + per-emitter randomSeed) + stubbed Math.random (mulberry32)",
+    "dt_s": 0.016666666666666666,
+    "steps": 159,
+    "window_s": [
+      0,
+      2.65
+    ],
+    "truncated": false,
+    "particle_stride": 1,
+    "space": "world, metres, Y-up; emitter fixed at the origin",
+    "colour_space": "sRGB 0–1 simulation colour and alpha, not final pixels",
+    "time_origin": "play(): t = 0 is the effect start; emitter startSec is relative to it"
+  },
+  "limitations": [
+    "Final on-screen opacity, colour and size are not measured: texture, blend mode, stretched length and draw order act after the simulation.",
+    "Random draws differ from the live preview (Math.random is stubbed here); the simulation rules and distributions are the same.",
+    "Results depend on the time step (dt = 0.0166667 s); compare only runs with the same dt."
+  ],
+  "adapter_issues": [],
+  "effect": {
+    "births": 91,
+    "deaths": 91,
+    "peak_alive": 83,
+    "peak_t_s": 0.333333,
+    "last_death_by_s": 2.18333,
+    "max_extent_m": 6.08477,
+    "max_extent_t_s": 0.85,
+    "timeline": [
+      {
+        "emitter": "impact_flash",
+        "first_birth_s": 0,
+        "peak_t_s": 0.0166667,
+        "last_death_by_s": 0.2
+      },
+      {
+        "emitter": "fireball_lobes",
+        "first_birth_s": 0.015,
+        "peak_t_s": 0.0166667,
+        "last_death_by_s": 0.833333
+      },
+      {
+        "emitter": "flame_tips",
+        "first_birth_s": 0.055,
+        "peak_t_s": 0.0666667,
+        "last_death_by_s": 0.566667
+      },
+      {
+        "emitter": "secondary_sparks",
+        "first_birth_s": 0.095,
+        "peak_t_s": 0.1,
+        "last_death_by_s": 0.866667
+      },
+      {
+        "emitter": "smoke_puffs",
+        "first_birth_s": 0.13,
+        "peak_t_s": 0.333333,
+        "last_death_by_s": 2.18333
+      },
+      {
+        "emitter": "rising_embers",
+        "first_birth_s": 0.26,
+        "peak_t_s": 0.583333,
+        "last_death_by_s": 1.53333
+      }
+    ],
+    "evidence": {
+      "timing": "E002",
+      "spatial": "E001"
+    }
+  },
+  "emitters": [
+    {
+      "id": "impact_flash",
+      "blend": "additive",
+      "render_mode": "billboard",
+      "declared": {
+        "start_s": 0,
+        "burst": [
+          1,
+          1
+        ],
+        "rate_per_s": null,
+        "lifetime_s": [
+          0.19,
+          0.19
+        ],
+        "speed_mps": [
+          0,
+          0
+        ],
+        "shape": "point",
+        "gravity": [
+          0,
+          0,
+          0
+        ],
+        "drag": 0,
+        "max_particles": 1
+      },
+      "timing": {
+        "births": 1,
+        "deaths": 1,
+        "first_birth_s": 0,
+        "last_birth_s": 0,
+        "last_death_by_s": 0.2,
+        "peak_alive": 1,
+        "peak_t_s": 0.0166667,
+        "alive_at_end": 0,
+        "saturated_steps": 11
+      },
+      "motion": {
+        "start_speed": {
+          "n": 1,
+          "min": 0,
+          "p5": 0,
+          "median": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "upward_fraction": null,
+        "acceleration_median": [
+          0,
+          0,
+          0
+        ],
+        "rise_m": 0,
+        "apex_age_s": null,
+        "speed_at_death": {
+          "n": 1,
+          "min": 0,
+          "p5": 0,
+          "median": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "displacement_m": 0,
+        "discontinuities": 0
+      },
+      "life": {
+        "lifespan_s": {
+          "n": 1,
+          "min": 0.19,
+          "p5": 0.19,
+          "median": 0.19,
+          "p95": 0.19,
+          "max": 0.19
+        },
+        "deaths_80pct_window_s": null,
+        "alpha_first_last": [
+          0.948102,
+          0.0249513
+        ],
+        "size_first_last": [
+          0.795311,
+          1.63496
+        ],
+        "visible_first_last": [
+          0.916597,
+          0.0117896
+        ],
+        "end_visible_ratio": {
+          "n": 1,
+          "min": 0.0128623,
+          "p5": 0.0128623,
+          "median": 0.0128623,
+          "p95": 0.0128623,
+          "max": 0.0128623
+        }
+      },
+      "space": {
+        "radial_m": {
+          "n": 11,
+          "min": 0,
+          "p5": 0,
+          "median": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "max_extent_m": 0,
+        "max_extent_t_s": 0
+      },
+      "conformance": {
+        "match": 13,
+        "mismatch": 0,
+        "not_testable": 1,
+        "evidence": [
+          "E003",
+          "E004",
+          "E005",
+          "E006",
+          "E007",
+          "E008",
+          "E009",
+          "E010",
+          "E011",
+          "E012",
+          "E013",
+          "E014",
+          "E015",
+          "E016"
+        ],
+        "off": [
+          {
+            "id": "E006",
+            "metric": "drag",
+            "verdict": "not_testable",
+            "why": "no moving particle was recorded on two consecutive steps"
+          }
+        ]
+      },
+      "evidence": {
+        "timing": "E020",
+        "motion": "E018",
+        "lifecycle": "E017",
+        "spatial": "E019",
+        "gravity": "E007",
+        "drag": "E006"
+      }
+    },
+    {
+      "id": "fireball_lobes",
+      "blend": "alpha",
+      "render_mode": "billboard",
+      "declared": {
+        "start_s": 0.015,
+        "burst": [
+          28,
+          34
+        ],
+        "rate_per_s": null,
+        "lifetime_s": [
+          0.52,
+          0.82
+        ],
+        "speed_mps": [
+          2.8,
+          5.3
+        ],
+        "shape": "sphere r 0.17 m",
+        "gravity": [
+          0,
+          2.1,
+          0
+        ],
+        "drag": 4.1,
+        "max_particles": 34
+      },
+      "timing": {
+        "births": 32,
+        "deaths": 32,
+        "first_birth_s": 0.015,
+        "last_birth_s": 0.015,
+        "last_death_by_s": 0.833333,
+        "peak_alive": 32,
+        "peak_t_s": 0.0166667,
+        "alive_at_end": 0,
+        "saturated_steps": 0
+      },
+      "motion": {
+        "start_speed": {
+          "n": 32,
+          "min": 2.92821,
+          "p5": 2.99835,
+          "median": 4.27903,
+          "p95": 5.16111,
+          "max": 5.22848
+        },
+        "upward_fraction": 0.53125,
+        "acceleration_median": [
+          -0.261775,
+          1.43277,
+          0.290094
+        ],
+        "rise_m": 0.361407,
+        "apex_age_s": 0.668333,
+        "speed_at_death": {
+          "n": 32,
+          "min": 0,
+          "p5": 0.0663049,
+          "median": 1.75415,
+          "p95": 3.43319,
+          "max": 3.63054
+        },
+        "displacement_m": 1.81836,
+        "discontinuities": 0
+      },
+      "life": {
+        "lifespan_s": {
+          "n": 32,
+          "min": 0.523646,
+          "p5": 0.538027,
+          "median": 0.639572,
+          "p95": 0.799895,
+          "max": 0.812537
+        },
+        "deaths_80pct_window_s": [
+          0.552401,
+          0.774237
+        ],
+        "alpha_first_last": [
+          0.871034,
+          0.102146
+        ],
+        "size_first_last": [
+          0.689677,
+          1.07282
+        ],
+        "visible_first_last": [
+          0.871034,
+          0.102146
+        ],
+        "end_visible_ratio": {
+          "n": 32,
+          "min": 0.000140331,
+          "p5": 0.00255096,
+          "median": 0.0199398,
+          "p95": 0.0427156,
+          "max": 0.0445035
+        }
+      },
+      "space": {
+        "radial_m": {
+          "n": 1280,
+          "min": 0.036852,
+          "p5": 0.214558,
+          "median": 1.05105,
+          "p95": 2.28741,
+          "max": 2.8269
+        },
+        "max_extent_m": 2.8269,
+        "max_extent_t_s": 0.816667
+      },
+      "conformance": {
+        "match": 14,
+        "mismatch": 0,
+        "not_testable": 0,
+        "evidence": [
+          "E021",
+          "E022",
+          "E023",
+          "E024",
+          "E025",
+          "E026",
+          "E027",
+          "E028",
+          "E029",
+          "E030",
+          "E031",
+          "E032",
+          "E033",
+          "E034"
+        ],
+        "off": []
+      },
+      "evidence": {
+        "timing": "E038",
+        "motion": "E036",
+        "lifecycle": "E035",
+        "spatial": "E037",
+        "gravity": "E025",
+        "drag": "E024"
+      }
+    },
+    {
+      "id": "flame_tips",
+      "blend": "additive",
+      "render_mode": "stretched",
+      "declared": {
+        "start_s": 0.055,
+        "burst": [
+          14,
+          19
+        ],
+        "rate_per_s": null,
+        "lifetime_s": [
+          0.28,
+          0.54
+        ],
+        "speed_mps": [
+          4.1,
+          6.5
+        ],
+        "shape": "hemisphere r 0.23 m",
+        "gravity": [
+          0,
+          2.8,
+          0
+        ],
+        "drag": 5,
+        "max_particles": 19
+      },
+      "timing": {
+        "births": 15,
+        "deaths": 15,
+        "first_birth_s": 0.055,
+        "last_birth_s": 0.055,
+        "last_death_by_s": 0.566667,
+        "peak_alive": 15,
+        "peak_t_s": 0.0666667,
+        "alive_at_end": 0,
+        "saturated_steps": 0
+      },
+      "motion": {
+        "start_speed": {
+          "n": 15,
+          "min": 4.1197,
+          "p5": 4.1336,
+          "median": 5.2316,
+          "p95": 6.37776,
+          "max": 6.40414
+        },
+        "upward_fraction": 1,
+        "acceleration_median": [
+          1.03588,
+          1.87166,
+          -2.88153
+        ],
+        "rise_m": 1.04504,
+        "apex_age_s": 0.411667,
+        "speed_at_death": {
+          "n": 15,
+          "min": 2.53461,
+          "p5": 2.85948,
+          "median": 3.99154,
+          "p95": 5.53186,
+          "max": 6.23148
+        },
+        "displacement_m": 1.78059,
+        "discontinuities": 0
+      },
+      "life": {
+        "lifespan_s": {
+          "n": 15,
+          "min": 0.2803,
+          "p5": 0.282928,
+          "median": 0.418694,
+          "p95": 0.484409,
+          "max": 0.504242
+        },
+        "deaths_80pct_window_s": [
+          0.377208,
+          0.559242
+        ],
+        "alpha_first_last": [
+          0.745101,
+          0.0668545
+        ],
+        "size_first_last": [
+          0.787081,
+          0.509908
+        ],
+        "visible_first_last": [
+          0.692149,
+          0.0287774
+        ],
+        "end_visible_ratio": {
+          "n": 15,
+          "min": 0.00120643,
+          "p5": 0.00190365,
+          "median": 0.0147063,
+          "p95": 0.0329201,
+          "max": 0.0343325
+        }
+      },
+      "space": {
+        "radial_m": {
+          "n": 349,
+          "min": 0.173446,
+          "p5": 0.294731,
+          "median": 1.12644,
+          "p95": 2.2043,
+          "max": 2.76152
+        },
+        "max_extent_m": 2.76152,
+        "max_extent_t_s": 0.516667
+      },
+      "conformance": {
+        "match": 14,
+        "mismatch": 0,
+        "not_testable": 0,
+        "evidence": [
+          "E039",
+          "E040",
+          "E041",
+          "E042",
+          "E043",
+          "E044",
+          "E045",
+          "E046",
+          "E047",
+          "E048",
+          "E049",
+          "E050",
+          "E051",
+          "E052"
+        ],
+        "off": []
+      },
+      "evidence": {
+        "timing": "E056",
+        "motion": "E054",
+        "lifecycle": "E053",
+        "spatial": "E055",
+        "gravity": "E043",
+        "drag": "E042"
+      }
+    },
+    {
+      "id": "secondary_sparks",
+      "blend": "additive",
+      "render_mode": "stretched",
+      "declared": {
+        "start_s": 0.095,
+        "burst": [
+          19,
+          25
+        ],
+        "rate_per_s": null,
+        "lifetime_s": [
+          0.34,
+          0.78
+        ],
+        "speed_mps": [
+          5.6,
+          9.4
+        ],
+        "shape": "hemisphere r 0.24 m",
+        "gravity": [
+          0,
+          -11.5,
+          0
+        ],
+        "drag": 3.2,
+        "max_particles": 25
+      },
+      "timing": {
+        "births": 19,
+        "deaths": 19,
+        "first_birth_s": 0.095,
+        "last_birth_s": 0.095,
+        "last_death_by_s": 0.866667,
+        "peak_alive": 19,
+        "peak_t_s": 0.1,
+        "alive_at_end": 0,
+        "saturated_steps": 0
+      },
+      "motion": {
+        "start_speed": {
+          "n": 19,
+          "min": 5.81311,
+          "p5": 5.91249,
+          "median": 7.93224,
+          "p95": 9.18965,
+          "max": 9.34289
+        },
+        "upward_fraction": 1,
+        "acceleration_median": [
+          -0.0770311,
+          -11.7116,
+          -1.11271
+        ],
+        "rise_m": 0.580291,
+        "apex_age_s": 0.321666,
+        "speed_at_death": {
+          "n": 19,
+          "min": 1.5894,
+          "p5": 1.67912,
+          "median": 5.63477,
+          "p95": 9.16097,
+          "max": 9.74599
+        },
+        "displacement_m": 3.1835,
+        "discontinuities": 0
+      },
+      "life": {
+        "lifespan_s": {
+          "n": 19,
+          "min": 0.363665,
+          "p5": 0.43975,
+          "median": 0.52033,
+          "p95": 0.725753,
+          "max": 0.767289
+        },
+        "deaths_80pct_window_s": [
+          0.543204,
+          0.775093
+        ],
+        "alpha_first_last": [
+          0.9665,
+          0.106098
+        ],
+        "size_first_last": [
+          0.982936,
+          0.249963
+        ],
+        "visible_first_last": [
+          0.908784,
+          0.0471701
+        ],
+        "end_visible_ratio": {
+          "n": 19,
+          "min": 0.000463746,
+          "p5": 0.000551002,
+          "median": 0.0203778,
+          "p95": 0.0275039,
+          "max": 0.0310528
+        }
+      },
+      "space": {
+        "radial_m": {
+          "n": 631,
+          "min": 0.098207,
+          "p5": 0.350572,
+          "median": 1.74951,
+          "p95": 4.24311,
+          "max": 6.08477
+        },
+        "max_extent_m": 6.08477,
+        "max_extent_t_s": 0.85
+      },
+      "conformance": {
+        "match": 14,
+        "mismatch": 0,
+        "not_testable": 0,
+        "evidence": [
+          "E057",
+          "E058",
+          "E059",
+          "E060",
+          "E061",
+          "E062",
+          "E063",
+          "E064",
+          "E065",
+          "E066",
+          "E067",
+          "E068",
+          "E069",
+          "E070"
+        ],
+        "off": []
+      },
+      "evidence": {
+        "timing": "E074",
+        "motion": "E072",
+        "lifecycle": "E071",
+        "spatial": "E073",
+        "gravity": "E061",
+        "drag": "E060"
+      }
+    },
+    {
+      "id": "rising_embers",
+      "blend": "additive",
+      "render_mode": "billboard",
+      "declared": {
+        "start_s": 0.22,
+        "burst": null,
+        "rate_per_s": 25,
+        "lifetime_s": [
+          0.54,
+          1.15
+        ],
+        "speed_mps": [
+          0.95,
+          2.3
+        ],
+        "shape": "cone 48° r 0.42 m",
+        "gravity": [
+          0,
+          0.45,
+          0
+        ],
+        "drag": 0.65,
+        "max_particles": 12
+      },
+      "timing": {
+        "births": 9,
+        "deaths": 9,
+        "first_birth_s": 0.26,
+        "last_birth_s": 0.58,
+        "last_death_by_s": 1.53333,
+        "peak_alive": 9,
+        "peak_t_s": 0.583333,
+        "alive_at_end": 0,
+        "saturated_steps": 0
+      },
+      "motion": {
+        "start_speed": {
+          "n": 9,
+          "min": 1.34014,
+          "p5": 1.36915,
+          "median": 1.73472,
+          "p95": 2.22823,
+          "max": 2.27724
+        },
+        "upward_fraction": 1,
+        "acceleration_median": [
+          0.59976,
+          -0.0438175,
+          0.0815984
+        ],
+        "rise_m": 1.05125,
+        "apex_age_s": 0.716667,
+        "speed_at_death": {
+          "n": 9,
+          "min": 0.653753,
+          "p5": 0.931652,
+          "median": 1.89835,
+          "p95": 2.47352,
+          "max": 2.65838
+        },
+        "displacement_m": 1.18027,
+        "discontinuities": 0
+      },
+      "life": {
+        "lifespan_s": {
+          "n": 9,
+          "min": 0.562998,
+          "p5": 0.563137,
+          "median": 0.721283,
+          "p95": 0.988668,
+          "max": 0.99007
+        },
+        "deaths_80pct_window_s": [
+          0.902998,
+          1.29207
+        ],
+        "alpha_first_last": [
+          0.39787,
+          0.0673431
+        ],
+        "size_first_last": [
+          0.786313,
+          0.266848
+        ],
+        "visible_first_last": [
+          0.321688,
+          0.0218761
+        ],
+        "end_visible_ratio": {
+          "n": 9,
+          "min": 0.0000412586,
+          "p5": 0.00128622,
+          "median": 0.00601339,
+          "p95": 0.0148079,
+          "max": 0.0156675
+        }
+      },
+      "space": {
+        "radial_m": {
+          "n": 398,
+          "min": 0.038261,
+          "p5": 0.265085,
+          "median": 0.810484,
+          "p95": 1.53302,
+          "max": 1.82031
+        },
+        "max_extent_m": 1.82031,
+        "max_extent_t_s": 1.01667
+      },
+      "conformance": {
+        "match": 14,
+        "mismatch": 0,
+        "not_testable": 0,
+        "evidence": [
+          "E075",
+          "E076",
+          "E077",
+          "E078",
+          "E079",
+          "E080",
+          "E081",
+          "E082",
+          "E083",
+          "E084",
+          "E085",
+          "E086",
+          "E087",
+          "E088"
+        ],
+        "off": []
+      },
+      "evidence": {
+        "timing": "E092",
+        "motion": "E090",
+        "lifecycle": "E089",
+        "spatial": "E091",
+        "gravity": "E078",
+        "drag": "E077"
+      }
+    },
+    {
+      "id": "smoke_puffs",
+      "blend": "alpha",
+      "render_mode": "billboard",
+      "declared": {
+        "start_s": 0.13,
+        "burst": [
+          9,
+          12
+        ],
+        "rate_per_s": 20,
+        "lifetime_s": [
+          1.15,
+          2.08
+        ],
+        "speed_mps": [
+          0.95,
+          2.35
+        ],
+        "shape": "hemisphere r 0.33 m",
+        "gravity": [
+          0,
+          0.72,
+          0
+        ],
+        "drag": 1.05,
+        "max_particles": 18
+      },
+      "timing": {
+        "births": 15,
+        "deaths": 15,
+        "first_birth_s": 0.13,
+        "last_birth_s": 0.33,
+        "last_death_by_s": 2.18333,
+        "peak_alive": 15,
+        "peak_t_s": 0.333333,
+        "alive_at_end": 0,
+        "saturated_steps": 0
+      },
+      "motion": {
+        "start_speed": {
+          "n": 15,
+          "min": 0.986035,
+          "p5": 1.01599,
+          "median": 1.79877,
+          "p95": 2.1196,
+          "max": 2.16068
+        },
+        "upward_fraction": 1,
+        "acceleration_median": [
+          0.0484103,
+          -0.106359,
+          -0.00402161
+        ],
+        "rise_m": 1.41543,
+        "apex_age_s": 1.45333,
+        "speed_at_death": {
+          "n": 15,
+          "min": 0.134947,
+          "p5": 0.139764,
+          "median": 1.17174,
+          "p95": 1.86097,
+          "max": 2.18944
+        },
+        "displacement_m": 1.66104,
+        "discontinuities": 0
+      },
+      "life": {
+        "lifespan_s": {
+          "n": 15,
+          "min": 1.18787,
+          "p5": 1.19632,
+          "median": 1.46798,
+          "p95": 1.97718,
+          "max": 2.03802
+        },
+        "deaths_80pct_window_s": [
+          1.44325,
+          2.16802
+        ],
+        "alpha_first_last": [
+          0.08428,
+          0.0174745
+        ],
+        "size_first_last": [
+          0.807049,
+          2.12866
+        ],
+        "visible_first_last": [
+          0.08428,
+          0.0174745
+        ],
+        "end_visible_ratio": {
+          "n": 15,
+          "min": 0.000707027,
+          "p5": 0.000967203,
+          "median": 0.00786377,
+          "p95": 0.0109436,
+          "max": 0.0117483
+        }
+      },
+      "space": {
+        "radial_m": {
+          "n": 1406,
+          "min": 0.180371,
+          "p5": 0.36851,
+          "median": 1.19259,
+          "p95": 2.82188,
+          "max": 3.98343
+        },
+        "max_extent_m": 3.98343,
+        "max_extent_t_s": 2.06667
+      },
+      "conformance": {
+        "match": 15,
+        "mismatch": 0,
+        "not_testable": 0,
+        "evidence": [
+          "E093",
+          "E094",
+          "E095",
+          "E096",
+          "E097",
+          "E098",
+          "E099",
+          "E100",
+          "E101",
+          "E102",
+          "E103",
+          "E104",
+          "E105",
+          "E106",
+          "E107"
+        ],
+        "off": []
+      },
+      "evidence": {
+        "timing": "E111",
+        "motion": "E109",
+        "lifecycle": "E108",
+        "spatial": "E110",
+        "gravity": "E097",
+        "drag": "E096"
+      }
+    }
+  ],
+  "findings": [],
+  "evidence_count": 111
+}

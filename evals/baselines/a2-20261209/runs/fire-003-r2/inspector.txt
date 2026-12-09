@@ -1,0 +1,23 @@
+schema: ps-inspector/2 · ps-inspector-report/1 · analyzers-ca8988ca7409
+run: recipe-6f6c8a967858 · recipe Boss Defeat Fireball (evals/baselines/a2-20261209/runs/fire-003-r2/recipe.json)
+seed: 472913 (Math.random stubbed) · dt: 1/60 s · window: 0–2.15 s · steps: 129
+space: world, metres, Y-up; emitter fixed at the origin; sRGB 0–1 simulation colour and alpha, not final pixels
+limits:
+  - Final on-screen opacity, colour and size are not measured: texture, blend mode, stretched length and draw order act after the simulation.
+  - Random draws differ from the live preview (Math.random is stubbed here); the simulation rules and distributions are the same.
+  - Results depend on the time step (dt = 0.0166667 s); compare only runs with the same dt.
+effect: births 239, deaths 239, peak alive 232 @ 0.317 s, last death by 2 s, max extent 26.1 m @ 1.117 s [E002, E001]
+timeline: 7 emitters, first births 0 s (impact_flash) to 0.25 s (rising_smoke); effect peak 0.317 s; all dead by 2 s
+emitters:
+  - impact_flash: additive | births 1 | 0–0.233 s | conformance 13/14 [E003–E016] (E006 drag not testable) | details: npm run inspect -- emitter --run recipe-6f6c8a967858 --id impact_flash
+  - fireball_lobes: alpha | births 29 | 0.025–1.1 s | conformance 14/14 [E021–E034] | details: npm run inspect -- emitter --run recipe-6f6c8a967858 --id fireball_lobes
+  - hot_inner_fire: additive | births 13 | 0.04–0.683 s | conformance 14/14 [E039–E052] | details: npm run inspect -- emitter --run recipe-6f6c8a967858 --id hot_inner_fire
+  - flying_sparks: additive | births 128 | 0.045–1.283 s | conformance 14/14 [E057–E070] | details: npm run inspect -- emitter --run recipe-6f6c8a967858 --id flying_sparks
+  - falling_embers: additive | births 27 | 0.14–1.683 s | conformance 14/15 [E075–E089] (E084 ratePerSec mismatch) | details: npm run inspect -- emitter --run recipe-6f6c8a967858 --id falling_embers
+  - expanding_smoke: alpha | births 25 | 0.14–2 s | conformance 14/14 [E094–E107] | details: npm run inspect -- emitter --run recipe-6f6c8a967858 --id expanding_smoke
+  - rising_smoke: alpha | births 16 | 0.25–1.95 s | conformance 15/15 [E112–E126] | details: npm run inspect -- emitter --run recipe-6f6c8a967858 --id rising_smoke
+findings:
+  - A01 R1 high · falling_embers · 0.14–0.38 s · ratePerSec: observed {"births":7,"expected":8.16,"per_sec":29.1667} · evidence E084 · next: npm run inspect -- emitter --run recipe-6f6c8a967858 --id falling_embers --sections conformance
+queries: npm run inspect -- <command> --run recipe-6f6c8a967858 ..., commands: emitter --id <emitter> · evidence --id E01 · events --emitter <emitter> --type death
+est. tokens: 671 of 1500
+dir: .inspector/runs/recipe-6f6c8a967858 (captured in 43 ms, removed 1 old run(s))

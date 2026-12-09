@@ -1,0 +1,33 @@
+schema: ps-inspector/2 · ps-inspector-report/1 · analyzers-ca8988ca7409
+run: recipe-a991910e8f0d · recipe Honeyflame Pop (evals/baselines/a2-20261209/runs/fire-010-r2/recipe.json)
+seed: 41729 (Math.random stubbed) · dt: 1/60 s · window: 0–1.1 s · steps: 66
+space: world, metres, Y-up; emitter fixed at the origin; sRGB 0–1 simulation colour and alpha, not final pixels
+limits:
+  - Final on-screen opacity, colour and size are not measured: texture, blend mode, stretched length and draw order act after the simulation.
+  - Random draws differ from the live preview (Math.random is stubbed here); the simulation rules and distributions are the same.
+  - Results depend on the time step (dt = 0.0166667 s); compare only runs with the same dt.
+effect: births 25, deaths 25, peak alive 25 @ 0.1 s, last death by 0.967 s, max extent 0.841 m @ 0.85 s [E02, E01]
+timeline (first birth, s): amber_halo 0 → flame_puffs 0.02 → floating_embers 0.09; effect peak 0.1 s; all dead by 0.967 s
+emitters:
+  - amber_halo: alpha billboard | births 4 (recipe burst [4,5]) | alive 0–0.6 s, peak 4 @ 0.017 s
+    motion: start 0.141–0.299 m/s (med 0.258), 100% upward; forces: gravity [0, 0.25, 0] + drag 0.18 m/s² against the velocity, both applied as declared (per-step checks E07, E06); highest point above spawn med 0.0393 m (rising ones peak at age 0.533 s); at death 0.128–0.237 m/s (med 0.223)
+    life: lifespan 0.523–0.589 s (med 0.543); by age: alpha 0.118→0.00973, size/startSize 0.623→1.2, visible (alpha) 0.118→0.00973; end visible med 0.0126 of peak
+    space: radial med 0.121 m, p95 0.179 m; max extent 0.201 m @ 0.517 s
+    conformance: 14/14 match [E03–E16]
+    evidence: timing E20 · motion E18 · lifecycle E17 · spatial E19
+  - flame_puffs: alpha billboard | births 13 (recipe burst [12,15]) | alive 0.02–0.7 s, peak 13 @ 0.033 s
+    motion: start 0.475–1 m/s (med 0.706), 100% upward; forces: gravity [0, 0.55, 0] + drag 0.48 m/s² against the velocity, both applied as declared (per-step checks E25, E24); highest point above spawn med 0.172 m (rising ones peak at age 0.58 s); at death 0.213–0.975 m/s (med 0.691)
+    life: lifespan 0.436–0.669 s (med 0.594); 80% of deaths 0.469–0.664 s; by age: alpha 0.476→0.0276, size/startSize 0.658→0.505, visible (alpha) 0.476→0.0276; end visible med 0.00961 of peak
+    space: radial med 0.186 m, p95 0.449 m; max extent 0.627 m @ 0.65 s
+    conformance: 14/14 match [E21–E34]
+    evidence: timing E38 · motion E36 · lifecycle E35 · spatial E37
+  - floating_embers: alpha billboard | births 8 (recipe burst [6,9]) | alive 0.09–0.967 s, peak 8 @ 0.1 s
+    motion: start 0.64–1.13 m/s (med 0.75), 100% upward; forces: gravity [0, 0.32, 0] + drag 0.52 m/s² against the velocity, both applied as declared (per-step checks E43, E42); highest point above spawn med 0.238 m (rising ones peak at age 0.702 s); at death 0.353–1.04 m/s (med 0.68)
+    life: lifespan 0.589–0.875 s (med 0.713); 80% of deaths 0.679–0.93 s; by age: alpha 0.259→0.0271, size/startSize 0.814→0.321, visible (alpha) 0.259→0.0271; end visible med 0.0125 of peak
+    space: radial med 0.33 m, p95 0.655 m; max extent 0.841 m @ 0.85 s
+    conformance: 14/14 match [E39–E52]
+    evidence: timing E56 · motion E54 · lifecycle E53 · spatial E55
+findings: none
+queries: npm run inspect -- <command> --run recipe-a991910e8f0d ..., commands: emitter --id <emitter> [--sections timing,motion,lifecycle,spatial,conformance,config] · evidence --id E01 · events --emitter <emitter> --type death
+est. tokens: 884 of 1500
+dir: .inspector/runs/recipe-a991910e8f0d (captured in 10 ms, removed 1 old run(s))

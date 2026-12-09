@@ -1,0 +1,39 @@
+schema: ps-inspector/2 · ps-inspector-report/1 · analyzers-ca8988ca7409
+run: recipe-b5386499700a · recipe Fireburst (40-Particle Cap) (evals/baselines/a2-20261209/runs/fire-008-r1/recipe.json)
+seed: 18473 (Math.random stubbed) · dt: 1/60 s · window: 0–1.333 s · steps: 80
+space: world, metres, Y-up; emitter fixed at the origin; sRGB 0–1 simulation colour and alpha, not final pixels
+limits:
+  - Final on-screen opacity, colour and size are not measured: texture, blend mode, stretched length and draw order act after the simulation.
+  - Random draws differ from the live preview (Math.random is stubbed here); the simulation rules and distributions are the same.
+  - Results depend on the time step (dt = 0.0166667 s); compare only runs with the same dt.
+effect: births 40, deaths 40, peak alive 40 @ 0.067 s, last death by 1.233 s, max extent 5.09 m @ 0.783 s [E02, E01]
+timeline (first birth, s): flash 0 → fireball 0.016 → sparks 0.032 → smoke 0.065; effect peak 0.067 s; all dead by 1.233 s
+emitters:
+  - flash: additive billboard | births 4 (recipe burst [4,4]) | alive 0–0.117 s, peak 4 @ 0.017 s, at maxParticles 4 for 5 steps
+    motion: start 0.407–1.74 m/s (med 1.06), 25% upward; accel med [0, 0, 0] (declared gravity [0, 0, 0], checked E07); highest point above spawn med 0 m (rising ones peak at age 0.1 s); at death 0.407–1.74 m/s (med 1.06)
+    life: lifespan 0.0894–0.114 s (med 0.0956); by age: alpha 1→0.051, size/startSize 1.15→2.04, visible (luma × alpha) 0.92→0.0305; end visible med 0.0364 of peak
+    space: radial med 0.123 m, p95 0.208 m; max extent 0.213 m @ 0.1 s
+    conformance: 14/14 match [E03–E16]
+    evidence: timing E20 · motion E18 · lifecycle E17 · spatial E19
+  - fireball: alpha billboard | births 12 (recipe burst [12,12]) | alive 0.016–0.617 s, peak 12 @ 0.017 s, at maxParticles 12 for 26 steps
+    motion: start 1.32–3.48 m/s (med 2.46), 25% upward; forces: gravity [0, 2.1, 0] + drag 3.2 m/s² against the velocity, both applied as declared (per-step checks E25, E24); highest point above spawn med 0.0141 m (rising ones peak at age 0.517 s); at death 0–2.63 m/s (med 0.745)
+    life: lifespan 0.421–0.6 s (med 0.524); 80% of deaths 0.459–0.578 s; by age: alpha 0.814→0.0758, size/startSize 0.808→0.94, visible (alpha) 0.814→0.0758; end visible med 0.0282 of peak
+    space: radial med 0.445 m, p95 1.26 m; max extent 1.65 m @ 0.55 s
+    conformance: 14/14 match [E21–E34]
+    evidence: timing E38 · motion E36 · lifecycle E35 · spatial E37
+  - smoke: alpha billboard | births 8 (recipe burst [8,8]) | alive 0.065–1.233 s, peak 8 @ 0.067 s, at maxParticles 8 for 50 steps
+    motion: start 0.732–1.58 m/s (med 1.27), 100% upward; forces: gravity [0, 0.65, 0] + drag 0.85 m/s² against the velocity, both applied as declared (per-step checks E43, E42); highest point above spawn med 0.792 m (rising ones peak at age 1.027 s); at death 0.494–1.21 m/s (med 0.868)
+    life: lifespan 0.823–1.16 s (med 1.03); 80% of deaths 0.969–1.226 s; by age: alpha 0.0806→0.0364, size/startSize 0.693→1.8, visible (alpha) 0.0806→0.0364; end visible med 0.0095 of peak
+    space: radial med 0.68 m, p95 1.22 m; max extent 1.58 m @ 1.083 s
+    conformance: 14/14 match [E39–E52]
+    evidence: timing E56 · motion E54 · lifecycle E53 · spatial E55
+  - sparks: additive stretched | births 16 (recipe burst [16,16]) | alive 0.032–0.867 s, peak 16 @ 0.033 s, at maxParticles 16 for 21 steps
+    motion: start 3.86–6.94 m/s (med 5.03), 100% upward; forces: gravity [0, -9.2, 0] + drag 1.1 m/s² against the velocity, both applied as declared (per-step checks E61, E60); highest point above spawn med 0.0431 m (rising ones peak at age 0.101 s); at death 4.89–7.98 m/s (med 6.52)
+    life: lifespan 0.346–0.834 s (med 0.513); 80% of deaths 0.414–0.814 s; by age: alpha 1→0.115, size/startSize 0.979→0.226, visible (luma × alpha) 0.937→0.0357; end visible med 0.0124 of peak
+    space: radial med 1.45 m, p95 3.51 m; max extent 5.09 m @ 0.783 s
+    conformance: 14/14 match [E57–E70]
+    evidence: timing E74 · motion E72 · lifecycle E71 · spatial E73
+findings: none
+queries: npm run inspect -- <command> --run recipe-b5386499700a ..., commands: emitter --id <emitter> [--sections timing,motion,lifecycle,spatial,conformance,config] · evidence --id E01 · events --emitter <emitter> --type death
+est. tokens: 1090 of 1500
+dir: .inspector/runs/recipe-b5386499700a (captured in 11 ms, removed 1 old run(s))

@@ -1,11 +1,14 @@
 // Baseline: every case in evals/cases/index.json × N repeats through one variant, with the same settings.
 //   npm run baseline -- --id a-20261208 [--variant A] [--repeats 2] [--concurrency 3] [--cases fire-002,fire-003]
 // Writes evals/baselines/<id>/: baseline.json (conditions, written first), runs/<case>-r<n>/ (see run.ts),
-// summary.json and summary.md (validity, run facts, the cases' hard limits on the inspector capture, findings).
+// summary.json and summary.md (validity, run facts, the cases' hard limits on the inspector capture, findings, static
+// warnings W1–W7 from src/recipe-warnings.ts).
 // A baseline is never overwritten: an existing <id> is refused. Previews: /?recipe=runs/<id>/<case>-r<n>.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ParticleRecipe } from "../recipe";
+import { recipeWarnings } from "../recipe-warnings";
 import { ROOT, SCHEMA, SETTINGS, VARIANTS, rel, runGeneration, sha256 } from "./run";
 
 interface CaseEntry {
@@ -89,6 +92,7 @@ async function main(): Promise<number> {
             const checks: Record<string, boolean | null> = {};
             if (c.checks?.maxAlive !== undefined) checks.maxAlive = e ? e.peak_alive <= c.checks.maxAlive : null;
             if (c.checks?.endSec) checks.endSec = e ? e.last_death_by_s >= c.checks.endSec[0] && e.last_death_by_s <= c.checks.endSec[1] : null;
+            const recipe = manifest.result.valid ? (JSON.parse(readFileSync(join(runDir, "recipe.json"), "utf8")) as ParticleRecipe) : null;
             const usage = manifest.result.usage as { output_tokens?: number; input_tokens?: number } | null;
             rows.push({
                 run: name,
@@ -102,11 +106,12 @@ async function main(): Promise<number> {
                 inputTokens: usage?.input_tokens ?? null,
                 outputTokens: usage?.output_tokens ?? null,
                 toolCalls: manifest.result.toolCalls,
-                emitters: manifest.result.valid ? (JSON.parse(readFileSync(join(runDir, "recipe.json"), "utf8")).emitters as unknown[]).length : null,
+                emitters: recipe ? recipe.emitters.length : null,
                 peakAlive: e?.peak_alive ?? null,
                 endSec: e?.last_death_by_s ?? null,
                 checks,
                 findings: (findings as { rule: string; emitter_ids: string[] }[]).map((f) => `${f.rule} ${f.emitter_ids.join(",")}`),
+                warnings: recipe ? recipeWarnings(recipe, c.checks).map((w) => `${w.rule} ${w.emitter_ids.join(",")}`.trim()) : [],
                 preview: manifest.previewName,
             });
         } catch (err) {
@@ -127,6 +132,7 @@ async function main(): Promise<number> {
         medianOutputTokens: median(rows.filter((r) => typeof r.outputTokens === "number").map((r) => r.outputTokens as number)),
         checks: { passed: checkResults.filter((x) => x === true).length, failed: checkResults.filter((x) => x === false).length, untested: checkResults.filter((x) => x === null).length },
         runsWithFindings: rows.filter((r) => ((r.findings as unknown[]) ?? []).length > 0).length,
+        runsWithWarnings: rows.filter((r) => ((r.warnings as unknown[]) ?? []).length > 0).length,
     };
     writeFileSync(join(dir, "summary.json"), JSON.stringify({ totals, rows }, null, 2) + "\n");
 
@@ -136,18 +142,18 @@ async function main(): Promise<number> {
         "",
         `Variant ${variant}, ${SETTINGS.model} (${SETTINGS.reasoningEffort}), ${conditions.codexVersion}, ${cases.length} cases × ${repeats}. Conditions: \`baseline.json\`.`,
         "",
-        `Valid ${totals.valid}/${totals.runs} · harness errors ${totals.harnessErrors} · runs with tool calls ${totals.toolCallRuns} · median latency ${totals.medianLatencyS} s · median output tokens ${totals.medianOutputTokens} · case limits passed ${totals.checks.passed}, failed ${totals.checks.failed} · runs with inspector findings ${totals.runsWithFindings}`,
+        `Valid ${totals.valid}/${totals.runs} · harness errors ${totals.harnessErrors} · runs with tool calls ${totals.toolCallRuns} · median latency ${totals.medianLatencyS} s · median output tokens ${totals.medianOutputTokens} · case limits passed ${totals.checks.passed}, failed ${totals.checks.failed} · runs with inspector findings ${totals.runsWithFindings} · runs with static warnings ${totals.runsWithWarnings}`,
         "",
-        "| run | split | valid | latency s | out tokens | tools | layers | peak alive | end s | limits | findings |",
-        "|---|---|---|---:|---:|---:|---:|---:|---:|---|---|",
+        "| run | split | valid | latency s | out tokens | tools | layers | peak alive | end s | limits | findings | warnings |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---|---|---|",
         ...rows.map((r) =>
             r.harnessError
-                ? `| ${r.run} | ${r.split} | harness error: ${r.harnessError} | | | | | | | | |`
+                ? `| ${r.run} | ${r.split} | harness error: ${r.harnessError} | | | | | | | | | |`
                 : `| ${r.run} | ${r.split} | ${r.valid ? "yes" : `no (${r.parseError ?? `${r.errors} errors`})`} | ${cell(r.latencyS)} | ${cell(r.outputTokens)} | ${cell(r.toolCalls)} | ${cell(r.emitters)} | ${cell(r.peakAlive)} | ${cell(r.endSec)} | ${
                       Object.entries(r.checks as Record<string, boolean | null>)
                           .map(([k, v]) => `${k} ${v === null ? "?" : v ? "pass" : "FAIL"}`)
                           .join(", ") || "–"
-                  } | ${(r.findings as string[]).join("; ") || "–"} |`
+                  } | ${(r.findings as string[]).join("; ") || "–"} | ${(r.warnings as string[]).join("; ") || "–"} |`
         ),
         "",
     ].join("\n");

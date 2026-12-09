@@ -70,6 +70,18 @@ const TEXTURES: TextureId[] = ["soft", "default"];
 /** Unity gradients hold at most 8 colour keys and 8 alpha keys. */
 const MAX_GRADIENT_KEYS = 8;
 const MAX_PARTICLES = 20000;
+/** Allowed keys per object (G1): the format has no extension fields, so a misspelt optional field is an error. */
+const KEYS = {
+    recipe: ["schemaVersion", "name", "seed", "durationSec", "emitters"],
+    emitter: [
+        "id", "startSec", "durationSec", "burst", "ratePerSec", "lifetimeSec", "speedMps", "shape", "gravityMps2", "drag", "noise",
+        "startSize", "sizeCurve", "startRotationDeg", "angularVelocityDeg", "colorGradient", "opacityCurve", "render", "maxParticles",
+    ],
+    burst: ["count"],
+    shape: ["type", "radius", "angleDeg"],
+    noise: ["strength", "frequency"],
+    render: ["mode", "lengthScale", "blend", "texture", "sortOrder"],
+};
 
 /**
  * Minimal structural and semantic check. A recipe with errors must not be rendered.
@@ -118,6 +130,22 @@ export function checkRecipe(input: unknown): RecipeError[] {
             }
             value(k[1], `${path}[${i}][1]`);
         });
+        const first = v[0], end = v[v.length - 1];
+        if (v.length >= 2 && Array.isArray(first) && Array.isArray(end)) {
+            if (first[0] !== 0) {
+                fail(`${path}[0][0]`, "a curve with two or more keys starts at time 0");
+            }
+            if (end[0] !== 1) {
+                fail(`${path}[${v.length - 1}][0]`, "a curve with two or more keys ends at time 1");
+            }
+        }
+    };
+    const known = (v: Record<string, unknown>, path: string, allowed: string[]) => {
+        for (const k of Object.keys(v)) {
+            if (!allowed.includes(k)) {
+                fail(path ? `${path}.${k}` : k, "unknown field");
+            }
+        }
     };
     const oneOf = <T extends string>(v: unknown, path: string, allowed: T[]) => {
         if (!allowed.includes(v as T)) {
@@ -128,6 +156,7 @@ export function checkRecipe(input: unknown): RecipeError[] {
     if (!isObj(input)) {
         return [{ path: "", message: "recipe must be an object" }];
     }
+    known(input, "", KEYS.recipe);
     if (input.schemaVersion !== RECIPE_SCHEMA_VERSION) {
         fail("schemaVersion", `must be "${RECIPE_SCHEMA_VERSION}"`);
     }
@@ -146,6 +175,7 @@ export function checkRecipe(input: unknown): RecipeError[] {
         if (!isObj(e)) {
             return fail(p, "must be an object");
         }
+        known(e, p, KEYS.emitter);
         if (typeof e.id !== "string" || !/^[a-z0-9][a-z0-9_-]*$/.test(e.id)) {
             fail(`${p}.id`, "must be a slug (a-z, 0-9, _ -)");
         } else if (ids.has(e.id)) {
@@ -164,6 +194,7 @@ export function checkRecipe(input: unknown): RecipeError[] {
             if (!isObj(e.burst)) {
                 fail(`${p}.burst`, "must be { count: [min, max] }");
             } else {
+                known(e.burst, `${p}.burst`, KEYS.burst);
                 range(e.burst.count, `${p}.burst.count`, 0, MAX_PARTICLES);
             }
         }
@@ -175,9 +206,14 @@ export function checkRecipe(input: unknown): RecipeError[] {
         if (!isObj(e.shape)) {
             fail(`${p}.shape`, "must be an object");
         } else {
+            known(e.shape, `${p}.shape`, KEYS.shape);
             oneOf(e.shape.type, `${p}.shape.type`, SHAPES);
             num(e.shape.radius, `${p}.shape.radius`, 0, 1000);
-            if (e.shape.angleDeg !== undefined) {
+            if (e.shape.type === "cone" && e.shape.angleDeg === undefined) {
+                fail(`${p}.shape.angleDeg`, "a cone needs angleDeg"); // G2: no hidden engine default
+            } else if (e.shape.type !== "cone" && e.shape.angleDeg !== undefined) {
+                fail(`${p}.shape.angleDeg`, "only a cone has angleDeg"); // G3
+            } else if (e.shape.angleDeg !== undefined) {
                 num(e.shape.angleDeg, `${p}.shape.angleDeg`, 0, 90);
             }
         }
@@ -193,6 +229,7 @@ export function checkRecipe(input: unknown): RecipeError[] {
             if (!isObj(e.noise)) {
                 fail(`${p}.noise`, "must be { strength, frequency }");
             } else {
+                known(e.noise, `${p}.noise`, KEYS.noise);
                 num(e.noise.strength, `${p}.noise.strength`, 0, 100);
                 num(e.noise.frequency, `${p}.noise.frequency`, 0, 100);
             }
@@ -219,11 +256,17 @@ export function checkRecipe(input: unknown): RecipeError[] {
         if (!isObj(e.render)) {
             fail(`${p}.render`, "must be an object");
         } else {
+            known(e.render, `${p}.render`, KEYS.render);
             oneOf(e.render.mode, `${p}.render.mode`, MODES);
             oneOf(e.render.blend, `${p}.render.blend`, BLENDS);
             oneOf(e.render.texture, `${p}.render.texture`, TEXTURES);
-            if (e.render.lengthScale !== undefined) {
-                num(e.render.lengthScale, `${p}.render.lengthScale`, 0, 100);
+            if (e.render.mode === "stretched" && e.render.lengthScale === undefined) {
+                fail(`${p}.render.lengthScale`, "stretched needs lengthScale > 0 (a multiple of the particle size)"); // G4
+            } else if (e.render.lengthScale !== undefined) {
+                const length = e.render.lengthScale;
+                if (num(length, `${p}.render.lengthScale`, 0, 100) && e.render.mode === "stretched" && (length as number) <= 0) {
+                    fail(`${p}.render.lengthScale`, "stretched needs lengthScale > 0"); // G4
+                }
             }
             if (e.render.sortOrder !== undefined) {
                 num(e.render.sortOrder, `${p}.render.sortOrder`, -32768, 32767);
