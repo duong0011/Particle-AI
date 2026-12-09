@@ -1,0 +1,157 @@
+[
+  {
+    "run": "fire-001-r1",
+    "valid": true,
+    "scores": {
+      "intent": 3,
+      "timing": 4,
+      "motion": 4,
+      "hierarchy": 3,
+      "color": 4,
+      "polish": 3
+    },
+    "weighted": 3.5,
+    "problems": [
+      {
+        "what": "The expanded fire reads as separate glowing beads, weakening the cartoon fire silhouette.",
+        "pointer": "/emitters/1/render/texture",
+        "support": "hypothesis"
+      },
+      {
+        "what": "Secondary streaks are hard to pick out against the fire at peak expansion.",
+        "pointer": "/emitters/4/startSize",
+        "support": "hypothesis"
+      }
+    ]
+  },
+  {
+    "run": "fire-001-r2",
+    "valid": true,
+    "scores": {
+      "intent": 3,
+      "timing": 3,
+      "motion": 4,
+      "hierarchy": 4,
+      "color": 4,
+      "polish": 4
+    },
+    "weighted": 3.55,
+    "problems": [
+      {
+        "what": "The opening flash starts as a small soft point and gains punch only when the main burst joins it.",
+        "pointer": "/emitters/0/sizeCurve",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "The expanding lobes form a broken ring of similarly soft discs.",
+        "pointer": "/emitters/1/render/texture",
+        "support": "hypothesis"
+      }
+    ]
+  },
+  {
+    "run": "fire-002-r1",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 5,
+      "motion": 4,
+      "hierarchy": 4,
+      "color": 4,
+      "polish": 4
+    },
+    "weighted": 4.2,
+    "problems": [
+      {
+        "what": "The compact puff breaks into discrete, round orange lights in its final readable beat.",
+        "pointer": "/emitters/1/render/texture",
+        "support": "hypothesis"
+      }
+    ]
+  },
+  {
+    "run": "fire-002-r2",
+    "valid": true,
+    "scores": {
+      "intent": 4,
+      "timing": 4,
+      "motion": 3,
+      "hierarchy": 4,
+      "color": 4,
+      "polish": 4
+    },
+    "weighted": 3.8,
+    "problems": [
+      {
+        "what": "The earliest bright frame already contains a scalloped puff, softening the separation between the bright pop and the fire.",
+        "pointer": "/emitters/1/startSec",
+        "support": "frames+inspector"
+      },
+      {
+        "what": "Late spark travel makes the whole effect wide around the nearly stationary puff.",
+        "pointer": "/emitters/2/drag",
+        "support": "frames+inspector"
+      }
+    ]
+  },
+  {
+    "run": "fire-003-r1",
+    "valid": true,
+    "scores": {
+      "intent": 3,
+      "timing": 3,
+      "motion": 4,
+      "hierarchy": 3,
+      "color": 4,
+      "polish": 3
+    },
+    "weighted": 3.3,
+    "problems": [
+      {
+        "what": "Many far-traveling sparks render as barely visible hairlines.",
+        "pointer": "/emitters/3/startSize",
+        "support": "hypothesis"
+      },
+      {
+        "what": "The boss flash occupies a small bright footprint within its soft halo.",
+        "pointer": "/emitters/0/startSize",
+        "support": "hypothesis"
+      },
+      {
+        "what": "The smoke breaks into wisps and is almost gone visually by 1.8 s.",
+        "pointer": "/emitters/5/opacityCurve",
+        "support": "frames+inspector"
+      }
+    ]
+  },
+  {
+    "run": "fire-003-r2",
+    "valid": true,
+    "scores": {
+      "intent": 3,
+      "timing": 4,
+      "motion": 3,
+      "hierarchy": 3,
+      "color": 4,
+      "polish": 4
+    },
+    "weighted": 3.4,
+    "problems": [
+      {
+        "what": "The requested long-range spark spray reads as faint narrow rays around the fireball.",
+        "pointer": "/emitters/4/startSize",
+        "support": "hypothesis"
+      },
+      {
+        "what": "The initial flash reads as a small, pale glow for a boss defeat.",
+        "pointer": "/emitters/0/sizeCurve",
+        "support": "hypothesis"
+      },
+      {
+        "what": "The fireball expands but has little visible rolling shape.",
+        "pointer": "/emitters/3/render/texture",
+        "support": "hypothesis"
+      }
+    ]
+  }
+]

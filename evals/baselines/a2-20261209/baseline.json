@@ -1,0 +1,148 @@
+{
+  "id": "a2-20261209",
+  "createdAt": "2026-12-09T02:37:09.567Z",
+  "variant": "A",
+  "repeats": 2,
+  "settings": {
+    "runtime": "codex-cli",
+    "model": "gpt-6.2-sol",
+    "reasoningEffort": "medium",
+    "sandbox": "read-only",
+    "timeoutMs": 900000
+  },
+  "codexVersion": "codex-cli 0.170.0",
+  "context": [
+    {
+      "path": "src/harness/contract.md",
+      "sha256": "9ac547c6bb103d534ed5cee2ab322714f0221cea50a5097e1e32bbf5a6d6ec02"
+    }
+  ],
+  "schema": {
+    "path": "schemas/particle-recipe.schema.json",
+    "sha256": "111c84811f65bbd9031059320ef13ee80f6f846fbb4edb7db6985abc3db2edf8"
+  },
+  "rubric": {
+    "path": "evals/rubric.md",
+    "sha256": "d40239e3a939a4677b44bdb5365f61a9370637fbcaefe03359b318d8b48a08eb"
+  },
+  "git": {
+    "head": "d57fe82f7a3ec7e39a697a189953a95862235e37",
+    "dirty": true
+  },
+  "cases": [
+    {
+      "id": "fire-001",
+      "split": "dev",
+      "varies": "plan example",
+      "path": "evals/cases/fire-001.md",
+      "sha256": "2ab92fd81e88f7d429a221afd5cffa76b58e44b8926fe98400f87e31d231bccb"
+    },
+    {
+      "id": "fire-002",
+      "split": "dev",
+      "varies": "small scale, budget",
+      "checks": {
+        "maxAlive": 60
+      },
+      "path": "evals/cases/fire-002.md",
+      "sha256": "f728b0d33ea7f04a7fdbca28ff3454f541b677adaeaa695700aa292976230aa5"
+    },
+    {
+      "id": "fire-003",
+      "split": "holdout",
+      "varies": "large scale, duration",
+      "checks": {
+        "endSec": [
+          1.5,
+          2.6
+        ]
+      },
+      "path": "evals/cases/fire-003.md",
+      "sha256": "fa172cca3312d49f8ff9494727838456923b51ce4ffc2bec8ebcd1709a4e5bd2"
+    },
+    {
+      "id": "fire-004",
+      "split": "dev",
+      "varies": "palette (toxic green)",
+      "path": "evals/cases/fire-004.md",
+      "sha256": "8fe7ef1deaa4690f3e96173278f721e4cc4b1102f8ee483fdd0f48f45283c2a7"
+    },
+    {
+      "id": "fire-005",
+      "split": "dev",
+      "varies": "very short",
+      "checks": {
+        "endSec": [
+          0,
+          0.6
+        ]
+      },
+      "path": "evals/cases/fire-005.md",
+      "sha256": "845b6c57a4297ef2c56b0bcea1c9d059d1e51a3f3fc7e0bfd8a1cede136714a9"
+    },
+    {
+      "id": "fire-006",
+      "split": "holdout",
+      "varies": "long, embers",
+      "checks": {
+        "endSec": [
+          2.4,
+          3.6
+        ]
+      },
+      "path": "evals/cases/fire-006.md",
+      "sha256": "2bdba6863dc7e5339495b1ffb38f2896a25795179587cdaa59d9a88df75bef86"
+    },
+    {
+      "id": "fire-007",
+      "split": "dev",
+      "varies": "style (anime)",
+      "path": "evals/cases/fire-007.md",
+      "sha256": "d9f44eac628691cf5984438e995ebd89cb80c1d430f92067d824d729874d3a06"
+    },
+    {
+      "id": "fire-008",
+      "split": "dev",
+      "varies": "hard particle budget",
+      "checks": {
+        "maxAlive": 40
+      },
+      "path": "evals/cases/fire-008.md",
+      "sha256": "1739d7704bb62a91e5943f3bbfddb9a40214a70e963695d3285f04c965a31a97"
+    },
+    {
+      "id": "fire-009",
+      "split": "holdout",
+      "varies": "ground burst, direction",
+      "path": "evals/cases/fire-009.md",
+      "sha256": "80b685c55b3e1083a904d73b20e9f9f43169f9bfa551869e984180b30b6a3b85"
+    },
+    {
+      "id": "fire-010",
+      "split": "dev",
+      "varies": "soft, no flash",
+      "checks": {
+        "endSec": [
+          0.6,
+          1.4
+        ]
+      },
+      "path": "evals/cases/fire-010.md",
+      "sha256": "41081d9970b1fe80a9a558521cbefa6c67ae7621776ce770c6d30822110d5c96"
+    },
+    {
+      "id": "fire-011",
+      "split": "holdout",
+      "varies": "palette (gold)",
+      "path": "evals/cases/fire-011.md",
+      "sha256": "d2924c52317d1f6cb0221aecb1919bfca0987adb200831e5980bb39387124ec8"
+    },
+    {
+      "id": "fire-012",
+      "split": "dev",
+      "varies": "smoke-heavy",
+      "path": "evals/cases/fire-012.md",
+      "sha256": "6b15a1493e1f0938dd633d08934e8f3be6000e5dc64b7b2fa7f84b97d648efcb"
+    }
+  ]
+}

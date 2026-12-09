@@ -9,9 +9,14 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "inspect": "tsx src/inspector/node/cli.ts",
-    "test": "tsx --test src/inspector/tests/*.test.ts",
+    "test": "tsx --test src/inspector/tests/*.test.ts src/tests/*.test.ts",
     "generate": "tsx src/harness/generate.ts",
-    "screenshot": "tsx src/harness/screenshot.ts"
+    "screenshot": "tsx src/harness/screenshot.ts",
+    "baseline": "tsx src/harness/baseline.ts",
+    "scores": "tsx src/harness/scores.ts",
+    "knowledge": "tsx src/harness/knowledge.ts",
+    "playground": "tsx src/harness/playground.ts",
+    "lint": "tsx src/harness/lint.ts"
   },
   "dependencies": {
     "@babylonjs/core": "9.38.0"

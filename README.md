@@ -22,7 +22,10 @@ Mở `http://localhost:5173/?recipe=fire-explosion`. Kéo chuột để xoay, l�
   inspector, vẽ đúng frame `t` rồi dừng. Cùng recipe, `t`, camera, kích thước → cùng một ảnh, và trong ảnh đúng là các
   hạt inspector ghi ở bước đó. Không có `camera=` thì camera fit theo hạt của 0–2 s đầu (từ capture). Kết quả ở
   `preview.still` (số bước, camera, số hạt từng emitter).
-- Console: `preview.effect.stats()`, `preview.effect.issues`, `preview.host.camera()`
+- `?grid=0|1` → sàn grid trên mặt XZ ở y = 0 (ô nhỏ 0,25 m, ô lớn 1 m, trục X đỏ, trục Z xanh; `PREVIEW_GRID` trong
+  `src/renderers/preview-settings.ts`). Mặc định bật ở preview đang chạy, tắt ở chế độ đóng băng để ảnh review giữ đúng
+  điều kiện D11.
+- Console: `preview.effect.stats()`, `preview.effect.issues`, `preview.host.camera()`, `preview.host.setGrid(false)`
 
 Recipe lỗi thì trang chỉ liệt kê lỗi, **không render**.
 
@@ -45,7 +48,90 @@ npm run screenshot -- --recipe runs/<run-id> --out <thư mục> --times 0.05,0.3
 
 Chụp các frame đóng băng bằng Chrome headless (cần `npm run dev`), ghi `render-settings.json` cạnh ảnh.
 
+## Prompt thử (playground)
+
+Trên trang preview (`npm run dev`), thanh **Chat** bên trái (cao hết màn hình; "‹ Ẩn chat" để thu lại) gửi yêu cầu tới model hiện tại (cùng `SETTINGS` trong
+`src/harness/run.ts`). Recipe hợp lệ tự mở trong preview. Không hiện ở chế độ đóng băng (`?t=`). Có ba chế độ:
+
+| Chế độ | Model trả về | Ghi chú |
+|---|---|---|
+| Cả hiệu ứng | cả recipe | như baseline: một prompt ra cả hiệu ứng |
+| Kế hoạch lớp | kế hoạch lớp (`schemas/layer-plan.schema.json`) | sửa trong panel (id, vai trò, blend, thời gian, nhiệm vụ, phát hạt, chuyển động, hình; thêm/bỏ/đổi thứ tự lớp), rồi **Tạo hiệu ứng theo kế hoạch** |
+| Sửa một lớp | một emitter | chỉ lớp được chọn đổi; runner chép các emitter khác nguyên văn từ recipe đang xem |
+
+Thanh chat gồm: chọn phiên, các tab chat, tin nhắn (yêu cầu bên phải, trả lời của model bên trái, "Chi tiết" mở số
+liệu và prompt đã gửi, lượt kế hoạch có bảng sửa kế hoạch), rồi ô nhập ở dưới (chế độ, yêu cầu, nút "Context" mở các
+tuỳ chọn gửi kèm). Preview chiếm phần còn lại; **Lớp trong preview** ở góc phải dưới (màn hẹp dưới 760 px: nằm trong
+thanh chat).
+
+**Chat tách theo lớp.** Tab **Hiệu ứng** là chat của cả hiệu ứng (Cả hiệu ứng, Kế hoạch lớp, tạo theo kế hoạch); mỗi lớp
+của recipe đang xem có tab chat riêng chỉ gồm các lần sửa lớp đó. Bấm tab một lớp (hoặc "sửa" trong Lớp trong
+preview) là chuyển sang Sửa lớp với lớp đó. Khi nhớ lịch sử, lượt sửa lớp gửi kèm chat hiệu ứng và chat của chính lớp
+đó, không gửi chat của lớp khác; lượt của chat hiệu ứng không gửi các lần sửa lớp (recipe đang xem đã chứa chúng).
+Quy tắc nằm trong `src/playground-chat.ts`, dùng chung cho panel và runner.
+Khung **Lớp trong preview** bật/tắt hoặc solo từng emitter trong preview (chỉ preview, recipe không đổi; bỏ bớt lớp
+thì số ngẫu nhiên của các lớp còn lại khác bản đủ lớp).
+
+Context được lưu theo **phiên** trong `evals/playground/<phiên>/` (bỏ qua trong git):
+- `turns/<nn>.json`: loại lượt, yêu cầu, lựa chọn context, trạng thái, context đã ghép (file + hash, các section, lượt
+  nào được đưa vào, recipe gốc), kết quả, ghi chú (ví dụ id emitter khác kế hoạch).
+- `turns/<nn>/`: `prompt.md` là đúng những gì model nhận, cùng `manifest.json`, `events.jsonl`, `response.txt` và
+  `recipe.json` + inspector (hoặc `plan.json`).
+
+**Hướng dẫn theo lớp** (bật mặc định, cho Kế hoạch lớp / Sinh recipe / Sửa lớp): mỗi lớp có một **loại** (flash,
+energy-core, gas-puffs, smoke, sparks, embers, debris, shockwave, glints, stream, other), và context chỉ nhận đúng
+entry của `knowledge/layer-types.md` cho các lớp đang làm: dùng khi nào, công thức field, ràng buộc cứng, lỗi hay gặp,
+cách kiểm. Kế hoạch lớp nhận hướng dẫn chung + danh sách loại để model chọn `type`; Sinh recipe nhận entry của mọi loại
+trong kế hoạch; Sửa lớp nhận entry của loại lớp đó (lấy từ kế hoạch, hoặc đoán từ field, đổi được ở ô "loại"). Khi
+tick "Kèm toàn bộ knowledge" thì hướng dẫn đã nằm trong đó nên không lặp lại.
+
+Context của một lượt: hợp đồng đầu ra (luôn có) → knowledge trong `knowledge/manifest.json` nếu tick "Kèm toàn bộ
+knowledge" (bản draft, chỉ để thử) → hướng dẫn theo lớp → hướng dẫn của bước (`src/harness/plan-contract.md` hoặc `layer-contract.md`) → nếu tick
+"Nhớ lịch sử phiên": mọi yêu cầu trước trong phiên → recipe gốc (recipe đang xem, hoặc recipe hợp lệ gần nhất) hoặc kế
+hoạch đã sửa → yêu cầu mới. Không có section thêm thì prompt trùng từng byte với prompt của baseline A. "Phiên mới" bắt
+đầu với context trống. "Xoá" xoá hẳn phiên đang chọn (lượt, output của model, recipe trong
+`public/recipes/playground/<phiên>/`); "Dọn" xoá mọi phiên khác. Phiên đang chạy một lượt không bị xoá; capture của
+inspector (`.inspector/`) là cache chung nên giữ nguyên. Mỗi phiên chạy một lượt một lúc; nút "Dừng" dừng model. Chạy lại một lượt bằng tay:
+`npm run playground -- turn --session <id> --turn <n>`.
+
+## Baseline (Phase 1)
+
+```bash
+npm run baseline -- --id <id> [--variant A] [--repeats 2] [--concurrency 3] [--cases fire-002,fire-003]
+npm run scores -- --id <id>
+```
+
+`baseline` chạy mọi case trong `evals/cases/index.json` × số lần lặp qua một variant với cùng cài đặt. Kết quả ghi vào
+`evals/baselines/<id>/`:
+- `baseline.json`: điều kiện chạy (model, hash context/schema/rubric, git).
+- `runs/<case>-r<n>/`: từng lần chạy.
+- `summary.md`: tính hợp lệ, giới hạn của case, findings.
+
+Một id đã có thì không bị ghi đè.
+
+Sau khi Codex chấm theo `evals/rubric.md` vào `review/<batch>/scores.json`, `scores` gộp lại thành `scores.md`
+(trung bình dev/holdout, từng case, lỗi của các run dev). Baseline đầu tiên: `evals/baselines/a-20261208/report.md`.
+
+## Kiến thức (Phase 2)
+
+`knowledge/` gồm 7 file kiến thức nháp (v0.1.0). Mỗi mục thuộc một loại: engine, tested, hypothesis hoặc style.
+`npm run knowledge` ghi `knowledge/manifest.json`, danh sách file được phép đưa vào context. Thêm `--check` để kiểm
+tra manifest còn khớp với các file không. Phân tích làm bằng chứng nằm trong `knowledge/analysis/`. Recipe ứng viên
+để duyệt nằm trong `public/recipes/candidates/`.
+
+Preview giờ có nền xám `#474747` (D11).
+
 Reference: `references/fire-explosion/README.md` (4 vụ nổ lửa từ playable của công ty, có nguồn; chưa có ảnh render).
+
+## Kiểm recipe không cần engine (lint)
+
+```bash
+npm run lint -- fire-explosion [candidates/crate-pop ...] [--case fire-002]
+```
+
+In lỗi `checkRecipe` (Gate 1), cảnh báo tĩnh W1–W7 và số quad lớn (chỉ để tham khảo). `--case` lấy giới hạn của case
+cho W6/W7. Cảnh báo không làm lệnh thất bại; chỉ recipe không hợp lệ mới trả mã 1. Quy tắc và ngưỡng:
+`docs/testing-and-evaluation.md`. Recipe mẫu có lỗi cố ý: `public/recipes/lint-fixtures/`.
 
 ## Luồng
 

@@ -1,0 +1,23 @@
+schema: ps-inspector/2 · ps-inspector-report/1 · analyzers-ca8988ca7409
+run: recipe-d7b85bd97bb2 · recipe Cartoon Fireball Burst (evals/baselines/a-20261208/runs/fire-001-r1/recipe.json)
+seed: 381729 (Math.random stubbed) · dt: 1/60 s · window: 0–2.017 s · steps: 121
+space: world, metres, Y-up; emitter fixed at the origin; sRGB 0–1 simulation colour and alpha, not final pixels
+limits:
+  - Final on-screen opacity, colour and size are not measured: texture, blend mode, stretched length and draw order act after the simulation.
+  - Random draws differ from the live preview (Math.random is stubbed here); the simulation rules and distributions are the same.
+  - Results depend on the time step (dt = 0.0166667 s); compare only runs with the same dt.
+effect: births 130, deaths 130, peak alive 121 @ 0.217 s, last death by 1.817 s, max extent 5.63 m @ 0.75 s [E002, E001]
+timeline: 7 emitters, first births 0 s (impact_flash) to 0.178 s (trailing_embers); effect peak 0.217 s; all dead by 1.817 s
+emitters:
+  - impact_flash: additive | births 1 | 0–0.15 s | conformance 13/14 [E003–E016] (E006 drag not testable) | details: npm run inspect -- emitter --run recipe-d7b85bd97bb2 --id impact_flash
+  - rolling_fire: alpha | births 38 | 0–0.717 s | conformance 14/14 [E021–E034] | details: npm run inspect -- emitter --run recipe-d7b85bd97bb2 --id rolling_fire
+  - hot_core: additive | births 16 | 0.01–0.4 s | conformance 14/14 [E039–E052] | details: npm run inspect -- emitter --run recipe-d7b85bd97bb2 --id hot_core
+  - rising_flames: alpha | births 17 | 0.09–0.783 s | conformance 14/14 [E057–E070] | details: npm run inspect -- emitter --run recipe-d7b85bd97bb2 --id rising_flames
+  - spark_streaks: additive | births 31 | 0.045–0.817 s | conformance 14/14 [E075–E088] | details: npm run inspect -- emitter --run recipe-d7b85bd97bb2 --id spark_streaks
+  - trailing_embers: additive | births 10 | 0.178–1.217 s | conformance 13/14 [E093–E106] (E101 ratePerSec mismatch) | details: npm run inspect -- emitter --run recipe-d7b85bd97bb2 --id trailing_embers
+  - dissipating_smoke: alpha | births 17 | 0.16–1.817 s | conformance 14/14 [E111–E124] | details: npm run inspect -- emitter --run recipe-d7b85bd97bb2 --id dissipating_smoke
+findings:
+  - A01 R1 high · trailing_embers · 0.15–0.46 s · ratePerSec: observed {"births":10,"expected":11.16,"per_sec":32.2581} · evidence E101 · next: npm run inspect -- emitter --run recipe-d7b85bd97bb2 --id trailing_embers --sections conformance
+queries: npm run inspect -- <command> --run recipe-d7b85bd97bb2 ..., commands: emitter --id <emitter> · evidence --id E01 · events --emitter <emitter> --type death
+est. tokens: 674 of 1500
+dir: .inspector/runs/recipe-d7b85bd97bb2 (captured in 21 ms, removed 1 old run(s))

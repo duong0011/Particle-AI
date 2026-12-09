@@ -1,0 +1,403 @@
+{
+  "recipe": "runs/a-20261208/fire-004-r2",
+  "size": [
+    800,
+    600
+  ],
+  "renderer": "babylon-unity",
+  "chrome": "headless, SwiftShader",
+  "mode": "still: 1/60 s steps, Math.random seeded like the inspector capture",
+  "camera": "fit to capture 0–2 s",
+  "shots": [
+    {
+      "file": "t0.017.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-004-r2&t=0.017",
+      "t": 0.017,
+      "dt": 0.016666666666666666,
+      "steps": 1,
+      "camera": {
+        "radius": 6.60189845253095,
+        "target": [
+          0.006496358825037993,
+          0.28585463837126185,
+          -0.16174399667992895
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 23,
+      "emitters": [
+        {
+          "id": "ignition_flash",
+          "alive": 1
+        },
+        {
+          "id": "radial_fire",
+          "alive": 22
+        },
+        {
+          "id": "rising_fire",
+          "alive": 0
+        },
+        {
+          "id": "green_sparks",
+          "alive": 0
+        },
+        {
+          "id": "olive_smoke",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.050.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-004-r2&t=0.05",
+      "t": 0.05,
+      "dt": 0.016666666666666666,
+      "steps": 3,
+      "camera": {
+        "radius": 6.60189845253095,
+        "target": [
+          0.006496358825037993,
+          0.28585463837126185,
+          -0.16174399667992895
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 53,
+      "emitters": [
+        {
+          "id": "ignition_flash",
+          "alive": 1
+        },
+        {
+          "id": "radial_fire",
+          "alive": 22
+        },
+        {
+          "id": "rising_fire",
+          "alive": 0
+        },
+        {
+          "id": "green_sparks",
+          "alive": 30
+        },
+        {
+          "id": "olive_smoke",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.100.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-004-r2&t=0.1",
+      "t": 0.1,
+      "dt": 0.016666666666666666,
+      "steps": 6,
+      "camera": {
+        "radius": 6.60189845253095,
+        "target": [
+          0.006496358825037993,
+          0.28585463837126185,
+          -0.16174399667992895
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 60,
+      "emitters": [
+        {
+          "id": "ignition_flash",
+          "alive": 1
+        },
+        {
+          "id": "radial_fire",
+          "alive": 22
+        },
+        {
+          "id": "rising_fire",
+          "alive": 7
+        },
+        {
+          "id": "green_sparks",
+          "alive": 30
+        },
+        {
+          "id": "olive_smoke",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.200.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-004-r2&t=0.2",
+      "t": 0.2,
+      "dt": 0.016666666666666666,
+      "steps": 12,
+      "camera": {
+        "radius": 6.60189845253095,
+        "target": [
+          0.006496358825037993,
+          0.28585463837126185,
+          -0.16174399667992895
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 78,
+      "emitters": [
+        {
+          "id": "ignition_flash",
+          "alive": 0
+        },
+        {
+          "id": "radial_fire",
+          "alive": 22
+        },
+        {
+          "id": "rising_fire",
+          "alive": 11
+        },
+        {
+          "id": "green_sparks",
+          "alive": 30
+        },
+        {
+          "id": "olive_smoke",
+          "alive": 15
+        }
+      ]
+    },
+    {
+      "file": "t0.300.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-004-r2&t=0.3",
+      "t": 0.3,
+      "dt": 0.016666666666666666,
+      "steps": 18,
+      "camera": {
+        "radius": 6.60189845253095,
+        "target": [
+          0.006496358825037993,
+          0.28585463837126185,
+          -0.16174399667992895
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 82,
+      "emitters": [
+        {
+          "id": "ignition_flash",
+          "alive": 0
+        },
+        {
+          "id": "radial_fire",
+          "alive": 22
+        },
+        {
+          "id": "rising_fire",
+          "alive": 12
+        },
+        {
+          "id": "green_sparks",
+          "alive": 30
+        },
+        {
+          "id": "olive_smoke",
+          "alive": 18
+        }
+      ]
+    },
+    {
+      "file": "t0.500.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-004-r2&t=0.5",
+      "t": 0.5,
+      "dt": 0.016666666666666666,
+      "steps": 30,
+      "camera": {
+        "radius": 6.60189845253095,
+        "target": [
+          0.006496358825037993,
+          0.28585463837126185,
+          -0.16174399667992895
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 57,
+      "emitters": [
+        {
+          "id": "ignition_flash",
+          "alive": 0
+        },
+        {
+          "id": "radial_fire",
+          "alive": 13
+        },
+        {
+          "id": "rising_fire",
+          "alive": 6
+        },
+        {
+          "id": "green_sparks",
+          "alive": 14
+        },
+        {
+          "id": "olive_smoke",
+          "alive": 24
+        }
+      ]
+    },
+    {
+      "file": "t0.800.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-004-r2&t=0.8",
+      "t": 0.8,
+      "dt": 0.016666666666666666,
+      "steps": 48,
+      "camera": {
+        "radius": 6.60189845253095,
+        "target": [
+          0.006496358825037993,
+          0.28585463837126185,
+          -0.16174399667992895
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 24,
+      "emitters": [
+        {
+          "id": "ignition_flash",
+          "alive": 0
+        },
+        {
+          "id": "radial_fire",
+          "alive": 0
+        },
+        {
+          "id": "rising_fire",
+          "alive": 0
+        },
+        {
+          "id": "green_sparks",
+          "alive": 0
+        },
+        {
+          "id": "olive_smoke",
+          "alive": 24
+        }
+      ]
+    },
+    {
+      "file": "t1.200.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-004-r2&t=1.2",
+      "t": 1.2,
+      "dt": 0.016666666666666666,
+      "steps": 72,
+      "camera": {
+        "radius": 6.60189845253095,
+        "target": [
+          0.006496358825037993,
+          0.28585463837126185,
+          -0.16174399667992895
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 24,
+      "emitters": [
+        {
+          "id": "ignition_flash",
+          "alive": 0
+        },
+        {
+          "id": "radial_fire",
+          "alive": 0
+        },
+        {
+          "id": "rising_fire",
+          "alive": 0
+        },
+        {
+          "id": "green_sparks",
+          "alive": 0
+        },
+        {
+          "id": "olive_smoke",
+          "alive": 24
+        }
+      ]
+    },
+    {
+      "file": "t1.800.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-004-r2&t=1.8",
+      "t": 1.8,
+      "dt": 0.016666666666666666,
+      "steps": 108,
+      "camera": {
+        "radius": 6.60189845253095,
+        "target": [
+          0.006496358825037993,
+          0.28585463837126185,
+          -0.16174399667992895
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 10,
+      "emitters": [
+        {
+          "id": "ignition_flash",
+          "alive": 0
+        },
+        {
+          "id": "radial_fire",
+          "alive": 0
+        },
+        {
+          "id": "rising_fire",
+          "alive": 0
+        },
+        {
+          "id": "green_sparks",
+          "alive": 0
+        },
+        {
+          "id": "olive_smoke",
+          "alive": 10
+        }
+      ]
+    },
+    {
+      "file": "t2.500.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-004-r2&t=2.5",
+      "t": 2.5,
+      "dt": 0.016666666666666666,
+      "steps": 150,
+      "camera": {
+        "radius": 6.60189845253095,
+        "target": [
+          0.006496358825037993,
+          0.28585463837126185,
+          -0.16174399667992895
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 0,
+      "emitters": [
+        {
+          "id": "ignition_flash",
+          "alive": 0
+        },
+        {
+          "id": "radial_fire",
+          "alive": 0
+        },
+        {
+          "id": "rising_fire",
+          "alive": 0
+        },
+        {
+          "id": "green_sparks",
+          "alive": 0
+        },
+        {
+          "id": "olive_smoke",
+          "alive": 0
+        }
+      ]
+    }
+  ]
+}

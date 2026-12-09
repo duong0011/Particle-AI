@@ -1,0 +1,39 @@
+schema: ps-inspector/2 · ps-inspector-report/1 · analyzers-ca8988ca7409
+run: recipe-275bf445a522 · recipe Flashfire Hit (evals/baselines/a2-20261209/runs/fire-005-r1/recipe.json)
+seed: 418731 (Math.random stubbed) · dt: 1/60 s · window: 0–0.483 s · steps: 29
+space: world, metres, Y-up; emitter fixed at the origin; sRGB 0–1 simulation colour and alpha, not final pixels
+limits:
+  - Final on-screen opacity, colour and size are not measured: texture, blend mode, stretched length and draw order act after the simulation.
+  - Random draws differ from the live preview (Math.random is stubbed here); the simulation rules and distributions are the same.
+  - Results depend on the time step (dt = 0.0166667 s); compare only runs with the same dt.
+effect: births 31, deaths 31, peak alive 31 @ 0.017 s, last death by 0.45 s, max extent 2.67 m @ 0.417 s [E02, E01]
+timeline (first birth, s): impact-flash 0 → fire-lobes 0 → flame-streaks 0 → hot-sparks 0.012; effect peak 0.017 s; all dead by 0.45 s
+emitters:
+  - impact-flash: additive billboard | births 1 (recipe burst [1,1]) | alive 0–0.1 s, peak 1 @ 0.017 s, at maxParticles 1 for 5 steps
+    motion: start 0 m/s, – upward; accel med [0, 0, 0] (declared gravity [0, 0, 0], checked E07); highest point above spawn med 0 m; at death 0 m/s
+    life: lifespan 0.09 s; by age: alpha 0.891→0.037, size/startSize 1.2→1.45, visible (luma × alpha) 0.858→0.0221; end visible med 0.0258 of peak
+    space: radial med 0 m, p95 0 m; max extent 0 m @ 0 s
+    conformance: 13/14 match [E03–E16]; E06 drag not testable: no moving particle was recorded on two consecutive steps
+    evidence: timing E20 · motion E18 · lifecycle E17 · spatial E19
+  - fire-lobes: alpha billboard | births 12 (recipe burst [10,13]) | alive 0–0.3 s, peak 12 @ 0.017 s
+    motion: start 2.35–4.41 m/s (med 3.32), 33% upward; forces: gravity [0, 2.2, 0] + drag 10 m/s² against the velocity, both applied as declared (per-step checks E25, E24); highest point above spawn med 0 m (rising ones peak at age 0.242 s); at death 0.0213–3.03 m/s (med 1.09)
+    life: lifespan 0.181–0.29 s (med 0.224); 80% of deaths 0.181–0.263 s; by age: alpha 0.977→0.0364, size/startSize 0.891→0.37, visible (alpha) 0.977→0.0364; end visible med 0.031 of peak
+    space: radial med 0.334 m, p95 0.701 m; max extent 0.785 m @ 0.283 s
+    conformance: 14/14 match [E21–E34]
+    evidence: timing E38 · motion E36 · lifecycle E35 · spatial E37
+  - flame-streaks: additive stretched | births 9 (recipe burst [8,11]) | alive 0–0.2 s, peak 9 @ 0.017 s
+    motion: start 5.1–7.06 m/s (med 5.59), 11% upward; forces: gravity [0, 0, 0] + drag 7.5 m/s² against the velocity, both applied as declared (per-step checks E43, E42); highest point above spawn med 0 m (rising ones peak at age 0.183 s); at death 3.79–6.31 m/s (med 4.84)
+    life: lifespan 0.1–0.198 s (med 0.138); 80% of deaths 0.1–0.186 s; by age: alpha 0.956→0.0385, size/startSize 0.89→0.121, visible (luma × alpha) 0.863→0.0156; end visible med 0.0167 of peak
+    space: radial med 0.472 m, p95 0.866 m; max extent 1.09 m @ 0.183 s
+    conformance: 14/14 match [E39–E52]
+    evidence: timing E56 · motion E54 · lifecycle E53 · spatial E55
+  - hot-sparks: additive stretched | births 9 (recipe burst [8,12]) | alive 0.012–0.45 s, peak 9 @ 0.017 s
+    motion: start 3.83–6.13 m/s (med 4.99), 56% upward; forces: gravity [0, -8, 0] + drag 3.2 m/s² against the velocity, both applied as declared (per-step checks E61, E60); highest point above spawn med 0.0398 m (rising ones peak at age 0.155 s); at death 0.335–7.11 m/s (med 4.02)
+    life: lifespan 0.199–0.428 s (med 0.28); 80% of deaths 0.222–0.44 s; by age: alpha 0.982→0.0474, size/startSize 0.97→0.151, visible (luma × alpha) 0.879→0.0201; end visible med 0.014 of peak
+    space: radial med 0.717 m, p95 1.84 m; max extent 2.67 m @ 0.417 s
+    conformance: 14/14 match [E57–E70]
+    evidence: timing E74 · motion E72 · lifecycle E71 · spatial E73
+findings: none
+queries: npm run inspect -- <command> --run recipe-275bf445a522 ..., commands: emitter --id <emitter> [--sections timing,motion,lifecycle,spatial,conformance,config] · evidence --id E01 · events --emitter <emitter> --type death
+est. tokens: 1059 of 1500
+dir: .inspector/runs/recipe-275bf445a522 (captured in 6 ms, removed 1 old run(s))

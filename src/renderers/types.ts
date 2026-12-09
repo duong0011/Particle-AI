@@ -52,12 +52,18 @@ export interface PreviewHost {
     setCamera(view: CameraView): void;
     /** Puts the camera on these particles (RENDER_PS.md section 6: mean centre, 92nd percentile radius). */
     frame(points: FramePoint[]): void;
+    /** Shows or hides the floor grid. */
+    setGrid(visible: boolean): void;
+    /** Resolves once every mesh and shader of the scene can draw (still mode waits for it before seeking). */
+    whenReady(): Promise<void>;
     dispose(): void;
 }
 
 export interface MountOptions {
     /** Frozen-frame review: no render loop, camera fit or auto replay; the page moves time with PreviewEffect.seek(). */
     still?: boolean;
+    /** Floor grid at y = 0 (PREVIEW_GRID in preview-settings.ts). */
+    grid?: boolean;
 }
 
 export interface RendererAdapter {

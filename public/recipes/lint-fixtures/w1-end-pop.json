@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "0.1.0",
+  "name": "lint fixture W1: full opacity at death",
+  "seed": 42,
+  "durationSec": 1.5,
+  "emitters": [
+    {
+      "id": "layer",
+      "startSec": 0,
+      "burst": {
+        "count": [
+          20,
+          24
+        ]
+      },
+      "lifetimeSec": [
+        0.5,
+        1
+      ],
+      "speedMps": [
+        1,
+        3
+      ],
+      "shape": {
+        "type": "sphere",
+        "radius": 0.2
+      },
+      "gravityMps2": [
+        0,
+        0,
+        0
+      ],
+      "startSize": [
+        0.2,
+        0.3
+      ],
+      "sizeCurve": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0.5
+        ]
+      ],
+      "colorGradient": [
+        [
+          0,
+          "#FFC060"
+        ],
+        [
+          1,
+          "#FF6020"
+        ]
+      ],
+      "opacityCurve": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "render": {
+        "mode": "billboard",
+        "blend": "additive",
+        "texture": "soft"
+      },
+      "maxParticles": 30
+    }
+  ]
+}

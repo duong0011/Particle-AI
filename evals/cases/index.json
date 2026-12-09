@@ -1,0 +1,18 @@
+{
+  "concept": "stylized fire explosion",
+  "note": "split dev: may be used to write skills and knowledge; holdout: never read while writing them (plan Phase 1). checks: hard limits stated in the prompt, tested on the inspector capture.",
+  "cases": [
+    { "id": "fire-001", "split": "dev", "varies": "plan example" },
+    { "id": "fire-002", "split": "dev", "varies": "small scale, budget", "checks": { "maxAlive": 60 } },
+    { "id": "fire-003", "split": "holdout", "varies": "large scale, duration", "checks": { "endSec": [1.5, 2.6] } },
+    { "id": "fire-004", "split": "dev", "varies": "palette (toxic green)" },
+    { "id": "fire-005", "split": "dev", "varies": "very short", "checks": { "endSec": [0, 0.6] } },
+    { "id": "fire-006", "split": "holdout", "varies": "long, embers", "checks": { "endSec": [2.4, 3.6] } },
+    { "id": "fire-007", "split": "dev", "varies": "style (anime)" },
+    { "id": "fire-008", "split": "dev", "varies": "hard particle budget", "checks": { "maxAlive": 40 } },
+    { "id": "fire-009", "split": "holdout", "varies": "ground burst, direction" },
+    { "id": "fire-010", "split": "dev", "varies": "soft, no flash", "checks": { "endSec": [0.6, 1.4] } },
+    { "id": "fire-011", "split": "holdout", "varies": "palette (gold)" },
+    { "id": "fire-012", "split": "dev", "varies": "smoke-heavy" }
+  ]
+}

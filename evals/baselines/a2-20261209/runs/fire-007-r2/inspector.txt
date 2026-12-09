@@ -1,0 +1,46 @@
+schema: ps-inspector/2 · ps-inspector-report/1 · analyzers-ca8988ca7409
+run: recipe-29a609df979c · recipe Sunburst Fire Impact (evals/baselines/a2-20261209/runs/fire-007-r2/recipe.json)
+seed: 731948 (Math.random stubbed) · dt: 1/60 s · window: 0–1.15 s · steps: 69
+space: world, metres, Y-up; emitter fixed at the origin; sRGB 0–1 simulation colour and alpha, not final pixels
+limits:
+  - Final on-screen opacity, colour and size are not measured: texture, blend mode, stretched length and draw order act after the simulation.
+  - Random draws differ from the live preview (Math.random is stubbed here); the simulation rules and distributions are the same.
+  - Results depend on the time step (dt = 0.0166667 s); compare only runs with the same dt.
+effect: births 77, deaths 77, peak alive 77 @ 0.1 s, last death by 0.95 s, max extent 4.93 m @ 0.317 s [E02, E01]
+timeline (first birth, s): white_hot_flash 0 → gold_flame_tongues 0.009 → crimson_fire_lobes 0.018 → radial_spark_streaks 0.019 → scattered_embers 0.095; effect peak 0.1 s; all dead by 0.95 s
+emitters:
+  - white_hot_flash: additive billboard | births 1 (recipe burst [1,1]) | alive 0–0.133 s, peak 1 @ 0.017 s, at maxParticles 1 for 7 steps
+    motion: start 0 m/s, – upward; accel med [0, 0, 0] (declared gravity [0, 0, 0], checked E07); highest point above spawn med 0 m; at death 0 m/s
+    life: lifespan 0.12 s; by age: alpha 1→0.0259, size/startSize 1.25→0.214, visible (luma × alpha) 0.992→0.0151; end visible med 0.0152 of peak
+    space: radial med 0 m, p95 0 m; max extent 0 m @ 0 s
+    conformance: 13/14 match [E03–E16]; E06 drag not testable: no moving particle was recorded on two consecutive steps
+    evidence: timing E20 · motion E18 · lifecycle E17 · spatial E19
+  - crimson_fire_lobes: alpha billboard | births 18 (recipe burst [15,19]) | alive 0.018–0.5 s, peak 18 @ 0.033 s
+    motion: start 3.91–6.16 m/s (med 5.07), 67% upward; forces: gravity [0, 2.8, 0] + drag 8.5 m/s² against the velocity, both applied as declared (per-step checks E25, E24); highest point above spawn med 0.558 m (rising ones peak at age 0.415 s); at death 0.0803–3.43 m/s (med 2.11)
+    life: lifespan 0.3–0.472 s (med 0.416); 80% of deaths 0.377–0.49 s; by age: alpha 1→0.283, size/startSize 0.622→0.17, visible (alpha) 1→0.283; end visible med 0.126 of peak
+    space: radial med 0.875 m, p95 1.69 m; max extent 2.15 m @ 0.467 s
+    conformance: 14/14 match [E21–E34]
+    evidence: timing E38 · motion E36 · lifecycle E35 · spatial E37
+  - gold_flame_tongues: alpha stretched | births 23 (recipe burst [18,23]) | alive 0.009–0.4 s, peak 23 @ 0.017 s, at maxParticles 23 for 13 steps
+    motion: start 5.01–7.75 m/s (med 6.2), 43% upward; forces: gravity [0, 2.4, 0] + drag 10 m/s² against the velocity, both applied as declared (per-step checks E43, E42); highest point above spawn med 0 m (rising ones peak at age 0.291 s); at death 1.16–5.57 m/s (med 3.26)
+    life: lifespan 0.216–0.379 s (med 0.297); 80% of deaths 0.237–0.339 s; by age: alpha 1→0.349, size/startSize 0.602→0.131, visible (alpha) 1→0.349; end visible med 0.225 of peak
+    space: radial med 0.833 m, p95 1.52 m; max extent 1.95 m @ 0.333 s
+    conformance: 14/14 match [E39–E52]
+    evidence: timing E56 · motion E54 · lifecycle E53 · spatial E55
+  - radial_spark_streaks: additive stretched | births 25 (recipe burst [23,30]) | alive 0.019–0.333 s, peak 25 @ 0.033 s
+    motion: start 11–17.9 m/s (med 14.2), 48% upward; forces: gravity [0, -4, 0] + drag 6 m/s² against the velocity, both applied as declared (per-step checks E61, E60); highest point above spawn med 0 m (rising ones peak at age 0.198 s); at death 10.2–16.9 m/s (med 13)
+    life: lifespan 0.144–0.306 s (med 0.214); 80% of deaths 0.163–0.285 s; by age: alpha 1→0.244, size/startSize 0.906→0.207, visible (luma × alpha) 0.986→0.112; end visible med 0.0811 of peak
+    space: radial med 1.63 m, p95 3.77 m; max extent 4.93 m @ 0.317 s
+    conformance: 14/14 match [E57–E70]
+    evidence: timing E74 · motion E72 · lifecycle E71 · spatial E73
+  - scattered_embers: alpha billboard | births 10 (recipe burst [10,14]) | alive 0.095–0.95 s, peak 10 @ 0.1 s
+    motion: start 3.38–5.25 m/s (med 4.74), 50% upward; forces: gravity [0, -5.6, 0] + drag 3.2 m/s² against the velocity, both applied as declared (per-step checks E79, E78); highest point above spawn med 2e-4 m (rising ones peak at age 0.222 s); at death 1.09–6.21 m/s (med 4.08)
+    life: lifespan 0.4–0.845 s (med 0.553); 80% of deaths 0.495–0.793 s; by age: alpha 0.934→0.153, size/startSize 0.856→0.153, visible (alpha) 0.934→0.153; end visible med 0.074 of peak
+    space: radial med 1.36 m, p95 3.1 m; max extent 4.01 m @ 0.783 s
+    conformance: 14/14 match [E75–E88]
+    evidence: timing E92 · motion E90 · lifecycle E89 · spatial E91
+findings:
+  - A01 R2 medium · gold_flame_tongues · 0.225–0.388 s · 9 of 23 particles still at ≥ 0.25 of peak visible intensity on their last step (median end ratio 0.225349) · evidence E53,E47 · next: npm run inspect -- emitter --run recipe-29a609df979c --id gold_flame_tongues --sections lifecycle
+queries: npm run inspect -- <command> --run recipe-29a609df979c ..., commands: emitter --id <emitter> [--sections timing,motion,lifecycle,spatial,conformance,config] · evidence --id E01 · events --emitter <emitter> --type death
+est. tokens: 1343 of 1500
+dir: .inspector/runs/recipe-29a609df979c (captured in 13 ms, removed 1 old run(s))

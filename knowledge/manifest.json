@@ -1,0 +1,332 @@
+{
+  "schema": "knowledge-manifest/1",
+  "note": "Files allowed in model context. Production uses status approved only; experiments record this file's hash. knowledge/analysis/ is evidence, never context.",
+  "totals": {
+    "files": 8,
+    "entries": 43,
+    "estTokens": 18254,
+    "kinds": {
+      "engine": 8,
+      "tested": 1,
+      "hypothesis": 29,
+      "style": 5
+    }
+  },
+  "files": [
+    {
+      "path": "knowledge/color-and-blending.md",
+      "id": "color.blending",
+      "version": "0.1.0",
+      "status": "draft",
+      "tags": [
+        "color",
+        "alpha",
+        "additive",
+        "contrast",
+        "fade",
+        "palette"
+      ],
+      "sha256": "598bb1dc15c85cc9c7ddaa89fe52c6dba928457a76f66458cc7e19ec82009b03",
+      "estTokens": 1285,
+      "entries": [
+        {
+          "id": "color.temperature-hierarchy",
+          "kind": "style"
+        },
+        {
+          "id": "color.fire-body-blend",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "color.smoke-visibility",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "color.additive-budget",
+          "kind": "hypothesis"
+        }
+      ]
+    },
+    {
+      "path": "knowledge/common-mistakes.md",
+      "id": "common.mistakes",
+      "version": "0.1.0",
+      "status": "draft",
+      "tags": [
+        "mistakes",
+        "checklist",
+        "validation",
+        "overdraw",
+        "uniform-motion"
+      ],
+      "sha256": "10609bb5e21ab2bce7e0a3ab02277fcc299e4d793287c34d99d3151367d43006",
+      "estTokens": 705,
+      "entries": []
+    },
+    {
+      "path": "knowledge/layer-types.md",
+      "id": "layer.types",
+      "version": "0.1.1",
+      "status": "draft",
+      "tags": [
+        "layers",
+        "layer-types",
+        "per-layer",
+        "constraints",
+        "recipe-0.1.0",
+        "playground"
+      ],
+      "sha256": "a747271ac96a51e1e70cf26a5c458ccf37013d07747a4bb45ac3849e59175447",
+      "estTokens": 7477,
+      "entries": [
+        {
+          "id": "layer.common",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "layer.common.drag-gravity",
+          "kind": "engine"
+        },
+        {
+          "id": "layer.flash",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "layer.energy-core",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "layer.gas-puffs",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "layer.smoke",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "layer.sparks",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "layer.embers",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "layer.debris",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "layer.shockwave",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "layer.glints",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "layer.stream",
+          "kind": "hypothesis"
+        }
+      ]
+    },
+    {
+      "path": "knowledge/motion-and-forces.md",
+      "id": "motion.forces",
+      "version": "0.1.1",
+      "status": "draft",
+      "tags": [
+        "motion",
+        "speed",
+        "drag",
+        "gravity",
+        "noise",
+        "distribution",
+        "secondary-motion"
+      ],
+      "sha256": "181753b3c9e0d0605d7e8c72185bfc374b0dabfae60fd7fe8a411b028e278bff",
+      "estTokens": 1549,
+      "entries": [
+        {
+          "id": "motion.per-layer-profile",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "motion.variation",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "motion.hang-then-rise",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "motion.noise-for-embers",
+          "kind": "hypothesis"
+        }
+      ]
+    },
+    {
+      "path": "knowledge/particle-lifecycle.md",
+      "id": "particle.lifecycle",
+      "version": "0.1.1",
+      "status": "draft",
+      "tags": [
+        "emission",
+        "lifetime",
+        "velocity",
+        "gravity",
+        "drag",
+        "rendering",
+        "recipe-0.1.0"
+      ],
+      "sha256": "edfe9cebbb783f202bb68dfaccdc9089d640f8ed46b049fff30c0308546011ae",
+      "estTokens": 2081,
+      "entries": [
+        {
+          "id": "lifecycle.end-time",
+          "kind": "engine"
+        },
+        {
+          "id": "lifecycle.drag-stop",
+          "kind": "engine"
+        },
+        {
+          "id": "lifecycle.peak-alive",
+          "kind": "engine"
+        },
+        {
+          "id": "lifecycle.size-diameter",
+          "kind": "engine"
+        },
+        {
+          "id": "lifecycle.stretched-length",
+          "kind": "engine"
+        },
+        {
+          "id": "lifecycle.blend",
+          "kind": "engine"
+        },
+        {
+          "id": "lifecycle.format-limits",
+          "kind": "engine"
+        }
+      ]
+    },
+    {
+      "path": "knowledge/stylized-fire-explosion.md",
+      "id": "fire.explosion",
+      "version": "0.1.0",
+      "status": "draft",
+      "tags": [
+        "fire",
+        "explosion",
+        "stylized",
+        "layers",
+        "sparks",
+        "smoke",
+        "recipe-0.1.0"
+      ],
+      "sha256": "ad1574b527062b75646899120e30988cc954c15156d11a757926c600408f803d",
+      "estTokens": 1991,
+      "entries": [
+        {
+          "id": "fire.layer-stack",
+          "kind": "style"
+        },
+        {
+          "id": "fire.flash-size",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "fire.puff-overlap",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "fire.spark-visibility",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "fire.smoke-handoff",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "fire.scale-to-request",
+          "kind": "style"
+        }
+      ]
+    },
+    {
+      "path": "knowledge/timing-and-spacing.md",
+      "id": "timing.spacing",
+      "version": "0.1.0",
+      "status": "draft",
+      "tags": [
+        "timing",
+        "impact",
+        "decay",
+        "layer-offsets",
+        "explosion"
+      ],
+      "sha256": "86dc7035a1aa84f4dfa0b31ac255fce1fd09f710b6609571f39dae5b793c3935",
+      "estTokens": 1612,
+      "entries": [
+        {
+          "id": "timing.flash-first",
+          "kind": "tested"
+        },
+        {
+          "id": "timing.front-loaded-growth",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "timing.staged-bursts",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "timing.overlapping-ends",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "timing.fade-out",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "timing.duration-by-use",
+          "kind": "style"
+        }
+      ]
+    },
+    {
+      "path": "knowledge/visual-quality.md",
+      "id": "visual.quality",
+      "version": "0.1.1",
+      "status": "draft",
+      "tags": [
+        "readability",
+        "silhouette",
+        "hierarchy",
+        "composition",
+        "style-consistency"
+      ],
+      "sha256": "c6ac2c2546c137044b94dc03986e5278ff56c7432371b25f3a7958710c55d1e7",
+      "estTokens": 1554,
+      "entries": [
+        {
+          "id": "quality.one-dominant-layer",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "quality.silhouette",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "quality.style-consistency",
+          "kind": "style"
+        },
+        {
+          "id": "quality.readable-at-small-size",
+          "kind": "hypothesis"
+        }
+      ]
+    }
+  ]
+}

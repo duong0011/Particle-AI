@@ -1,0 +1,443 @@
+{
+  "recipe": "runs/a-20261208/fire-003-r1",
+  "size": [
+    800,
+    600
+  ],
+  "renderer": "babylon-unity",
+  "chrome": "headless, SwiftShader",
+  "mode": "still: 1/60 s steps, Math.random seeded like the inspector capture",
+  "camera": "fit to capture 0–2 s",
+  "shots": [
+    {
+      "file": "t0.017.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-003-r1&t=0.017",
+      "t": 0.017,
+      "dt": 0.016666666666666666,
+      "steps": 1,
+      "camera": {
+        "radius": 37.594287050424946,
+        "target": [
+          -0.06575682283893018,
+          -0.5703016157495344,
+          0.11978765925795182
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 31,
+      "emitters": [
+        {
+          "id": "impact_flash",
+          "alive": 1
+        },
+        {
+          "id": "fireball_core",
+          "alive": 30
+        },
+        {
+          "id": "rolling_fireball",
+          "alive": 0
+        },
+        {
+          "id": "outbound_sparks",
+          "alive": 0
+        },
+        {
+          "id": "falling_embers",
+          "alive": 0
+        },
+        {
+          "id": "lingering_smoke",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.050.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-003-r1&t=0.05",
+      "t": 0.05,
+      "dt": 0.016666666666666666,
+      "steps": 3,
+      "camera": {
+        "radius": 37.594287050424946,
+        "target": [
+          -0.06575682283893018,
+          -0.5703016157495344,
+          0.11978765925795182
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 210,
+      "emitters": [
+        {
+          "id": "impact_flash",
+          "alive": 1
+        },
+        {
+          "id": "fireball_core",
+          "alive": 30
+        },
+        {
+          "id": "rolling_fireball",
+          "alive": 38
+        },
+        {
+          "id": "outbound_sparks",
+          "alive": 141
+        },
+        {
+          "id": "falling_embers",
+          "alive": 0
+        },
+        {
+          "id": "lingering_smoke",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.100.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-003-r1&t=0.1",
+      "t": 0.1,
+      "dt": 0.016666666666666666,
+      "steps": 6,
+      "camera": {
+        "radius": 37.594287050424946,
+        "target": [
+          -0.06575682283893018,
+          -0.5703016157495344,
+          0.11978765925795182
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 213,
+      "emitters": [
+        {
+          "id": "impact_flash",
+          "alive": 1
+        },
+        {
+          "id": "fireball_core",
+          "alive": 30
+        },
+        {
+          "id": "rolling_fireball",
+          "alive": 41
+        },
+        {
+          "id": "outbound_sparks",
+          "alive": 141
+        },
+        {
+          "id": "falling_embers",
+          "alive": 0
+        },
+        {
+          "id": "lingering_smoke",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.200.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-003-r1&t=0.2",
+      "t": 0.2,
+      "dt": 0.016666666666666666,
+      "steps": 12,
+      "camera": {
+        "radius": 37.594287050424946,
+        "target": [
+          -0.06575682283893018,
+          -0.5703016157495344,
+          0.11978765925795182
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 300,
+      "emitters": [
+        {
+          "id": "impact_flash",
+          "alive": 1
+        },
+        {
+          "id": "fireball_core",
+          "alive": 30
+        },
+        {
+          "id": "rolling_fireball",
+          "alive": 49
+        },
+        {
+          "id": "outbound_sparks",
+          "alive": 141
+        },
+        {
+          "id": "falling_embers",
+          "alive": 39
+        },
+        {
+          "id": "lingering_smoke",
+          "alive": 40
+        }
+      ]
+    },
+    {
+      "file": "t0.300.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-003-r1&t=0.3",
+      "t": 0.3,
+      "dt": 0.016666666666666666,
+      "steps": 18,
+      "camera": {
+        "radius": 37.594287050424946,
+        "target": [
+          -0.06575682283893018,
+          -0.5703016157495344,
+          0.11978765925795182
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 306,
+      "emitters": [
+        {
+          "id": "impact_flash",
+          "alive": 0
+        },
+        {
+          "id": "fireball_core",
+          "alive": 30
+        },
+        {
+          "id": "rolling_fireball",
+          "alive": 51
+        },
+        {
+          "id": "outbound_sparks",
+          "alive": 141
+        },
+        {
+          "id": "falling_embers",
+          "alive": 39
+        },
+        {
+          "id": "lingering_smoke",
+          "alive": 45
+        }
+      ]
+    },
+    {
+      "file": "t0.500.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-003-r1&t=0.5",
+      "t": 0.5,
+      "dt": 0.016666666666666666,
+      "steps": 30,
+      "camera": {
+        "radius": 37.594287050424946,
+        "target": [
+          -0.06575682283893018,
+          -0.5703016157495344,
+          0.11978765925795182
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 308,
+      "emitters": [
+        {
+          "id": "impact_flash",
+          "alive": 0
+        },
+        {
+          "id": "fireball_core",
+          "alive": 25
+        },
+        {
+          "id": "rolling_fireball",
+          "alive": 51
+        },
+        {
+          "id": "outbound_sparks",
+          "alive": 141
+        },
+        {
+          "id": "falling_embers",
+          "alive": 39
+        },
+        {
+          "id": "lingering_smoke",
+          "alive": 52
+        }
+      ]
+    },
+    {
+      "file": "t0.800.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-003-r1&t=0.8",
+      "t": 0.8,
+      "dt": 0.016666666666666666,
+      "steps": 48,
+      "camera": {
+        "radius": 37.594287050424946,
+        "target": [
+          -0.06575682283893018,
+          -0.5703016157495344,
+          0.11978765925795182
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 233,
+      "emitters": [
+        {
+          "id": "impact_flash",
+          "alive": 0
+        },
+        {
+          "id": "fireball_core",
+          "alive": 0
+        },
+        {
+          "id": "rolling_fireball",
+          "alive": 32
+        },
+        {
+          "id": "outbound_sparks",
+          "alive": 110
+        },
+        {
+          "id": "falling_embers",
+          "alive": 39
+        },
+        {
+          "id": "lingering_smoke",
+          "alive": 52
+        }
+      ]
+    },
+    {
+      "file": "t1.200.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-003-r1&t=1.2",
+      "t": 1.2,
+      "dt": 0.016666666666666666,
+      "steps": 72,
+      "camera": {
+        "radius": 37.594287050424946,
+        "target": [
+          -0.06575682283893018,
+          -0.5703016157495344,
+          0.11978765925795182
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 119,
+      "emitters": [
+        {
+          "id": "impact_flash",
+          "alive": 0
+        },
+        {
+          "id": "fireball_core",
+          "alive": 0
+        },
+        {
+          "id": "rolling_fireball",
+          "alive": 0
+        },
+        {
+          "id": "outbound_sparks",
+          "alive": 38
+        },
+        {
+          "id": "falling_embers",
+          "alive": 29
+        },
+        {
+          "id": "lingering_smoke",
+          "alive": 52
+        }
+      ]
+    },
+    {
+      "file": "t1.800.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-003-r1&t=1.8",
+      "t": 1.8,
+      "dt": 0.016666666666666666,
+      "steps": 108,
+      "camera": {
+        "radius": 37.594287050424946,
+        "target": [
+          -0.06575682283893018,
+          -0.5703016157495344,
+          0.11978765925795182
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 9,
+      "emitters": [
+        {
+          "id": "impact_flash",
+          "alive": 0
+        },
+        {
+          "id": "fireball_core",
+          "alive": 0
+        },
+        {
+          "id": "rolling_fireball",
+          "alive": 0
+        },
+        {
+          "id": "outbound_sparks",
+          "alive": 0
+        },
+        {
+          "id": "falling_embers",
+          "alive": 0
+        },
+        {
+          "id": "lingering_smoke",
+          "alive": 9
+        }
+      ]
+    },
+    {
+      "file": "t2.500.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-003-r1&t=2.5",
+      "t": 2.5,
+      "dt": 0.016666666666666666,
+      "steps": 150,
+      "camera": {
+        "radius": 37.594287050424946,
+        "target": [
+          -0.06575682283893018,
+          -0.5703016157495344,
+          0.11978765925795182
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 0,
+      "emitters": [
+        {
+          "id": "impact_flash",
+          "alive": 0
+        },
+        {
+          "id": "fireball_core",
+          "alive": 0
+        },
+        {
+          "id": "rolling_fireball",
+          "alive": 0
+        },
+        {
+          "id": "outbound_sparks",
+          "alive": 0
+        },
+        {
+          "id": "falling_embers",
+          "alive": 0
+        },
+        {
+          "id": "lingering_smoke",
+          "alive": 0
+        }
+      ]
+    }
+  ]
+}

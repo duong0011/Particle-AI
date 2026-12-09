@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { PREVIEW_BACKGROUND } from "../renderers/preview-settings";
 
 function arg(name: string, fallback?: string): string | undefined {
     const i = process.argv.indexOf(`--${name}`);
@@ -123,13 +124,17 @@ async function main() {
             chrome: "headless, SwiftShader",
             mode: "still: 1/60 s steps, Math.random seeded like the inspector capture",
             camera: CAMERA ?? "fit to capture 0–2 s",
+            background: PREVIEW_BACKGROUND,
             shots,
         };
         writeFileSync(join(OUT, "render-settings.json"), JSON.stringify(settings, null, 2) + "\n");
         sock.close();
     } finally {
+        // Wait for Chrome to exit before removing its profile (it writes there while shutting down).
+        const exited = new Promise((r) => chrome.once("exit", r));
         chrome.kill();
-        rmSync(profile, { recursive: true, force: true });
+        await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
+        rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
 }
 

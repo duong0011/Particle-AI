@@ -3,3 +3,6 @@ dist/
 .DS_Store
 .inspector/
 public/recipes/runs/
+# Prompt playground sessions (local tests) and their preview copies
+evals/playground/
+public/recipes/playground/

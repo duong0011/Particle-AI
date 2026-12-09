@@ -1,0 +1,102 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Layer plan (prompt playground): one entry per emitter, before the recipe is written. Checked by checkPlan() in src/layer-plan.ts.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "durationSec": {
+      "type": "number"
+    },
+    "layers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "flash",
+              "energy-core",
+              "gas-puffs",
+              "smoke",
+              "sparks",
+              "embers",
+              "debris",
+              "shockwave",
+              "glints",
+              "stream",
+              "other"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary",
+              "tertiary"
+            ]
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "startSec": {
+            "type": "number"
+          },
+          "lifetimeSec": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "blend": {
+            "type": "string",
+            "enum": [
+              "additive",
+              "alpha"
+            ]
+          },
+          "emission": {
+            "type": "string"
+          },
+          "motion": {
+            "type": "string"
+          },
+          "look": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "role",
+          "purpose",
+          "startSec",
+          "lifetimeSec",
+          "blend",
+          "emission",
+          "motion",
+          "look"
+        ]
+      }
+    }
+  },
+  "required": [
+    "name",
+    "summary",
+    "durationSec",
+    "layers"
+  ]
+}

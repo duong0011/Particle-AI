@@ -1,0 +1,363 @@
+{
+  "recipe": "runs/a-20261208/fire-010-r1",
+  "size": [
+    800,
+    600
+  ],
+  "renderer": "babylon-unity",
+  "chrome": "headless, SwiftShader",
+  "mode": "still: 1/60 s steps, Math.random seeded like the inspector capture",
+  "camera": "fit to capture 0–2 s",
+  "shots": [
+    {
+      "file": "t0.017.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-010-r1&t=0.017",
+      "t": 0.017,
+      "dt": 0.016666666666666666,
+      "steps": 1,
+      "camera": {
+        "radius": 1.811348753600684,
+        "target": [
+          0.02653044976832842,
+          0.1339707497750733,
+          -0.011962039798387116
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 18,
+      "emitters": [
+        {
+          "id": "soft_halo",
+          "alive": 3
+        },
+        {
+          "id": "orange_puffs",
+          "alive": 15
+        },
+        {
+          "id": "golden_centers",
+          "alive": 0
+        },
+        {
+          "id": "floating_embers",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.050.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-010-r1&t=0.05",
+      "t": 0.05,
+      "dt": 0.016666666666666666,
+      "steps": 3,
+      "camera": {
+        "radius": 1.811348753600684,
+        "target": [
+          0.02653044976832842,
+          0.1339707497750733,
+          -0.011962039798387116
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 26,
+      "emitters": [
+        {
+          "id": "soft_halo",
+          "alive": 3
+        },
+        {
+          "id": "orange_puffs",
+          "alive": 15
+        },
+        {
+          "id": "golden_centers",
+          "alive": 8
+        },
+        {
+          "id": "floating_embers",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t0.100.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-010-r1&t=0.1",
+      "t": 0.1,
+      "dt": 0.016666666666666666,
+      "steps": 6,
+      "camera": {
+        "radius": 1.811348753600684,
+        "target": [
+          0.02653044976832842,
+          0.1339707497750733,
+          -0.011962039798387116
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 34,
+      "emitters": [
+        {
+          "id": "soft_halo",
+          "alive": 3
+        },
+        {
+          "id": "orange_puffs",
+          "alive": 15
+        },
+        {
+          "id": "golden_centers",
+          "alive": 8
+        },
+        {
+          "id": "floating_embers",
+          "alive": 8
+        }
+      ]
+    },
+    {
+      "file": "t0.200.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-010-r1&t=0.2",
+      "t": 0.2,
+      "dt": 0.016666666666666666,
+      "steps": 12,
+      "camera": {
+        "radius": 1.811348753600684,
+        "target": [
+          0.02653044976832842,
+          0.1339707497750733,
+          -0.011962039798387116
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 34,
+      "emitters": [
+        {
+          "id": "soft_halo",
+          "alive": 3
+        },
+        {
+          "id": "orange_puffs",
+          "alive": 15
+        },
+        {
+          "id": "golden_centers",
+          "alive": 8
+        },
+        {
+          "id": "floating_embers",
+          "alive": 8
+        }
+      ]
+    },
+    {
+      "file": "t0.300.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-010-r1&t=0.3",
+      "t": 0.3,
+      "dt": 0.016666666666666666,
+      "steps": 18,
+      "camera": {
+        "radius": 1.811348753600684,
+        "target": [
+          0.02653044976832842,
+          0.1339707497750733,
+          -0.011962039798387116
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 34,
+      "emitters": [
+        {
+          "id": "soft_halo",
+          "alive": 3
+        },
+        {
+          "id": "orange_puffs",
+          "alive": 15
+        },
+        {
+          "id": "golden_centers",
+          "alive": 8
+        },
+        {
+          "id": "floating_embers",
+          "alive": 8
+        }
+      ]
+    },
+    {
+      "file": "t0.500.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-010-r1&t=0.5",
+      "t": 0.5,
+      "dt": 0.016666666666666666,
+      "steps": 30,
+      "camera": {
+        "radius": 1.811348753600684,
+        "target": [
+          0.02653044976832842,
+          0.1339707497750733,
+          -0.011962039798387116
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 29,
+      "emitters": [
+        {
+          "id": "soft_halo",
+          "alive": 3
+        },
+        {
+          "id": "orange_puffs",
+          "alive": 15
+        },
+        {
+          "id": "golden_centers",
+          "alive": 3
+        },
+        {
+          "id": "floating_embers",
+          "alive": 8
+        }
+      ]
+    },
+    {
+      "file": "t0.800.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-010-r1&t=0.8",
+      "t": 0.8,
+      "dt": 0.016666666666666666,
+      "steps": 48,
+      "camera": {
+        "radius": 1.811348753600684,
+        "target": [
+          0.02653044976832842,
+          0.1339707497750733,
+          -0.011962039798387116
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 8,
+      "emitters": [
+        {
+          "id": "soft_halo",
+          "alive": 1
+        },
+        {
+          "id": "orange_puffs",
+          "alive": 1
+        },
+        {
+          "id": "golden_centers",
+          "alive": 0
+        },
+        {
+          "id": "floating_embers",
+          "alive": 6
+        }
+      ]
+    },
+    {
+      "file": "t1.200.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-010-r1&t=1.2",
+      "t": 1.2,
+      "dt": 0.016666666666666666,
+      "steps": 72,
+      "camera": {
+        "radius": 1.811348753600684,
+        "target": [
+          0.02653044976832842,
+          0.1339707497750733,
+          -0.011962039798387116
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 0,
+      "emitters": [
+        {
+          "id": "soft_halo",
+          "alive": 0
+        },
+        {
+          "id": "orange_puffs",
+          "alive": 0
+        },
+        {
+          "id": "golden_centers",
+          "alive": 0
+        },
+        {
+          "id": "floating_embers",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t1.800.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-010-r1&t=1.8",
+      "t": 1.8,
+      "dt": 0.016666666666666666,
+      "steps": 108,
+      "camera": {
+        "radius": 1.811348753600684,
+        "target": [
+          0.02653044976832842,
+          0.1339707497750733,
+          -0.011962039798387116
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 0,
+      "emitters": [
+        {
+          "id": "soft_halo",
+          "alive": 0
+        },
+        {
+          "id": "orange_puffs",
+          "alive": 0
+        },
+        {
+          "id": "golden_centers",
+          "alive": 0
+        },
+        {
+          "id": "floating_embers",
+          "alive": 0
+        }
+      ]
+    },
+    {
+      "file": "t2.500.png",
+      "url": "http://localhost:5173/?recipe=runs/a-20261208/fire-010-r1&t=2.5",
+      "t": 2.5,
+      "dt": 0.016666666666666666,
+      "steps": 150,
+      "camera": {
+        "radius": 1.811348753600684,
+        "target": [
+          0.02653044976832842,
+          0.1339707497750733,
+          -0.011962039798387116
+        ]
+      },
+      "cameraSource": "fit to capture 0–2 s",
+      "alive": 0,
+      "emitters": [
+        {
+          "id": "soft_halo",
+          "alive": 0
+        },
+        {
+          "id": "orange_puffs",
+          "alive": 0
+        },
+        {
+          "id": "golden_centers",
+          "alive": 0
+        },
+        {
+          "id": "floating_embers",
+          "alive": 0
+        }
+      ]
+    }
+  ]
+}
