@@ -19,7 +19,8 @@
     "lint": "tsx src/harness/lint.ts",
     "refscore": "tsx src/harness/refscore.ts",
     "skin": "tsx src/harness/skin.ts",
-    "layerlib": "tsx src/layerlib/cli.ts"
+    "layerlib": "tsx src/layerlib/cli.ts",
+    "models": "tsx src/modellog/dashboard.ts"
   },
   "dependencies": {
     "@babylonjs/core": "9.38.0"

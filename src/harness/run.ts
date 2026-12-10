@@ -3,12 +3,13 @@
 // Used by generate.ts (one run) and baseline.ts (cases × repeats).
 // Writes into `dir`: prompt.md, manifest.json, events.jsonl, stderr.log, response.txt, recipe.json, inspector.txt,
 // inspector-report.json; and, for a valid recipe, public/recipes/<previewName>.json for the browser preview.
-import { spawn, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { checkRecipe } from "../recipe";
+import { execCodex } from "../modellog/exec";
 
 /** Fixed for every variant of an experiment: change only between experiments, and record why. */
 export const SETTINGS = {
@@ -43,22 +44,8 @@ function dropNulls(value: unknown): unknown {
     return value;
 }
 
-function runCodex(argv: string[], prompt: string, cwd: string): Promise<{ code: number | null; stdout: string; stderr: string; ms: number }> {
-    return new Promise((done, failed) => {
-        const started = Date.now();
-        const child = spawn("codex", argv, { cwd, stdio: ["pipe", "pipe", "pipe"] });
-        let stdout = "";
-        let stderr = "";
-        const timer = setTimeout(() => child.kill("SIGTERM"), SETTINGS.timeoutMs);
-        child.stdout.on("data", (d) => (stdout += d));
-        child.stderr.on("data", (d) => (stderr += d));
-        child.on("error", failed);
-        child.on("close", (code) => {
-            clearTimeout(timer);
-            done({ code, stdout, stderr, ms: Date.now() - started });
-        });
-        child.stdin.end(prompt);
-    });
+function runCodex(argv: string[], prompt: string, cwd: string, logDir: string) {
+    return execCodex({ argv, prompt, cwd, timeoutMs: SETTINGS.timeoutMs, logDir });
 }
 
 /** Usage and tool activity from `codex exec --json` events (one JSON object per line). */
@@ -124,7 +111,7 @@ export async function callModel(o: { prompt: string; dir: string; schema: string
     ];
     const codexVersion = execFileSync("codex", ["--version"], { encoding: "utf8" }).trim();
     o.say(`${SETTINGS.model} (${SETTINGS.reasoningEffort}) via ${codexVersion} ...`);
-    const result = await runCodex(argv, o.prompt, workdir);
+    const result = await runCodex(argv, o.prompt, workdir, o.dir);
     rmSync(workdir, { recursive: true, force: true });
     writeFileSync(join(o.dir, "events.jsonl"), result.stdout);
     writeFileSync(join(o.dir, "stderr.log"), result.stderr);

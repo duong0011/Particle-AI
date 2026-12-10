@@ -10,3 +10,5 @@ public/recipes/playground/
 public/skins/
 # Layer library prototype: effects read from the Particles Library app (third-party assets, internal only)
 public/layerlib/
+# Live log of every model call (npm run models)
+.model-log/
