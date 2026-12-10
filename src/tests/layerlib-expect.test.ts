@@ -1,11 +1,11 @@
-// expect.ts: the per-role comparison with the reference; assemble.ts holdReference (a reference layer keeps its look)
-// and keepThroughCompare (what compare may not take away).
+// expect.ts: per-role numbers and the result's flags against the blueprint; assemble.ts holdLook (a picked layer
+// keeps its look) and keepThroughCompare (what compare may not take away).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deflateSync } from "node:zlib";
-import { cleanTune, holdReference, keepThroughCompare } from "../layerlib/assemble";
-import { pictureColour, recolourTo } from "../layerlib/colour";
-import { byRole, differences, type Measured } from "../layerlib/expect";
+import { cleanTune, echoesLibraryColour, holdLook, keepThroughCompare } from "../layerlib/assemble";
+import { pictureColour, recolourTo, shownColour } from "../layerlib/colour";
+import { byRole, resultLines, slotFlags, type Blueprint, type Measured } from "../layerlib/expect";
 import type { LayerMeasure } from "../layerlib/types";
 
 function measure(size: number, speed: number, alive: number, y: [number, number]): LayerMeasure {
@@ -13,13 +13,22 @@ function measure(size: number, speed: number, alive: number, y: [number, number]
 }
 const layer = (layerId: string, role: string, m: LayerMeasure, scale = 1): Measured => ({ layerId, role, measure: m, scale, offset: [0, 0, 0] });
 
-test("a crushed flame and a missing glow are flagged; an untouched layer is not", () => {
-    const ref = byRole([layer("p", "energy-core", measure(0.6, 3, 6.5, [0, 1.9])), layer("g", "glow", measure(1.5, 0, 1, [0, 1.6])), layer("e", "embers", measure(0.06, 1.6, 17, [0, 2.1]))]);
-    const got = byRole([layer("p", "energy-core", measure(0.6, 0.12, 3.7, [0, 0.8])), layer("e", "embers", measure(0.06, 1.6, 17, [0, 2.1]))]);
-    const d = differences(ref, got);
-    assert.ok(d.some((x) => x.role === "glow" && x.what.startsWith("missing")));
-    assert.ok(d.some((x) => x.role === "energy-core" && x.what.startsWith("speed")));
-    assert.ok(!d.some((x) => x.role === "embers"));
+const bp = (slots: [string, boolean][]): Blueprint => ({ kind: "sustained", style: "stylized", colors: [], heightM: 2, note: "", slots: slots.map(([role, required]) => ({ role, job: `${role} job`, required, why: "" })) }) as Blueprint;
+
+test("a required slot no layer serves is missing; a layer no slot asks for is extra; a close role serving a slot is neither", () => {
+    const b = bp([["energy-core", true], ["glow", true], ["sparks", true], ["smoke", false]]);
+    const d = slotFlags(b, [
+        { role: "energy-core", slot: "energy-core" },
+        { role: "glints", slot: "sparks" },
+        { role: "debris", slot: "debris" },
+    ]);
+    assert.deepEqual(d.map((x) => `${x.role} ${x.what.split(":")[0]}`), ["glow missing", "debris extra"]);
+});
+
+test("result lines give each role's particle size in F, the main flame's", () => {
+    const lines = resultLines(byRole([layer("p", "energy-core", measure(0.5, 3, 6, [0, 1.9])), layer("s", "smoke", measure(1.25, 2, 5, [0.3, 3]))]));
+    assert.ok(lines[0].includes("particle 1 F, width 1 W, spans 0→1 H"), lines[0]);
+    assert.ok(lines[1].includes("particle 2.5 F"), lines[1]);
 });
 
 test("two layers of one role add their particles and span both heights; scale multiplies sizes and speeds", () => {
@@ -31,19 +40,10 @@ test("two layers of one role add their particles and span both heights; scale mu
     assert.equal(row.speedMps, Math.round(((6 * 3 * 2) / 7) * 100) / 100);
 });
 
-test("a reference layer's tune stays within ×0.5–2", () => {
-    const h = holdReference({ speed: 0.04, rate: 0.55, opacity: 1.3 });
+test("a picked layer's tune stays within ×0.5–2", () => {
+    const h = holdLook({ speed: 0.04, rate: 0.55, opacity: 1.3 });
     assert.deepEqual(h.tune, { speed: 0.5, rate: 0.55, opacity: 1.3 });
     assert.deepEqual(h.held, ["speed ×0.04→×0.5"]);
-});
-
-test("a role the blueprint asks for is not extra, even when the reference lacks it", () => {
-    const ref = byRole([layer("p", "energy-core", measure(0.6, 3, 6.5, [0, 1.9]))]);
-    const got = byRole([layer("p", "energy-core", measure(0.6, 3, 6.5, [0, 1.9])), layer("s", "smoke", measure(1, 2, 5, [0.3, 3])), layer("x", "sparks", measure(0.05, 4, 20, [0, 1]))]);
-    const d = differences(ref, got, ["energy-core", "smoke"]);
-    assert.ok(!d.some((x) => x.role === "smoke"));
-    assert.ok(d.some((x) => x.role === "sparks" && x.what.startsWith("extra")));
-    assert.ok(differences(ref, got).some((x) => x.role === "smoke"));
 });
 
 test("compare may not drop an edited layer or empty a blueprint slot; other drops stand", () => {
@@ -55,7 +55,7 @@ test("compare may not drop an edited layer or empty a blueprint slot; other drop
         { psId: "c", objectId: "4", layerId: "spark", why: "", scale: 1 },
     ];
     const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "" };
-    const revised = [{ layerId: "core", scale: 2, tune: neutral, why: "" }];
+    const revised = [{ layerId: "core", scale: 2, offsetY: 0, tune: neutral, why: "" }];
     const slots = ["energy-core", "smoke", "glow"].map((role) => ({ role, job: "" }));
     const notes = keepThroughCompare(before, revised, slots, (id) => roles[id]);
     assert.deepEqual(revised.map((r) => r.layerId), ["core", "smoke", "glow"]);
@@ -72,7 +72,7 @@ test("compare swapping an edited layer: the edited one comes back and the stand-
         { psId: "b", objectId: "2", layerId: "mine", why: "", edit: { rev: 1, pack: "/p.json", summary: "tím", history: [] } },
     ];
     const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "" };
-    const revised = [{ layerId: "core", scale: 1, tune: neutral, why: "" }, { layerId: "grey", scale: 2, tune: neutral, why: "" }];
+    const revised = [{ layerId: "core", scale: 1, offsetY: 0, tune: neutral, why: "" }, { layerId: "grey", scale: 2, offsetY: 0, tune: neutral, why: "" }];
     const notes = keepThroughCompare(before, revised, [{ role: "smoke", job: "" }], (id) => roles[id]);
     assert.deepEqual(revised.map((r) => r.layerId), ["core", "mine"]);
     assert.ok(notes[0].includes("thay lớp đã sửa mine bằng grey"));
@@ -92,6 +92,8 @@ test("recolour: code works out the hue shift from the colour the layer shows; gr
     const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "" };
     assert.deepEqual(cleanTune(neutral, "no-such-layer", { hue: -76, saturation: 0.84 }).tune, { hue: -76, saturation: 0.84 });
     assert.equal(cleanTune(neutral, "no-such-layer").tune, undefined);
+    // A recolorTo that is no colour keeps the recolour too.
+    assert.deepEqual(cleanTune({ ...neutral, recolorTo: "#" }, "no-such-layer", { saturation: 0 }).tune, { saturation: 0 });
 });
 
 test("pictureColour: hue of what differs from the grey background", () => {
@@ -134,4 +136,39 @@ test("colour variants of one effect are one look; another fire is not", async ()
     assert.ok(sameLook(blue, red));
     assert.ok(!sameLook(blue, soft));
     assert.deepEqual(looks([...blue, ...soft, ...red]).map((g) => g.map((v) => v[0].psId)), [["blue", "red"], ["soft"]]);
+});
+
+test("the colour a recoloured layer shows; a recolorTo copying the library colour back keeps the recolour", () => {
+    const blue = { hex: "#2860f9", hue: 230, saturation: 0.84 };
+    assert.equal(shownColour(blue), "#2860f9");
+    // +40° turns blue to violet: red and blue up, green down.
+    const violet = shownColour(blue, { hue: 40 })!;
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(violet.slice(i, i + 2), 16));
+    assert.ok(r > 0x28 && g < 0x60 && b > 0xf0, violet);
+    assert.equal(shownColour(blue, { saturation: 0 }), "#f9f9f9");
+    assert.ok(echoesLibraryColour("#2860F9", blue.hex, { hue: 29, saturation: 0.91 }));
+    assert.ok(!echoesLibraryColour("#2860F9", blue.hex, undefined));
+    assert.ok(!echoesLibraryColour("#a34cff", blue.hex, { hue: 29 }));
+});
+
+test("layout: smoke that swamps the flame, a glow under its foot, embers that stay low are flagged; a fitting stack is not", async () => {
+    const { layoutFlags } = await import("../layerlib/expect");
+    const flame = layer("p", "energy-core", { ...measure(0.32, 1, 6, [-0.1, 0.9]), width: 0.52 });
+    // The torch of 2026-12-10: smoke 2.2 W and 2.6 H, glow centred at 0.09 H; embers topping out at 0.55 H.
+    const wide = { ...measure(0.75, 2, 5, [0.16, 2.5]), width: 1.12 };
+    const glow = { ...measure(0.37, 0, 1, [-0.31, 0.31]), width: 0.6 };
+    const low = layer("e", "embers", measure(0.03, 1, 10, [0, 0.45]));
+    const flags = layoutFlags(byRole([flame, layer("s", "smoke", wide), layer("g", "glow", glow), low]));
+    assert.deepEqual(flags.map((f) => `${f.role} ${f.what.split(":")[0]}`), ["smoke too wide", "smoke too tall", "glow sits under the flame", "embers stays low"]);
+    const floating = layoutFlags(byRole([flame, layer("s", "smoke", { ...measure(0.6, 2, 5, [1.0, 2.0]), width: 0.6 })]));
+    assert.deepEqual(floating.map((f) => f.what.split(":")[0]), ["floats apart"]);
+    const fit = layoutFlags(
+        byRole([
+            flame,
+            layer("s", "smoke", { ...measure(0.6, 2, 5, [0.5, 1.8]), width: 0.6 }),
+            layer("g", "glow", { ...measure(0.35, 0, 1, [-0.05, 0.6]), width: 0.5 }),
+            layer("e", "embers", measure(0.03, 1, 10, [0, 1.2])),
+        ])
+    );
+    assert.deepEqual(fit, []);
 });

@@ -104,6 +104,28 @@ export function pictureColour(png: Buffer): ScreenColour | null {
     return { hex: toHex(mean), hue: Math.round(hue), saturation: Math.round(hsv(mean[0], mean[1], mean[2]).s * 100) / 100 };
 }
 
+function rgbOf(h: number, s: number, v: number): [number, number, number] {
+    const f = (n: number) => {
+        const k = (n + h / 60) % 6;
+        return v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
+    };
+    return [f(5), f(3), f(1)];
+}
+
+/**
+ * The colour a layer shows once its tune's recolour is applied (hue shift, saturation factor, then tint), as hex: what
+ * the compare step sees as the layer's colour in the result. The library colour when the tune has no recolour.
+ */
+export function shownColour(now: ScreenColour | null, tune?: Pick<Tune, "hue" | "saturation" | "tint">): string | null {
+    if (!now) return null;
+    const rgb = hexToRgb(now.hex)!;
+    const c = hsv(...rgb);
+    const h = (((c.h + (tune?.hue ?? 0)) % 360) + 360) % 360;
+    const shown = rgbOf(h, Math.min(1, c.s * (tune?.saturation ?? 1)), c.v);
+    const tint = tune?.tint ?? [1, 1, 1];
+    return toHex(shown.map((v, i) => v * tint[i]));
+}
+
 const cache = new Map<string, ScreenColour | null>();
 
 /** The colour a library layer shows (from its picture), or null without a picture. */

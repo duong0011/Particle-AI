@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Layer library: the reference effect and one or more library layers per blueprint slot, with a scale (src/layerlib/assemble.ts pick).",
+  "title": "Layer library: one or more library layers per blueprint slot, from any source, with a scale (src/layerlib/assemble.ts pick).",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -8,12 +8,6 @@
       "type": "string"
     },
     "summary": {
-      "type": "string"
-    },
-    "reference": {
-      "type": "string"
-    },
-    "referenceWhy": {
       "type": "string"
     },
     "layers": {
@@ -63,8 +57,6 @@
   "required": [
     "name",
     "summary",
-    "reference",
-    "referenceWhy",
     "layers",
     "missing"
   ]

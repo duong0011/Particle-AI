@@ -2,9 +2,9 @@
 // server (playground-plugin.ts) starts one process per turn:
 //   npm run playground -- turn --session <id> --turn <n>
 // An assemble turn runs the Vibe pipeline (src/layerlib/assemble.ts pickLayers): the knowledge base's blueprint of the layers a
-// good effect needs, a reference effect from the layer library as the expectation, library layers for every slot,
-// tunes for what the request asks, then the result compared with the reference (numbers and pictures), the causes of
-// each difference and one round of fixes. The model does not write a recipe. A layer-edit turn changes one layer of
+// good effect needs (each slot with the look its layer should have), the library layer that matches each slot best,
+// from any source, put together and tuned to fit, then the result checked against the blueprint (numbers and a
+// picture), the cause of each fault and one round of fixes. The model does not write a recipe. A layer-edit turn changes one layer of
 // the effect on screen with a coding agent (src/layerlib/edit-turn.ts), the others locked; layer-revert takes a
 // layer's edit back; layer-add puts a library layer the user picked into the effect, layer-remove takes one out (code only). Storage, under evals/playground/<session>/:
 //   session.json          id, createdAt
@@ -98,7 +98,7 @@ async function assembleTurn(session: string, t: PlaygroundTurn): Promise<number>
     const prev = base ? readAssembled(session, base.n) : undefined;
     const previous =
         base && prev
-            ? { requests: effectRequests(earlier, base.n), layers: prev.layers, reference: prev.compared?.reference.psId, blueprint: prev.blueprint }
+            ? { requests: effectRequests(earlier, base.n), layers: prev.layers, blueprint: prev.blueprint }
             : undefined;
     // The dev server's address (playground-plugin.ts): the compare step pictures the result beside its reference.
     const r = await pickLayers({ request: withReference(t.request, t.refNote), previous, dir, base: process.env.LAYERLIB_BASE, say });

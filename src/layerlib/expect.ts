@@ -1,14 +1,14 @@
-// What an effect should be, and how far the assembled one is from it. Three parts of the Vibe pipeline (assemble.ts
+// What an effect should be, and how the assembled one measures against it. Parts of the Vibe pipeline (assemble.ts
 // pickLayers):
-//   blueprint  model: the request + the knowledge base's layer stacks (fire.sustained-stack, fire.layer-stack…) → the
-//              layers a good effect of this kind needs (slots: role, job, required or not), its kind, style, colours.
-//   sources    code: per source effect of the library, which slots its layers fill. The source the pick step takes
-//              as its reference is the expectation: the result should look like it, changed only where the request
-//              asks.
-//   compare    code measures the result and the reference per role (same numbers, same scale) and flags what differs;
-//              pictures of both (layerlib.html still mode, when a dev server is given) go to the model with the table;
-//              it names the cause of each difference and answers a revised layer list, which code applies and
-//              measures again.
+//   blueprint   model: the request + the knowledge base's layer stacks (fire.sustained-stack, fire.layer-stack…) → the
+//               effect's kind, style, look and colours, and the layers it needs (slots: role, job, the look its layer
+//               should have, required or not).
+//   mainFlames  code: the library's flames, one per look (colour variants together), described by tags and measures;
+//               the pick chooses the main flame among them by the blueprint's look.
+//   compare     code measures the result per role and flags what the blueprint lacks or does not ask for; a picture of
+//               the result (layerlib.html still mode, when a dev server is given) goes to the model with the numbers;
+//               it names the faults against the blueprint and answers a revised layer list, which code applies and
+//               measures again. No library effect is the expectation: the blueprint is.
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parseEntries } from "../harness/layer-guide";
@@ -29,6 +29,12 @@ const STACK_ENTRIES = ["fire.sustained-vs-explosion", "fire.sustained-stack", "f
 export interface Slot {
     role: Role;
     job: string;
+    /**
+     * What this layer should look like in this effect (shape, motion, size next to the main flame): the pick takes
+     * the library layer that matches it best, from any source, and compare checks the result against it. Blueprints
+     * saved before it existed lack it.
+     */
+    look?: string;
     required: boolean;
     why: string;
 }
@@ -37,8 +43,8 @@ export interface Blueprint {
     kind: "sustained" | "one-shot";
     style: string;
     /**
-     * What the main part should look like (silhouette, shape of its tongues, motion, density): the pick chooses its
-     * reference by this. Blueprints saved before it existed lack it.
+     * What the main part should look like (silhouette, shape of its tongues, motion, density): the pick chooses the
+     * main flame by this, and compare checks the result against it. Blueprints saved before it existed lack it.
      */
     look?: string;
     colors: string[];
@@ -73,7 +79,7 @@ below (this project's rules for good effects).
    asks for, in English words: blue, cyan, white…; else the natural ones for the effect), heightM (how tall the main
    part should be, in metres: the request's size, else a fire about 1.5–2 m tall; a torch or candle 0.5–1 m; a big
    fire or bonfire 3–4 m).
-3. look (English, one or two sentences): what the main part should look like, which is what the library effect is
+3. look (English, one or two sentences): what the main part should look like, which is what the main flame layer is
    chosen by: its silhouette (tall and narrow, broad and low, round, teardrop, a column), the shape of its tongues
    (soft and wispy, sharp spikes, hooked curls, round blobs, hard-edged 2D shapes), how it moves (calm and steady,
    flickering, fast and violent, licking upward) and how dense it is. Take the request's words (and an attached
@@ -81,7 +87,10 @@ below (this project's rules for good effects).
    teardrop, a torch a narrow steady flame, a campfire a broad base with several tongues, a bonfire a tall wide mass,
    a magic fire smooth curling tongues. Say what tells it apart, not what every fire has.
 4. slots: every layer a good effect of this kind needs, in draw order (back to front), from the stack entries: role
-   (one of the roles below), job (English, what this layer does in the effect), required (true unless the entries'
+   (one of the roles below), job (English, what this layer does in the effect), look (English, one sentence: what
+   this layer should look like in this effect: its shape, how it moves, its size next to the main flame, how dense
+   or faint; from the request's words, else from the knowledge entries for its role; this is what its library layer
+   is chosen by), required (true unless the entries'
    exceptions let it go for this request, or the request asks to leave it out; an optional slot is one that would
    improve it), why (the entry and words of the request it follows). Do not drop a layer only because the request does
    not name it: "a flame" alone still needs what a good fire needs. Add any layer the request names.
@@ -157,29 +166,27 @@ export function looks(cards: LayerCard[]): LayerCard[][][] {
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /**
- * Per look of the library (a source effect and its colour variants): what its main part looks like, from the tags
- * and measures of its tallest energy-core layer (silhouette, shape, motion, proportions), its other layers in a line
- * each, and the required slots it fills. The pick chooses its reference by look; colour and slot count do not decide.
+ * The library's main flames, one per look (a source effect and its colour variants): its tallest energy-core layer,
+ * described by its tags and measures (silhouette, shape, motion, proportions), and its other flame layers. The pick
+ * chooses the main flame among them by the blueprint's look; colour does not decide.
  */
-export function sources(cards: LayerCard[], bp: Blueprint) {
-    const required = bp.slots.filter((s) => s.required).map((s) => s.role as string);
-    return looks(cards).map((variants) => {
+export function mainFlames(cards: LayerCard[]) {
+    return looks(cards).flatMap((variants) => {
         const list = variants[0];
-        const roles = [...new Set(list.map((c) => c.tags!.role))];
-        const fills = required.filter((r) => roles.includes(r));
         const cores = list.filter((c) => c.tags!.role === "energy-core").sort((a, b) => b.measure.height - a.measure.height);
-        const main = cores[0] ?? [...list].sort((a, b) => b.measure.height - a.measure.height)[0];
+        if (!cores.length) return [];
+        const main = cores[0];
         const m = main.measure;
         const aspect = m.height / Math.max(m.width, 1e-3);
         const silhouette = aspect >= 1.6 ? "tall and narrow" : aspect >= 1.1 ? "taller than wide" : aspect >= 0.8 ? "about as wide as tall" : "broad and low";
-        return {
-            psId: list[0].psId,
-            name: list[0].sourceName,
-            variants: variants.map((v) => ({ psId: v[0].psId, name: v[0].sourceName, colors: [...new Set(v.flatMap((c) => c.tags!.colors))].slice(0, 4) })),
-            style: [...new Set(list.map((c) => c.tags!.style))].join(", "),
-            loop: list.every((c) => c.measure.loop),
-            mainPart: {
+        return [
+            {
                 layer: main.id,
+                psId: list[0].psId,
+                source: list[0].sourceName,
+                variants: variants.map((v) => ({ psId: v[0].psId, name: v[0].sourceName, colors: [...new Set(v.flatMap((c) => c.tags!.colors))].slice(0, 4) })),
+                style: main.tags!.style,
+                loop: m.loop,
                 look: main.tags!.description,
                 shape: main.tags!.shape,
                 motion: main.tags!.motion,
@@ -187,10 +194,7 @@ export function sources(cards: LayerCard[], bp: Blueprint) {
                 particles: `${r2(m.meanAlive)} alive, ${r2(m.meanSize)} m, ${r2(m.meanSpeed)} m/s, life ${r2(m.lifetimeSec[0])}–${r2(m.lifetimeSec[1])} s`,
                 ...(cores.length > 1 ? { alsoCore: cores.slice(1).map((c) => `${c.id}: ${c.tags!.shape}`) } : {}),
             },
-            otherLayers: list.filter((c) => c !== main && !cores.includes(c)).map((c) => `${c.id} (${c.tags!.role}): ${c.tags!.shape}`),
-            fills: `${fills.length}/${required.length} required slots${fills.length < required.length ? `; lacks ${required.filter((r) => !fills.includes(r)).join(", ")}` : ""}`,
-            fillCount: fills.length,
-        };
+        ];
     });
 }
 
@@ -231,6 +235,8 @@ export interface RoleRow {
     opacity: number;
     bottomM: number;
     topM: number;
+    /** The widest of its layers (m). */
+    widthM: number;
 }
 
 /** Per role: how many layers, their biggest particle, mean speed, life range, particles alive, and where they draw. */
@@ -252,6 +258,7 @@ export function byRole(list: Measured[]): RoleRow[] {
             opacity: r2(w("opacity")),
             bottomM: r2(Math.min(...n.map((x) => x.bottomM + x.dy))),
             topM: r2(Math.max(...n.map((x) => x.topM + x.dy))),
+            widthM: Math.max(...n.map((x) => x.widthM)),
         };
     });
 }
@@ -262,131 +269,154 @@ export interface Difference {
 }
 
 /**
- * Where the result is off the reference by more than half again (or missing, or extra), per role and overall. A role
- * in `wanted` (the blueprint's slots) that the reference lacks is not extra: the request needs it, and the reference
- * says nothing about it.
+ * What the result lacks or has beyond the blueprint: a required slot no layer serves (by its slot or its role), and
+ * a layer whose role is no slot of the blueprint and that serves none.
  */
-export function differences(expected: RoleRow[], got: RoleRow[], wanted: string[] = []): Difference[] {
+export function slotFlags(bp: Blueprint, layers: { role: string; slot: string }[]): Difference[] {
     const out: Difference[] = [];
-    const ratio = (a: number, b: number) => (b > 1e-6 ? a / b : a > 1e-6 ? Infinity : 1);
-    for (const e of expected) {
-        const g = got.find((x) => x.role === e.role);
-        if (!g) {
-            out.push({ role: e.role, what: `missing: the reference has ${e.layers} ${e.role} layer(s)` });
-            continue;
-        }
-        const checks: [string, number, number, string][] = [
-            ["particle size", g.particleM, e.particleM, "m"],
-            ["speed", g.speedMps, e.speedMps, "m/s"],
-            ["particles alive", g.alive, e.alive, ""],
-            ["height", g.topM - g.bottomM, e.topM - e.bottomM, "m"],
-            ["lifetime", g.lifetimeSec[1], e.lifetimeSec[1], "s"],
-        ];
-        for (const [what, a, b, unit] of checks) {
-            const r = ratio(a, b);
-            if (r > 1.5 || r < 1 / 1.5) out.push({ role: e.role, what: `${what} ${round(a)}${unit} vs reference ${round(b)}${unit} (×${r === Infinity ? "∞" : round(r)})` });
-        }
-    }
-    for (const g of got) if (!expected.some((e) => e.role === g.role) && !wanted.includes(g.role)) out.push({ role: g.role, what: `extra: the reference has no ${g.role} layer` });
+    const wanted = bp.slots.map((s) => s.role as string);
+    for (const s of bp.slots.filter((x) => x.required))
+        if (!layers.some((l) => l.slot === s.role || l.role === s.role)) out.push({ role: s.role, what: `missing: the blueprint needs ${s.role} (${s.job})` });
+    for (const l of layers) if (!wanted.includes(l.role) && !wanted.includes(l.slot)) out.push({ role: l.role, what: `extra: no slot of the blueprint asks for ${l.role}` });
     return out;
 }
 
 const round = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Where the layers sit next to the main flame (energy-core: F its particle size, W its width, H its height from its
+ * foot): what reads as one effect or as parts stacked apart. The limits are hypotheses, set on three assembled fires a
+ * reviewer (Codex, from pictures) judged on 2026-12-10, with the knowledge's proportions (fire.sustained-stack: smoke
+ * 2–3.5 F, glow about 1.1 F at the base, sparks rising around and above the flame):
+ *   smoke   wider than 1.6 W, or reaching above 2.2 H: it swamps the flame (a torch's smoke 2.2 W, 2.6 H); starting
+ *           above 0.95 H: a cloud floating over the flame with a gap (the same torch's smoke once moved up 0.52 m)
+ *   glow    narrower than 0.5 W or wider than 1.6 W; its middle below 0.12 H: a light patch under the flame's foot
+ *   embers, sparks   starting more than 0.1 H below the foot (falling out of the fire); topping out under 0.65 H
+ *           (a chain in the lower part instead of rising along and above the flame)
+ *   any other role   particles over 4 F
+ */
+export function layoutFlags(got: RoleRow[]): Difference[] {
+    const core = got.find((r) => r.role === "energy-core");
+    if (!core) return [];
+    const [F, W, B, H] = [core.particleM, core.widthM, core.bottomM, core.topM - core.bottomM];
+    if (!(F > 0 && W > 0 && H > 0)) return [];
+    const out: Difference[] = [];
+    const at = (y: number) => round((y - B) / H);
+    for (const r of got.filter((x) => x !== core)) {
+        const w = round(r.widthM / W), mid = at((r.bottomM + r.topM) / 2), top = at(r.topM), bottom = at(r.bottomM);
+        if (r.role === "smoke") {
+            if (w > 1.6) out.push({ role: r.role, what: `too wide: ${w} W (flame width); keep smoke within about 1.2 W (scale or size down)` });
+            if (top > 2.2) out.push({ role: r.role, what: `too tall: reaches ${top} H above the flame's foot; keep it under about 2 H (scale down, or lifetime/speed down)` });
+            if (bottom > 0.95) out.push({ role: r.role, what: `floats apart: starts at ${bottom} H, above the flame's top; lower it (offsetY) so it starts in the flame's upper part, about 0.6–0.9 H` });
+        } else if (r.role === "glow") {
+            if (w < 0.5) out.push({ role: r.role, what: `too small: ${w} W; a base glow is about as wide as the flame (scale up)` });
+            if (w > 1.6) out.push({ role: r.role, what: `too wide: ${w} W; a base glow is about as wide as the flame (scale down)` });
+            if (mid < 0.12) out.push({ role: r.role, what: `sits under the flame: its middle at ${mid} H; raise it (offsetY) so its middle is at about 0.2–0.3 H, over the flame's foot` });
+        } else if (r.role === "embers" || r.role === "sparks") {
+            if (bottom < -0.1) out.push({ role: r.role, what: `starts below the flame's foot (${bottom} H); raise it (offsetY) so it starts at the foot` });
+            if (top < 0.65) out.push({ role: r.role, what: `stays low: tops out at ${top} H; it should rise along and above the flame (speed, lifetime or gravityUp up)` });
+        } else if (r.particleM > 4 * F) out.push({ role: r.role, what: `particles ${round(r.particleM / F)} F: far larger than the flame` });
+    }
+    return out;
+}
 
 /** A role row in a line. */
 export function rowText(r: RoleRow): string {
     return `${r.layers} layer(s), particle ${r.particleM} m, ${r.speedMps} m/s, life ${r.lifetimeSec.join("–")} s, ${r.alive} alive, spans ${r.bottomM}→${r.topM} m`;
 }
 
-/** Expected (reference) and got (result) rows side by side, one line per role. */
-export function tableLines(expected: RoleRow[], got: RoleRow[]): string[] {
-    const roles = [...new Set([...expected.map((r) => r.role), ...got.map((r) => r.role)])];
-    return roles.map((role) => {
-        const e = expected.find((r) => r.role === role);
-        const g = got.find((r) => r.role === role);
-        return `${role}: reference ${e ? rowText(e) : "—"} | result ${g ? rowText(g) : "—"}`;
+/**
+ * The result per role, one line each, and next to the main flame: particle size in F, width in W, where it spans in H
+ * from the flame's foot (see layoutFlags).
+ */
+export function resultLines(got: RoleRow[]): string[] {
+    const core = got.find((r) => r.role === "energy-core");
+    const H = core ? core.topM - core.bottomM : 0;
+    return got.map((r) => {
+        if (!core || !(core.particleM > 0 && core.widthM > 0 && H > 0)) return `${r.role}: ${rowText(r)}`;
+        const at = (y: number) => round((y - core.bottomM) / H);
+        return `${r.role}: ${rowText(r)}, width ${r.widthM} m; particle ${round(r.particleM / core.particleM)} F, width ${round(r.widthM / core.widthM)} W, spans ${at(r.bottomM)}→${at(r.topM)} H`;
     });
 }
 
 // ---- pictures and the compare call -----------------------------------------------------------------------------------
 
-/** Pictures of the reference (as the library plays it) and of the result, at the same moment. */
-async function pictures(o: { base: string; psId: string; result: AssembledRecipe; dir: string; t: number; say: (s: string) => void }) {
+/** A picture of the result (layerlib.html still mode) at a moment. */
+async function picture(o: { base: string; result: AssembledRecipe; dir: string; t: number; say: (s: string) => void }) {
     // The result as a file the dev server serves (public/layerlib/runs/…), for layerlib.html ?file=.
     const file = join(o.dir, "candidate.json");
     mkdirSync(o.dir, { recursive: true });
     writeFileSync(file, JSON.stringify({ format: ASSEMBLED_FORMAT, ...o.result }, null, 2) + "\n");
     const url = "/" + relative(join(OUT, ".."), file).split("\\").join("/");
-    const shots = [
-        { query: `ps=${o.psId}`, t: o.t, file: join(o.dir, "expected.png") },
-        { query: `file=${encodeURIComponent(url)}`, t: o.t, file: join(o.dir, "got.png") },
-    ];
+    const shots = [{ query: `file=${encodeURIComponent(url)}`, t: o.t, file: join(o.dir, "got.png") }];
     const r = await takeShots({ base: o.base, shots, size: [560, 560], say: o.say });
     return r.every((x) => x.ok) ? shots.map((s) => s.file) : null;
 }
 
-function comparePrompt(o: { request: string; bp: Blueprint; reference: { psId: string; name: string }; layers: CompareLayer[]; table: string[]; diffs: Difference[]; pictured: boolean; library: LayerCard[] }): string {
+function comparePrompt(o: { request: string; bp: Blueprint; layers: CompareLayer[]; table: string[]; flags: Difference[]; pictured: boolean; library: LayerCard[] }): string {
     const lim = (k: keyof typeof TUNE_LIMITS) => TUNE_LIMITS[k].join("–");
-    const lib = o.library.map((c) => ({ id: c.id, source: c.sourceName, role: c.tags!.role, style: c.tags!.style, colorsNow: c.tags!.colors, description: c.tags!.description, loop: c.measure.loop }));
-    return `A particle effect was assembled from library layers for a request. Its expectation is a reference effect from
-the same library: the result should look like it, changed only where the request asks. Find why the result differs
-from the expectation and fix it.
+    const lib = o.library.map((c) => ({ id: c.id, source: c.sourceName, role: c.tags!.role, style: c.tags!.style, shape: c.tags!.shape, colorsNow: c.tags!.colors, description: c.tags!.description, loop: c.measure.loop }));
+    return `A particle effect was assembled from library layers of several source effects for a request. The blueprint
+below is what it should be (from the request and the knowledge base): the effect's look, and per slot the job and
+look of its layer. Check the result against the blueprint and fix what is off.
 
 ## Request
 
 ${o.request}
 
-## Blueprint (what a good effect of this kind needs, from the knowledge base)
+## Blueprint
 
-${JSON.stringify(o.bp)}
+${JSON.stringify(o.bp, null, 1)}
 
-## Reference: ${o.reference.name} (${o.reference.psId})
+## The result
 
-${o.pictured ? "Picture 1 is the reference as the library plays it; picture 2 is the result, at the same moment. Each camera is fitted to its own particles, so compare look, layers and proportions, not size on screen." : "No pictures this time: compare by the numbers."}
+${o.pictured ? "The picture is the result as it plays, at a moment when it is in full swing." : "No picture this time: judge by the numbers."}
 
-## Numbers, per role (measured by code; result after its scale and tune)
+Numbers per role (measured by code, after scale, offset and tune; next to the main flame: F its particle size, W its
+width, H its height, spans counted from its foot, 0 H, to its top, 1 H):
 
 ${o.table.join("\n")}
 
-## Differences code flagged (more than ×1.5, missing or extra)
+Code's flags (a required slot no layer serves, a layer no slot asks for, a layer that sits apart from the flame or
+swamps it):
 
-${o.diffs.length ? o.diffs.map((d) => `- ${d.role}: ${d.what}`).join("\n") : "(none)"}
+${o.flags.length ? o.flags.map((d) => `- ${d.role}: ${d.what}`).join("\n") : "(none)"}
 
-## The result's layers
+Its layers:
 
 ${JSON.stringify(o.layers, null, 1)}
 
 ## Your job
 
-1. diffs: only the faults, the differences from the reference the request did not ask for (from the pictures, the
-   numbers and the flags); [] when there are none. Each field is terse English, at most about 12 words, no
-   restating of numbers: aspect (what differs: a missing layer, a slower flame, wrong colour…), expected (what the
-   reference shows), got (what the result shows), cause (which layer and setting makes it), fix (what to change; ""
-   when the available fields cannot fix it). A difference the request asked for ("slower", "bigger", another
-   colour) is not a fault: leave it out.
-   The reference is the expectation for kind, shape, motion, size and proportions, not for colour. The effect's
-   colours are the blueprint's (${o.bp.colors.join(", ") || "as the reference"}): a layer recoloured toward them
-   (its tune's hue and saturation) differs from the reference as requested: leave it out. A colour
-   that is off the blueprint's colours is a fault: fix it with that layer's recolorTo (below), never by swapping a
-   layer that fits in kind, shape and style, and never back toward the reference's colour.
-   The reference shows only the roles it has. A role of the blueprint that the reference lacks (${o.bp.slots.map((x) => x.role).filter((r) => !o.table.some((l) => l.startsWith(`${r}: reference `) && !l.startsWith(`${r}: reference —`))).join(", ") || "none here"}) is
-   asked for: its layers are not a difference. Judge them only by whether they fit the effect (proportion, colour,
-   place), and never drop them to look more like the reference.
+1. diffs: only the faults, where the result is off the blueprint (from the picture, the numbers and the flags); []
+   when there are none. Look at: the effect's look (silhouette, shape, motion), each slot's layer against that slot's
+   look and job, proportions between layers (the knowledge's: smoke 2–3.5 F, glow about 1.1 F, embers small…),
+   where each layer draws, colours against the blueprint's (${o.bp.colors.join(", ") || "natural ones"}), and
+   whether the layers sit together as one effect in one style. Each field is terse English, at most about 12 words,
+   no restating of numbers: aspect (what is off), expected (what the blueprint asks), got (what the result shows),
+   cause (which layer and setting makes it), fix (what to change; "" when the available fields cannot fix it).
+   Every flag of code is a fault: put it in diffs and fix it with the change it names, unless the request asks for
+   exactly that. The layers come from different source effects on purpose: that is not a fault. A colour that is off is fixed
+   with that layer's recolorTo, never by swapping a layer that fits in shape and style.
 ${o.layers.some((l) => l.edited) ? `   A layer marked edited (${o.layers.filter((l) => l.edited).map((l) => l.layerId).join(", ")}) was changed by the user on its own: its colour,
    texture, shader, motion and size are what the user asked for. Any difference it makes is not a fault: leave it
    out. Keep it in layers as it is (same layerId); do not swap it, drop it or add another layer of its role to
    make up for it.
 ` : ""}2. verdict: close when diffs is empty, else off.
-3. layers: the revised effect, every layer (keep, drop or add library layers by id; for a layer of the reference,
-   prefer taking it as it is): layerId, scale (layers of the reference share one scale), tune (every value; 1,
-   0, [1, 1, 1] and "" mean as it is; lifetime ${lim("lifetime")}, speed ${lim("speed")}, size ${lim("size")}, rate
-   ${lim("rate")}, gravityUp ${lim("gravityUp")}, opacity ${lim("opacity")}, tint ${lim("tint")} each; recolorTo: the colour the layer should show as #RRGGBB, code turns it there
-   from colorNow, the colour it shows in the library, texture included; "" keeps its colour and the recolour it has;
-   brightness ${lim("brightness")}), why
+3. layers: the revised effect, every layer (keep, drop or add library layers by id; swap a layer only for one that
+   matches its slot's look better): layerId, scale (the main flame's source's layers share one scale), offsetY
+   (metres, moves the scaled layer up (+) or down (−) to sit with the flame: a glow over the flame's foot, embers
+   starting at the foot, smoke from the flame's top; the layer's current offsetY to keep it; the flame's own layers
+   0), tune (every
+   value; 1, 0, [1, 1, 1] and "" mean as it is; lifetime ${lim("lifetime")}, speed ${lim("speed")}, size ${lim("size")}, rate
+   ${lim("rate")}, gravityUp ${lim("gravityUp")}, opacity ${lim("opacity")}, tint ${lim("tint")} each, held within ×0.5–2 by code;
+   recolorTo: the colour the layer should show as #RRGGBB (code turns it there from colorNow, the colour it shows in
+   the library, texture included); colorShown is the colour it shows in the result now, after its recolour; "" keeps
+   that colour: answer "" for every layer whose colour is not a fault, never colorNow back; brightness ${lim("brightness")}), why
    (English, a few words; "" when unchanged). Only change what a diff's fix names.
 4. note (English, one short sentence, "" when verdict is close): the main fix.
 
-## Library (to add a layer)
+## Library (to add or swap a layer)
 
 ${JSON.stringify(lib)}
 `;
@@ -397,61 +427,60 @@ export interface CompareLayer {
     layerId: string;
     /** Edited by the user on its own (edit-turn.ts): its look is asked for. */
     edited?: boolean;
+    /** The blueprint slot it was picked for. */
+    slot: string;
     role: string;
     source: string;
     scale: number;
+    /** Vertical move of the scaled layer (m). */
+    offsetY: number;
     tune: Tune;
     /** The colour the layer shows in the library, before any recolour (colour.ts; not for an edited layer). */
     colorNow?: string;
+    /** The colour it shows in the result, after its recolour (colour.ts shownColour; not for an edited layer). */
+    colorShown?: string;
     why: string;
 }
 
 export interface CompareAnswer {
     verdict: "close" | "off";
     diffs: { aspect: string; expected: string; got: string; cause: string; fix: string }[];
-    layers: { layerId: string; scale: number; tune: TuneAnswer; why: string }[];
+    layers: { layerId: string; scale: number; offsetY: number; tune: TuneAnswer; why: string }[];
     note: string;
 }
 
-/** Measured rows of the reference at a scale: its drawable, tagged layers as the library plays them. */
-export function referenceRows(cards: LayerCard[], psId: string, scale: number): RoleRow[] {
-    return byRole(cards.filter((c) => c.psId === psId).map((c) => ({ layerId: c.id, role: c.tags!.role, measure: c.measure, scale, offset: [0, 0, 0] })));
-}
-
-/** The compare call: pictures (when a dev server is given), the table and flags → causes and a revised layer list. */
+/** The compare call: a picture (when a dev server is given), the numbers and code's flags → faults and a revised layer list. */
 export async function compare(o: {
     request: string;
     bp: Blueprint;
-    reference: { psId: string; name: string };
     result: AssembledRecipe;
     layers: CompareLayer[];
-    expected: RoleRow[];
     got: RoleRow[];
     cards: LayerCard[];
     base?: string;
     runDir: string;
     dir: string;
     say: (s: string) => void;
-}): Promise<{ answer: CompareAnswer; table: string[]; diffs: Difference[]; pictures: string[] | null; ms: number }> {
-    const table = tableLines(o.expected, o.got);
-    const diffs = differences(o.expected, o.got, o.bp.slots.map((x) => x.role));
-    const main = o.cards.find((c) => c.psId === o.reference.psId);
+}): Promise<{ answer: CompareAnswer; table: string[]; flags: Difference[]; pictures: string[] | null; ms: number }> {
+    const table = resultLines(o.got);
+    const flags = [...slotFlags(o.bp, o.layers), ...layoutFlags(o.got)];
+    const main = o.cards.find((c) => c.id === (o.layers.find((l) => l.slot === "energy-core") ?? o.layers[0]).layerId);
     const t = main ? shotTime(main.measure) : 1.5;
     let pics: string[] | null = null;
     if (o.base) {
         try {
-            pics = await pictures({ base: o.base, psId: o.reference.psId, result: o.result, dir: o.runDir, t, say: o.say });
+            pics = await picture({ base: o.base, result: o.result, dir: o.runDir, t, say: o.say });
         } catch (e) {
             o.say(`pictures: ${(e as Error).message}`);
         }
     }
     const r = await callModel({
-        prompt: comparePrompt({ request: o.request, bp: o.bp, reference: o.reference, layers: o.layers, table, diffs, pictured: !!pics, library: o.cards }),
+        prompt: comparePrompt({ request: o.request, bp: o.bp, layers: o.layers, table, flags, pictured: !!pics, library: o.cards }),
         schema: COMPARE_SCHEMA,
         images: pics ?? undefined,
         dir: join(o.dir, "compare"),
         model: VIBE_MODEL,
     });
     if (r.error) throw new Error(`model (compare): ${r.error} (see ${o.dir})`);
-    return { answer: r.value as CompareAnswer, table, diffs, pictures: pics, ms: r.ms };
+    return { answer: r.value as CompareAnswer, table, flags, pictures: pics, ms: r.ms };
 }

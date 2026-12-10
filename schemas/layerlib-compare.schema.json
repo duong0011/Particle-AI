@@ -54,6 +54,9 @@
           "scale": {
             "type": "number"
           },
+          "offsetY": {
+            "type": "number"
+          },
           "tune": {
             "type": "object",
             "additionalProperties": false,
@@ -110,6 +113,7 @@
         "required": [
           "layerId",
           "scale",
+          "offsetY",
           "tune",
           "why"
         ]

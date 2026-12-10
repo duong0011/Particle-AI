@@ -3,7 +3,7 @@
 //   ?layer=<card id>        one layer alone, where it stood in its source
 //   ?ps=<psId>              a whole source effect, as the library plays it
 //   ?assembled=<name>       an assembled effect: /layerlib/assembled/<name>.json (npm run layerlib -- assemble)
-//   ?file=/layerlib/runs/…  an assembled effect from a run (expect.ts: the result pictured beside its reference)
+//   ?file=/layerlib/runs/…  an assembled effect from a run (expect.ts: the result pictured for compare)
 //   ?file=/recipes/playground/<session>/t<nn>.json   a playground turn (edited layers come from their packs)
 //   &only=<key>[,<key>]     with ?assembled / ?file: only these layers (layerKeys or layerId), framed to them
 // A shader that does not compile is reported in window.layerlib.errors (Babylon's compile error), so the shots of a
@@ -369,7 +369,7 @@ async function main() {
     const layerId = params.get("layer");
     const psId = params.get("ps");
     const assembledName = params.get("assembled");
-    // A result being compared with its reference (expect.ts): a file this server serves, not listed.
+    // A result being checked by compare (expect.ts): a file this server serves, not listed.
     const assembledFile = params.get("file");
     if (!still) await sidebar(cards, layerId);
     if (layerId) {

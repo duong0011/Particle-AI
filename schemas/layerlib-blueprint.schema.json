@@ -51,6 +51,9 @@
           "job": {
             "type": "string"
           },
+          "look": {
+            "type": "string"
+          },
           "required": {
             "type": "boolean"
           },
@@ -61,6 +64,7 @@
         "required": [
           "role",
           "job",
+          "look",
           "required",
           "why"
         ]

@@ -77,39 +77,42 @@ The prompt panel of the preview page (`/?recipe=…`) only assembles (the modes 
 removed): a request becomes a playground turn of kind `assemble` (`src/harness/playground.ts` `assembleTurn`) running
 `assemble.ts` `pickLayers`, four model calls (about 1.5–2 minutes):
 
-1. **Blueprint** (`expect.ts`): from the request and the knowledge's layer stacks (`fire.sustained-vs-explosion`,
-   `fire.sustained-stack`, `fire.layer-stack`, `quality.style-consistency`), what a good effect of this kind needs:
-   kind (sustained or one-shot), style, look (silhouette, shape of the tongues, motion, density: what the reference
-   is chosen by), colours, height and slots (role, job, required or not). "a flame" alone still gets smoke, glow,
-   flame and embers.
-2. **Pick**: the reference, the library's look whose main part best matches the blueprint's look (silhouette,
-   tongue shape and motion first, then style and kind), is the expectation. Colour variants of one effect (a pack's
-   Blue/Red/Purple, the same prefab imported twice: `expect.ts` `sameLook`) are one look, and each look is described
-   by its tallest flame layer's tags and measures; neither colour nor the number of slots it fills decides (slot
-   count only breaks a tie, since another source fills a missing slot). Then library layers for every slot, the
-   reference's first, in any colour. Code adds a required slot the pick
-   left empty when the reference has it, and keeps the reference's layers on one scale.
-3. **Tune**: only what the request asks to differ from the reference, or a layer from another source that does not
-   fit. Knowledge numbers serve as proportions between layers, never as targets for a reference layer; code holds a
-   reference layer's lifetime, speed, size and rate within ×0.5–2. **Recolour**: the model names the colour each
-   layer should show (`recolorTo`, a hex, from the blueprint's colours); code measures the colour the layer shows in
-   its picture (`colour.ts`: texture, material and particle colour together) and works out a hue shift and saturation
-   factor, which `tune.ts recolourFragment` applies at the end of a copy of the layer's fragment shader (HSV), so an
-   orange texture turns pink. A grey layer has no hue and is tinted instead. The model never does hue arithmetic.
-4. **Compare** (`expect.ts`): code measures the result and the reference per role at the same scale (layers,
-   particle size, speed, life, particles alive, height) and flags differences beyond ×1.5; with a dev server, both
-   are pictured at the same moment (`layerlib.html?ps=` and `?file=`, under `public/layerlib/runs/vibe-*`). The
-   reference is the expectation for shape, motion and proportions, not colour (colour follows the blueprint). The model
-   gets the pictures, the table and the flags, names each difference's cause (an asked-for difference is not a
-   fault) and answers the revised layers; code applies them and measures again. A role of the blueprint that the
-   reference lacks (smoke over a fire whose reference has none) is asked for: it is not flagged as extra, and if
-   compare leaves its slot empty code puts back the layers it had (`assemble.ts keepThroughCompare`), as it does for
-   a layer the user edited.
+1. **Blueprint** (`expect.ts`): the model reads the request with the knowledge's layer stacks
+   (`fire.sustained-vs-explosion`, `fire.sustained-stack`, `fire.layer-stack`, `quality.style-consistency`) into
+   what the effect needs: kind (sustained or one-shot), style, look (silhouette, shape of the tongues, motion,
+   density), colours, height and slots (role, job, the look its layer should have, required or not). "a flame" alone
+   still gets smoke, glow, flame and embers.
+2. **Pick**: no library effect is a template. The main flame is the library flame whose look best matches the
+   blueprint's (silhouette, tongue shape and motion first, then style and kind); the flames are listed one per look
+   (`expect.ts` `mainFlames`: colour variants of one effect, a pack's Blue/Red/Purple or the same prefab imported
+   twice, are one look by `sameLook`). Every other slot takes the library layer (listed by role) whose shape, motion
+   and size best match that slot's look, from any source; a layer of the main flame's source is one candidate among
+   the others. Colour does not decide (recolour follows). Code keeps the main flame's source's layers on one scale.
+3. **Tune**: fits the layers to each other and to the request: scale first (proportions from the knowledge: smoke
+   2–3.5 F, glow about 1.1 F…), then only what the request or a slot's look asks that the layer does not do. Each
+   layer was picked for its look, so code holds its lifetime, speed, size and rate within ×0.5–2. **Recolour**: the
+   model names the colour each layer should show (`recolorTo`, a hex, from the blueprint's colours); code measures
+   the colour the layer shows in its picture (`colour.ts`: texture, material and particle colour together) and works
+   out a hue shift and saturation factor, which `tune.ts recolourFragment` applies at the end of a copy of the
+   layer's fragment shader (HSV), so an orange texture turns pink. A grey layer has no hue and is tinted instead. The
+   model never does hue arithmetic.
+4. **Compare** (`expect.ts`): checks the result against the blueprint. Code measures it per role (layers, particle
+   size in metres and in F, width in W, span in H from the flame's foot, speed, life, particles alive) and flags a
+   required slot no layer serves, a layer no slot asks for (`slotFlags`) and a layer that swamps the flame or sits
+   apart from it (`layoutFlags`: smoke over 1.6 W or 2.2 H or starting above the flame's top, a glow under the flame's foot or far off its width,
+   embers starting below the foot or staying under 0.65 H; limits set on three fires a Codex review judged). With a
+   dev server the result is pictured (`layerlib.html?file=`, under `public/layerlib/runs/vibe-*`). The model gets the
+   picture, the numbers and the flags (every code flag is a fault to fix), names each fault against the blueprint
+   (look, each slot's look, proportions, place, colour, one style) with its cause and fix, and answers the revised
+   layers, with scale, `offsetY` (a vertical move, which tune also gives) and tune; code applies them and measures
+   again, and runs a second compare while code still flags the result. Its `colorShown` is each layer's colour after
+   its recolour; a `recolorTo` that copies the library colour back onto a recoloured layer, or is no colour at all, keeps the colour the layer has. If compare leaves a slot of the blueprint empty, code
+   puts back the layers it had (`assemble.ts keepThroughCompare`), as it does for a layer the user edited.
 
-The chat shows the blueprint, the reference, the layers and tunes, each difference with its cause and fix, the final
-table (reference | result) and what still differs. A follow-up keeps the blueprint, the reference and the tunes of
-the layers it keeps. With "Nhớ lịch sử" on, the conversation's current assembled effect goes along, so "khói dày
-hơn", "to gấp đôi" change it. The turn writes `turns/<nn>/assembled.json` and
+The chat shows the result, what still needs changing and the problems code found; the saved recipe keeps the
+blueprint, the layers and tunes, each fault with its cause and fix, and the numbers per role before and after. A
+follow-up keeps the blueprint and the tunes of the layers it keeps. With "Nhớ lịch sử" on, the conversation's
+current assembled effect goes along, so "khói dày hơn", "to gấp đôi" change it. The turn writes `turns/<nn>/assembled.json` and
 `public/recipes/playground/<session>/t<nn>.json` (format `layerlib/assembled`: pointers, placements, blueprint and
 comparison); the page plays the layers from the library in its own scene (`src/layerlib/play.ts`). The dev server
 passes its address to the turn (`LAYERLIB_BASE`) for the pictures; without it the comparison uses numbers only.
