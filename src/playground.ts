@@ -1,18 +1,19 @@
-// Prompt playground panel. Three ways to ask the current model (src/harness/run.ts SETTINGS):
-//   Cả hiệu ứng  one prompt → a whole recipe (as the baseline does)
-//   Kế hoạch lớp one prompt → a layer plan you edit here, then "Tạo hiệu ứng theo kế hoạch" writes the recipe from it
-//   Sửa một lớp  one prompt → one emitter of the recipe on screen changes; the runner copies the others unchanged
-// Turns are kept per session on disk (evals/playground/), so later turns carry the earlier requests and the recipe
-// they start from. The layer list shows or solos emitters of the recipe on screen (preview only: the recipe is not
-// changed). "Hướng dẫn theo lớp" puts the entries of knowledge/layer-types.md for the layers a step works on into its
-// context; each layer's type comes from the plan, or (Sửa lớp) from the type picker, which starts at the plan's type
-// or a guess from the emitter's fields.
-// Layout: three separate cards. Right column: "Lịch sử" (session picker, turns one line each; a click opens the
-// details) above "Prompt mới" (mode, request, context options; always visible). Bottom left: "Lớp trong preview". API: src/harness/playground-plugin.ts. Not shown in still mode (?t=), so screenshots stay the same.
-import type { PlaygroundTurn, TurnKind } from "./harness/playground-store";
-import { LAYER_ROLES, LAYER_TYPES, MAX_LAYERS, checkPlan, guessLayerType, type LayerPlan, type LayerType, type PlanLayer } from "./layer-plan";
+// Prompt playground panel. One way to ask: Vibe. A request becomes layers picked from the layer library (effects the
+// team likes, cut into layers and tagged: src/layerlib) and placed; the model never writes a recipe here.
+// Turns are kept per session on disk (evals/playground/); with "Nhớ lịch sử", a follow-up changes the effect on screen.
+// Older sessions may hold turns of the removed recipe modes: they are shown, and can be opened, but not continued.
+// The layer list shows or solos emitters of a recipe on screen (preview only: the recipe is not changed). For an
+// assembled effect it lists its layers: "Sửa" opens that layer's own chat (a tab above the messages) and the layer
+// view (the layer alone beside the whole effect, src/main.ts); a request there changes only that layer
+// (src/layerlib/edit-turn.ts). "Ẩn" takes a layer out of the whole view, "Hoàn tác" takes its edit back, and
+// "Trước / Sau" shows the effect before the layer's last edit.
+// Layout: "Chat" (session picker, turns) above "Prompt mới" (request, history option; always visible); "Lớp trong
+// preview" bottom right. API: src/harness/playground-plugin.ts. Not shown in still mode (?t=), so screenshots stay
+// the same.
+import type { PlaygroundTurn } from "./harness/playground-store";
 import type { ParticleRecipe } from "./recipe";
-import { EFFECT_CHAT, chatHistory, chatOf } from "./playground-chat";
+import { layerKeys } from "./layerlib/layers";
+import type { AssembledLayers, LayerCard } from "./layerlib/types";
 
 interface Session {
     id: string;
@@ -25,40 +26,22 @@ interface SessionSummary {
     turns: number;
     title: string;
 }
-interface Info {
-    context: {
-        contract: { estTokens: number };
-        knowledge: { files: number; estTokens: number };
-        guide: { commonTokens: number; catalogueTokens: number; types: Record<string, number> };
-    };
-}
-type Mode = "recipe" | "plan" | "layer";
 interface Saved {
     session?: string;
     draft?: string;
     history?: boolean;
-    knowledge?: boolean;
-    layerGuide?: boolean;
     open?: boolean;
-    mode?: Mode;
-    /** The last mode of the effect chat (recipe or plan), to go back to from a layer chat. */
-    effectMode?: Mode;
-    /** The layer picked for "Sửa một lớp": its chat stays open across page loads. */
-    layer?: string;
-    /** Folded sections and the context options box. */
+    /** Folded sections. */
     historyOpen?: boolean;
     layersOpen?: boolean;
-    optionsOpen?: boolean;
 }
 
 const API = "/api/playground";
 const STORE = "particle-ai.playground";
-const MODES: { mode: Mode; label: string; hint: string; send: string }[] = [
-    { mode: "recipe", label: "Hiệu ứng", hint: "Model viết cả recipe; bật Nhớ lịch sử để sửa tiếp recipe đang xem", send: "Gửi" },
-    { mode: "plan", label: "Kế hoạch lớp", hint: "Model đề xuất các lớp; sửa kế hoạch rồi tạo hiệu ứng", send: "Lập kế hoạch" },
-    { mode: "layer", label: "Sửa lớp", hint: "Chỉ lớp được chọn đổi; các lớp khác giữ nguyên", send: "Sửa lớp" },
-];
-const KIND_LABEL: Record<TurnKind, string> = { recipe: "cả hiệu ứng", plan: "kế hoạch lớp", build: "theo kế hoạch", layer: "sửa lớp" };
+/** Labels of turn kinds the panel no longer makes (older sessions). */
+const LEGACY_LABEL: Record<string, string> = { recipe: "cả hiệu ứng (đã bỏ)", plan: "kế hoạch lớp (đã bỏ)", build: "theo kế hoạch (đã bỏ)", layer: "sửa lớp (đã bỏ)" };
+/** Turn kinds whose result is an effect a next turn builds on (playground-store.ts EFFECT_KINDS). */
+const EFFECT_KINDS = ["assemble", "layer-edit", "layer-revert"];
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
     const res = await fetch(`${API}${path}`, { headers: { "content-type": "application/json" }, ...init });
@@ -94,40 +77,24 @@ function previewUrl(session: string, previewName: string) {
 
 const shorten = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 const seconds = (ms: number) => `${(ms / 1000).toFixed(0)} s`;
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
-/** Edits of one plan turn, kept in localStorage so a page reload does not lose them. */
-class PlanDraft {
-    readonly key: string;
-    plan: LayerPlan;
-    constructor(
-        session: string,
-        readonly turn: number,
-        readonly original: LayerPlan
-    ) {
-        this.key = `${STORE}.plan.${session}.${turn}`;
-        let stored: LayerPlan | null = null;
-        try {
-            stored = JSON.parse(localStorage.getItem(this.key) ?? "null");
-        } catch {
-            stored = null;
-        }
-        this.plan = stored ?? clone(original);
-    }
-    save() {
-        localStorage.setItem(this.key, JSON.stringify(this.plan));
-    }
-    reset() {
-        this.plan = clone(this.original);
-        localStorage.removeItem(this.key);
-    }
+/** What the page does for an assembled effect on screen (src/main.ts playLayers). */
+export interface AssembledView {
+    /** The layer in the layer view when the page loaded (from layer=), or null. */
+    focus: string | null;
+    /** Opens the layer view on this layer (null closes it). */
+    setFocus(key: string | null): Promise<void>;
+    /** Layers left out of the whole view. */
+    setHidden(keys: string[]): Promise<void>;
+    /** Plays another turn's effect in both views without leaving this one (Trước / Sau); label "" for this one. */
+    setVersion(previewName: string, label: string): Promise<void>;
 }
-
-type Recheckable = HTMLElement & { recheck?: () => void };
 
 export interface Playground {
     /** The recipe on screen; `show` plays only the given emitter ids (preview only). */
     setRecipe(recipe: ParticleRecipe, show: (ids: string[]) => Promise<void>): void;
+    /** The assembled effect on screen and how to change its views. */
+    setAssembled(recipe: AssembledLayers, view: AssembledView): void;
 }
 
 export function mountPlayground(currentRecipe: string): Playground {
@@ -135,29 +102,31 @@ export function mountPlayground(currentRecipe: string): Playground {
     const state = saved();
     let sessionId = params.get("session") ?? state.session ?? "";
     let session: Session | null = null;
-    let info: Info | null = null;
-    let mode: Mode = state.mode ?? "recipe";
-    let effectMode: Mode = state.effectMode && state.effectMode !== "layer" ? state.effectMode : "recipe";
     let recipe: ParticleRecipe | null = null;
     let show: ((ids: string[]) => Promise<void>) | null = null;
     let visible = new Set<string>();
+    let assembled: AssembledLayers | null = null;
+    let view: AssembledView | null = null;
+    let cards: LayerCard[] = [];
+    /** The chat on show: "" the whole effect, else a layer's key. */
+    let chat = "";
+    let hidden = new Set<string>();
+    /** Trước / Sau: the base turn's effect is on show instead of this one. */
+    let showingBefore = false;
+    let layersBusy = "";
+    let renderedTabs = "";
+    let renderedHead = "";
     let poll = 0;
-    const editors = new Map<string, Recheckable>();
-    /** Details and plan editors opened or closed by hand in this page (key: session.turn, session.turn.plan). */
+    /** Details opened or closed by hand in this page (key: session.turn). */
     const turnOpen = new Map<string, boolean>();
     /** Session and turn count of the last render, to scroll to the newest turn when one arrives. */
     let renderedTurns = "";
 
-    /** The turn whose recipe is on screen, when it belongs to the open session. */
+    /** The turn whose effect is on screen, when it belongs to the open session. */
     const viewedTurn = (): number | undefined => {
         const m = /^playground\/(s-[^/]+)\/t(\d+)$/.exec(currentRecipe);
         return m && m[1] === sessionId ? Number(m[2]) : undefined;
     };
-
-    // ---- layout: three separate cards ---------------------------------------------------------------------------
-    //   right column: "Lịch sử" (session + turns) above "Prompt mới" (the composer, always visible)
-    //   bottom left:  "Lớp trong preview" (show/hide/solo emitters on screen; preview only); on narrow windows it
-    //                 moves to the top of the right column, since a dock beside the column would cover the composer
 
     /** A card with a title bar; foldable cards keep their open state in localStorage. */
     const card = (className: string, fold?: "historyOpen" | "layersOpen") => {
@@ -185,63 +154,41 @@ export function mountPlayground(currentRecipe: string): Playground {
 
     const sessionSelect = el("select", { title: "Phiên prompt (lưu ở evals/playground/)" });
     const newButton = el("button", { textContent: "＋", type: "button", title: "Phiên mới (context trống)" });
-    const deleteButton = el("button", { textContent: "🗑", type: "button", title: "Xoá phiên đang chọn (lượt, output của model, recipe preview)" });
+    const deleteButton = el("button", { textContent: "🗑", type: "button", title: "Xoá phiên đang chọn (lượt, output của model, hiệu ứng preview)" });
     const pruneButton = el("button", { textContent: "Dọn", type: "button", title: "Xoá mọi phiên khác, giữ phiên đang chọn" });
     let sessionCount = 0;
     const historyCard = card("pg-history", "historyOpen");
     historyCard.title.textContent = "Chat";
-    const chatTabs = el("div", { className: "pg-chats", role: "tablist", title: "Chat hiệu ứng và chat riêng của từng lớp" });
     const turnsList = el("div", { className: "pg-turns" });
-    historyCard.content.append(el("div", { className: "pg-session" }, sessionSelect, newButton, deleteButton, pruneButton), chatTabs, turnsList);
+    // The session's id (and the turn on screen), to paste into a chat with Claude so it knows which prompt is meant.
+    const idBox = el("input", { className: "pg-session-id", readOnly: true, placeholder: "chưa chọn phiên", title: "ID phiên (và lượt đang xem): dán cho Claude để nói về prompt này" });
+    const copyButton = el("button", { textContent: "Copy ID", type: "button", title: "Copy ID phiên (và lượt đang xem)" });
+    idBox.onfocus = () => idBox.select();
+    copyButton.onclick = async () => {
+        if (!idBox.value) return;
+        try {
+            await navigator.clipboard.writeText(idBox.value);
+        } catch {
+            idBox.select();
+            document.execCommand("copy");
+        }
+        copyButton.textContent = "Đã copy ✓";
+        setTimeout(() => (copyButton.textContent = "Copy ID"), 1500);
+    };
+    const chatTabs = el("div", { className: "pg-tabs" });
+    historyCard.content.append(el("div", { className: "pg-session" }, sessionSelect, newButton, deleteButton, pruneButton, idBox, copyButton), chatTabs, turnsList);
 
     const layersCard = card("pg-layers", "layersOpen");
 
-    const modeBox = el("div", { className: "pg-modes", role: "tablist" });
-    const modeButtons = MODES.map((m) => {
-        const b = el("button", { type: "button", textContent: m.label, title: m.hint });
-        b.onclick = () => setMode(m.mode);
-        modeBox.append(b);
-        return { ...m, button: b };
-    });
-    const layerSelect = el("select", { title: "Lớp sẽ được sửa" });
-    const typeSelect = el("select", { title: "Loại lớp: chọn entry hướng dẫn trong knowledge/layer-types.md" }, ...LAYER_TYPES.map((t) => el("option", { value: t.id, textContent: `${t.id} · ${t.label}` })));
-    /** Types the user picked by hand in this page, per emitter id. */
-    const typeOverrides = new Map<string, LayerType>();
-    const layerRow = el("div", { className: "pg-row pg-layer-pick" }, el("span", { textContent: "Lớp" }), layerSelect, el("span", { textContent: "loại" }), typeSelect);
-
     const history = el("input", { type: "checkbox", checked: state.history ?? true });
-    const knowledge = el("input", { type: "checkbox", checked: state.knowledge ?? false });
-    const layerGuide = el("input", { type: "checkbox", checked: state.layerGuide ?? true });
-    const option = (box: HTMLInputElement, label: string, help: HTMLElement | string) =>
-        el("label", { className: "pg-option" }, box, el("span", {}, el("b", { textContent: label }), typeof help === "string" ? el("span", { className: "pg-note", textContent: help }) : help));
-    const layerGuideHelp = el("span", { className: "pg-note" });
-    const knowledgeHelp = el("span", { className: "pg-note" });
-    const layerGuideLabel = option(layerGuide, "Hướng dẫn theo lớp", layerGuideHelp);
-    const contextNote = el("div", { className: "pg-note pg-tokens" });
-    const guideNote = el("div", { className: "pg-note", textContent: "Hướng dẫn lớp: chỉ cho Kế hoạch lớp và Sửa lớp." });
-    const options = el(
-        "div",
-        { className: "pg-options" },
-        option(history, "Nhớ lịch sử", "Chat trước + recipe đang xem"),
-        layerGuideLabel,
-        guideNote,
-        option(knowledge, "Toàn bộ knowledge", knowledgeHelp),
-        contextNote
-    );
-    const optionsButton = el("button", { type: "button", className: "pg-options-toggle", title: "Những gì gửi kèm yêu cầu" });
-    const input = el("textarea", { rows: 3, value: state.draft ?? "" });
-    const sendButton = el("button", { textContent: "Gửi", type: "button", className: "pg-primary" });
+    const historyLabel = el("label", { className: "pg-option", title: "Gửi kèm các yêu cầu trước và hiệu ứng đang xem, để sửa tiếp nó" }, history, el("span", { textContent: "Nhớ lịch sử" }));
+    const contextNote = el("span", { className: "pg-note pg-context" });
+    const input = el("textarea", { rows: 3, value: state.draft ?? "", placeholder: "Mô tả hiệu ứng, hoặc điều cần sửa…" });
+    const sendButton = el("button", { textContent: "Gửi", type: "button", className: "pg-primary", title: "Enter để gửi, Shift+Enter xuống hàng" });
     const status = el("div", { className: "pg-status" });
     const composerCard = card("pg-composer");
     composerCard.title.textContent = "Prompt mới";
-    composerCard.content.append(
-        modeBox,
-        layerRow,
-        input,
-        el("div", { className: "pg-row" }, optionsButton, sendButton),
-        options,
-        status
-    );
+    composerCard.content.append(input, el("div", { className: "pg-row" }, historyLabel, contextNote, sendButton), status);
 
     const toggle = el("button", { type: "button", className: "pg-toggle", title: "Ẩn/hiện các khung prompt" });
     const body = el("div", { className: "pg-body" }, historyCard.root, composerCard.root);
@@ -266,53 +213,10 @@ export function mountPlayground(currentRecipe: string): Playground {
     setOpen(state.open ?? true);
     toggle.onclick = () => setOpen(!panel.classList.contains("open"));
 
-    const setOptionsOpen = (open: boolean) => {
-        options.classList.toggle("open", open);
-        save({ optionsOpen: open });
-        renderContextNote();
-    };
-    options.classList.toggle("open", state.optionsOpen ?? false);
-    optionsButton.onclick = () => setOptionsOpen(!options.classList.contains("open"));
-
     const running = () => session?.turns.find((t) => t.status === "running");
     const showError = (e: unknown) => (status.textContent = (e as Error).message);
 
-    function setMode(m: Mode) {
-        mode = m;
-        if (m !== "layer") effectMode = m;
-        save({ mode: m, effectMode });
-        renderControls();
-        renderLayers();
-        renderTurns();
-    }
-
-    /** Opens the chat of one layer: "Sửa một lớp" with that layer picked. */
-    function openLayerChat(id: string) {
-        layerSelect.value = id;
-        save({ layer: id });
-        syncType();
-        setMode("layer");
-    }
-
-    /** The chat on screen follows the composer: the picked layer's chat in "Sửa một lớp", else the effect chat. */
-    const currentChat = () => (mode === "layer" && layerSelect.value ? chatOf({ kind: "layer", layer: layerSelect.value }) : EFFECT_CHAT);
-
     // ---- layers of the recipe on screen -------------------------------------------------------------------------
-
-    /** The type of an emitter: picked by hand, else from the turn that made the recipe, else a guess. */
-    function typeOf(id: string): LayerType {
-        const hand = typeOverrides.get(id);
-        if (hand) return hand;
-        const viewed = viewedTurn();
-        const fromTurn = session?.turns.find((t) => t.n === viewed)?.result?.layerTypes?.[id];
-        if (fromTurn) return fromTurn;
-        const e = recipe?.emitters.find((x) => x.id === id);
-        return e ? guessLayerType(e) : "other";
-    }
-
-    function syncType() {
-        if (layerSelect.value) typeSelect.value = typeOf(layerSelect.value);
-    }
 
     async function applyVisible() {
         if (!recipe || !show) return;
@@ -321,6 +225,7 @@ export function mountPlayground(currentRecipe: string): Playground {
     }
 
     function renderLayers() {
+        if (assembled) return renderAssembledLayers();
         const { root, title, extra, content } = layersCard;
         content.replaceChildren();
         extra.replaceChildren();
@@ -345,281 +250,215 @@ export function mountPlayground(currentRecipe: string): Playground {
             };
             const solo = el("button", { type: "button", textContent: "solo", className: "pg-small", title: "Chỉ hiện lớp này" });
             solo.onclick = () => ((visible = new Set([e.id])), applyVisible().catch(showError));
-            const edit = el("button", { type: "button", textContent: "sửa", className: "pg-small", title: "Viết yêu cầu chỉ cho lớp này" });
-            edit.onclick = () => {
-                openLayerChat(e.id);
-                input.focus();
-            };
             const emission = [e.burst ? `burst ${e.burst.count.join("–")}` : "", e.ratePerSec ? `${e.ratePerSec}/s` : ""].filter(Boolean).join(" + ");
-            const detail = `${typeOf(e.id)} · ${emission}`;
-            const full = `${typeOf(e.id)} · ${e.render.blend} · ${emission} · sống ${e.lifetimeSec.join("–")} s · từ ${e.startSec} s`;
-            const picked = mode === "layer" && layerSelect.value === e.id;
+            const full = `${e.render.blend} · ${emission} · sống ${e.lifetimeSec.join("–")} s · từ ${e.startSec} s`;
             content.append(
                 el(
                     "div",
-                    { className: `pg-layer${visible.has(e.id) ? "" : " off"}${picked ? " picked" : ""}`, title: `${e.id}: ${full}` },
+                    { className: `pg-layer${visible.has(e.id) ? "" : " off"}`, title: `${e.id}: ${full}` },
                     el("label", {}, box, el("span", { className: "pg-layer-id", textContent: e.id })),
-                    el("span", { className: "pg-note", textContent: detail }),
-                    solo,
-                    edit
+                    el("span", { className: "pg-note", textContent: `${e.render.blend} · ${emission}` }),
+                    solo
                 )
             );
         }
     }
 
-    // ---- plan editor ---------------------------------------------------------------------------------------------
+    // ---- layers of an assembled effect ---------------------------------------------------------------------------
 
-    function planEditor(t: PlaygroundTurn): Recheckable {
-        const key = `${sessionId}.${t.n}`;
-        const cached = editors.get(key);
-        if (cached) return cached;
-        const draft = new PlanDraft(sessionId, t.n, t.result!.plan!);
-        for (const l of draft.plan.layers) l.type ??= "other"; // plans made before layer types
-        const root: Recheckable = el("div", { className: "pg-plan" });
-        const errors = el("div", { className: "pg-errors" });
-        const note = el("input", { type: "text", placeholder: "Ghi chú thêm khi sinh recipe (tuỳ chọn)" });
-        const build = el("button", { type: "button", textContent: "Tạo hiệu ứng theo kế hoạch", className: "pg-primary" });
-        const check = () => {
-            const problems = checkPlan(draft.plan);
-            errors.textContent = problems.slice(0, 6).join("\n");
-            build.disabled = problems.length > 0 || !!running();
-            build.title = problems.length ? "Kế hoạch còn lỗi" : "";
-        };
-        const changed = () => (draft.save(), check());
-        const stop = (e: Event) => e.stopPropagation();
+    const keysOf = () => (assembled ? layerKeys(assembled.layers) : []);
+    const cardOf = (i: number) => {
+        const l = assembled?.layers[i];
+        return l ? cards.find((c) => c.psId === l.psId && c.objectId === l.objectId) : undefined;
+    };
+    /** A layer's name in the chat: its role and object ("smoke · Smoke_Dark"). */
+    const layerName = (key: string) => {
+        const i = keysOf().indexOf(key);
+        const c = i >= 0 ? cardOf(i) : undefined;
+        return c ? `${c.tags?.role ?? "?"} · ${c.objectName}` : key;
+    };
 
-        const text = (get: () => string, set: (v: string) => void, placeholder: string, area = false) => {
-            const f = area ? el("textarea", { rows: 2, value: get(), placeholder, title: placeholder }) : el("input", { type: "text", value: get(), placeholder, title: placeholder });
-            f.oninput = () => (set(f.value), changed());
-            f.onkeydown = stop;
-            return f;
-        };
-        const num = (get: () => number, set: (v: number) => void, title: string) => {
-            const f = el("input", { type: "number", step: "0.01", min: "0", value: String(get()), title, className: "pg-num" });
-            f.oninput = () => (set(Number(f.value)), changed());
-            f.onkeydown = stop;
-            return f;
-        };
-        const field = (label: string, input: HTMLElement) => el("label", { className: "pg-field" }, el("span", { className: "pg-field-label", textContent: label }), input);
-        const choice = <T extends string>(options: readonly T[], get: () => T, set: (v: T) => void, title: string) => {
-            const f = el("select", { title }, ...options.map((o) => el("option", { value: o, textContent: o })));
-            f.value = get();
-            f.onchange = () => (set(f.value as T), changed());
-            return f;
-        };
+    async function openChat(key: string) {
+        chat = key;
+        showingBefore = false;
+        renderAll();
+        await view?.setFocus(key || null);
+        input.focus();
+    }
 
-        const draw = () => {
-            const p = draft.plan;
-            const layers = p.layers.map((l: PlanLayer, i: number) => {
-                const remove = el("button", { type: "button", textContent: "✕", className: "pg-small", title: "Bỏ lớp này" });
-                remove.onclick = () => (p.layers.splice(i, 1), changed(), draw());
-                const up = el("button", { type: "button", textContent: "↑", className: "pg-small", title: "Lên trên (thứ tự emitter)", disabled: i === 0 });
-                up.onclick = () => (([p.layers[i - 1], p.layers[i]] = [p.layers[i], p.layers[i - 1]]), changed(), draw());
-                return el(
-                    "div",
-                    { className: `pg-plan-layer role-${l.role}` },
-                    el("div", { className: "pg-row" }, el("span", { className: "pg-field-label", textContent: `Lớp ${i + 1}` }), text(() => l.id, (v) => (l.id = v), "id (slug)"), up, remove),
-                    el(
-                        "div",
-                        { className: "pg-row pg-wrap" },
-                        field("Loại lớp", choice(LAYER_TYPES.map((x) => x.id), () => l.type, (v) => (l.type = v), "loại lớp (entry hướng dẫn)")),
-                        field("Vai trò", choice(LAYER_ROLES, () => l.role, (v) => (l.role = v), "vai trò")),
-                        field("Blend", choice(["additive", "alpha"] as const, () => l.blend, (v) => (l.blend = v), "blend"))
-                    ),
-                    el(
-                        "div",
-                        { className: "pg-row pg-times" },
-                        "bắt đầu",
-                        num(() => l.startSec, (v) => (l.startSec = v), "startSec"),
-                        "s · sống",
-                        num(() => l.lifetimeSec[0], (v) => (l.lifetimeSec[0] = v), "lifetime min"),
-                        "–",
-                        num(() => l.lifetimeSec[1], (v) => (l.lifetimeSec[1] = v), "lifetime max"),
-                        "s"
-                    ),
-                    field("Nhiệm vụ", text(() => l.purpose, (v) => (l.purpose = v), "Nhiệm vụ của lớp", true)),
-                    field("Phát hạt", text(() => l.emission, (v) => (l.emission = v), "burst/rate, bao nhiêu hạt", true)),
-                    field("Chuyển động", text(() => l.motion, (v) => (l.motion = v), "tốc độ, hướng, drag, gravity", true)),
-                    field("Hình", text(() => l.look, (v) => (l.look = v), "size, màu theo tuổi, opacity, texture, billboard/stretched", true))
-                );
-            });
-            const add = el("button", { type: "button", textContent: "+ lớp", disabled: p.layers.length >= MAX_LAYERS });
-            add.onclick = () => {
-                p.layers.push({ id: `layer-${p.layers.length + 1}`, type: "other", role: "tertiary", purpose: "", startSec: 0, lifetimeSec: [0.3, 0.6], blend: "additive", emission: "", motion: "", look: "" });
-                changed();
-                draw();
+    async function revert(key: string) {
+        if (!sessionId || running()) return;
+        const base = baseForNext();
+        if (base === undefined) return;
+        if (!confirm(`Bỏ mọi chỉnh sửa của lớp ${layerName(key)}?\nLớp về lại bản gốc trong thư viện (các lượt cũ vẫn còn trong chat).`)) return;
+        await api(`/sessions/${sessionId}/turns`, { method: "POST", body: JSON.stringify({ kind: "layer-revert", layerKey: key, baseTurn: base }) });
+        await refresh();
+    }
+
+    function renderAssembledLayers() {
+        const { root, title, extra, content } = layersCard;
+        content.replaceChildren();
+        extra.replaceChildren();
+        root.style.display = "";
+        const a = assembled!;
+        const keys = keysOf();
+        title.textContent = `Lớp của hiệu ứng · ${a.layers.length - hidden.size}/${a.layers.length}`;
+        extra.append(el("span", { className: "pg-note", textContent: "Sửa: chat riêng cho lớp đó" }));
+        a.layers.forEach((l, i) => {
+            const key = keys[i];
+            const c = cardOf(i);
+            const box = el("input", { type: "checkbox", checked: !hidden.has(key), title: "Hiện lớp này trong khung tổng" });
+            box.onchange = () => {
+                if (box.checked) hidden.delete(key);
+                else if (hidden.size < a.layers.length - 1) hidden.add(key);
+                else box.checked = true;
+                view?.setHidden([...hidden]).catch(showError);
+                renderLayers();
             };
-            const reset = el("button", { type: "button", textContent: "↺ bản của model" });
-            reset.onclick = () => {
-                draft.reset();
-                for (const l of draft.plan.layers) l.type ??= "other";
-                changed();
-                draw();
-            };
-            const jump = el("button", { type: "button", textContent: "↓ Đến nút tạo hiệu ứng", className: "pg-small pg-jump" });
-            jump.onclick = () => {
-                build.scrollIntoView({ block: "nearest", behavior: "smooth" });
-                if (!build.disabled) build.focus({ preventScroll: true });
-            };
-            root.replaceChildren(
-                jump,
-                el("div", { className: "pg-row" }, el("span", { className: "pg-field-label", textContent: "Tên" }), text(() => p.name, (v) => (p.name = v), "Tên"), num(() => p.durationSec, (v) => (p.durationSec = v), "durationSec"), "s"),
-                field("Tóm tắt", text(() => p.summary, (v) => (p.summary = v), "Hiệu ứng đọc thế nào", true)),
-                ...layers,
-                el("div", { className: "pg-row" }, add, reset),
-                errors,
-                note,
-                el("div", { className: "pg-row pg-end" }, build)
-            );
-            check();
-        };
-        note.onkeydown = stop;
-        build.onclick = async () => {
-            build.disabled = true;
-            try {
-                await api(`/sessions/${sessionId}/turns`, {
-                    method: "POST",
-                    body: JSON.stringify({ kind: "build", planTurn: t.n, plan: draft.plan, request: note.value, history: history.checked, knowledge: knowledge.checked, layerGuide: layerGuide.checked }),
-                });
-                note.value = "";
-                status.textContent = "Đang sinh recipe theo kế hoạch…";
-                await refresh();
-            } catch (e) {
-                showError(e);
-                check();
+            const edit = el("button", { type: "button", textContent: chat === key ? "đang sửa" : "Sửa", className: `pg-small${chat === key ? " on" : ""}`, title: "Chat riêng cho lớp này; xem lớp riêng bên cạnh hiệu ứng" });
+            edit.onclick = () => openChat(chat === key ? "" : key).catch(showError);
+            const actions = el("span", { className: "pg-layer-actions" }, edit);
+            if (l.edit) {
+                const undo = el("button", { type: "button", textContent: "Hoàn tác", className: "pg-small", title: "Bỏ mọi chỉnh sửa của lớp này" });
+                undo.onclick = () => revert(key).catch(showError);
+                undo.disabled = !!running();
+                actions.prepend(undo);
             }
+            const note = [c ? c.sourceName : l.psId, `×${l.scale ?? 1}`, l.edit ? `đã sửa r${l.edit.rev}` : ""].filter(Boolean).join(" · ");
+            content.append(
+                el(
+                    "div",
+                    { className: `pg-layer${hidden.has(key) ? " off" : ""}${chat === key ? " focus" : ""}`, title: `${key}${l.edit ? `\n${l.edit.summary}` : ""}\n${l.why}` },
+                    el("label", {}, box, el("span", { className: "pg-layer-id", textContent: c?.tags?.role ?? "?" })),
+                    el("span", { className: "pg-note", textContent: `${c?.objectName ?? key} · ${note}` }),
+                    actions
+                )
+            );
+        });
+    }
+
+    function renderTabs() {
+        const withTurns = new Set((session?.turns ?? []).map((t) => t.layerKey).filter(Boolean));
+        const sig = `${!!assembled}|${chat}|${[...withTurns].join(",")}|${cards.length}`;
+        if (sig === renderedTabs) return;
+        renderedTabs = sig;
+        chatTabs.replaceChildren();
+        chatTabs.style.display = assembled ? "" : "none";
+        if (!assembled) return;
+        const tab = (key: string, text: string) => {
+            const b = el("button", { type: "button", className: `pg-tab${chat === key ? " on" : ""}`, textContent: text, title: key || "Chat cho cả hiệu ứng" });
+            b.onclick = () => openChat(key).catch(showError);
+            return b;
         };
-        draw();
-        root.recheck = check;
-        editors.set(key, root);
-        return root;
+        chatTabs.append(tab("", "Cả hiệu ứng"));
+        for (const key of keysOf()) if (key === chat || withTurns.has(key)) chatTabs.append(tab(key, layerName(key)));
+        if (chat) {
+            const close = el("button", { type: "button", className: "pg-tab close", textContent: "×", title: "Đóng chat lớp (về chat cả hiệu ứng)" });
+            close.onclick = () => openChat("").catch(showError);
+            chatTabs.append(close);
+        }
+    }
+
+    /** Trước / Sau: when the effect on screen came from an edit of the open layer, its base turn is "before". */
+    function beforeAfter(): HTMLElement | "" {
+        const onScreen = viewedTurn();
+        const t = session?.turns.find((x) => x.n === onScreen);
+        if (!chat || !t || !EFFECT_KINDS.includes(t.kind) || t.kind === "assemble" || t.layerKey !== chat || t.baseTurn === undefined) return "";
+        const base = session!.turns.find((x) => x.n === t.baseTurn);
+        const name = base?.result?.previewName;
+        if (!name) return "";
+        const b = el("button", { type: "button", className: `pg-small${showingBefore ? " on" : ""}`, textContent: showingBefore ? `Sau (#${t.n}) ▶` : `◀ Trước (#${base!.n})`, title: "Xem hiệu ứng trước / sau lần sửa lớp này" });
+        b.onclick = async () => {
+            showingBefore = !showingBefore;
+            renderTurns();
+            await view?.setVersion(showingBefore ? name : t.result!.previewName!, showingBefore ? `trước (#${base!.n})` : "").catch(showError);
+        };
+        return b;
+    }
+
+    function renderAll() {
+        renderLayers();
+        renderTabs();
+        renderTurns();
+        renderControls();
     }
 
     // ---- turns ---------------------------------------------------------------------------------------------------
 
-    /** The recipe a new turn starts from: the one on screen when it is in this session, else the latest valid. */
+    /** The effect a follow-up changes: the one on screen when it is an effect turn of this session, else the latest. */
     function baseForNext(): number | undefined {
+        const ok = (t: PlaygroundTurn) => t.status === "done" && EFFECT_KINDS.includes(t.kind) && !!t.result?.valid;
         const viewed = viewedTurn();
-        const ok = (t: PlaygroundTurn) => t.status === "done" && t.kind !== "plan" && !!t.result?.valid;
         if (viewed && session?.turns.some((t) => t.n === viewed && ok(t))) return viewed;
-        if (mode === "layer") return undefined;
         return [...(session?.turns ?? [])].reverse().find(ok)?.n;
     }
 
     function renderContextNote() {
-        const guideApplies = mode !== "recipe";
-        layerGuide.disabled = knowledge.checked;
-        layerGuideLabel.style.display = guideApplies ? "" : "none";
-        guideNote.style.display = guideApplies ? "none" : "";
-        layerGuideLabel.classList.toggle("disabled", layerGuide.disabled);
-        layerGuideHelp.textContent = knowledge.checked
-            ? "Đã nằm trong toàn bộ knowledge."
-            : mode === "plan"
-              ? "Gửi kèm hướng dẫn chung và danh sách loại lớp."
-              : "Gửi kèm hướng dẫn cho loại của lớp đang sửa.";
-
-        // The button says in a few words what goes with the request.
-        const parts: string[] = [];
-        if (history.checked) parts.push("lịch sử");
-        if (knowledge.checked) parts.push("toàn bộ knowledge");
-        else if (layerGuide.checked && guideApplies) parts.push("hướng dẫn lớp");
-        optionsButton.textContent = `Context: ${parts.length ? parts.join(" + ") : "chỉ hợp đồng"} ${options.classList.contains("open") ? "▴" : "▾"}`;
-
-        if (!info) return;
-        const c = info.context;
-        knowledgeHelp.textContent = `${c.knowledge.files} file nháp, ~${Math.round(c.knowledge.estTokens / 100) / 10}k token. Để thử nghiệm.`;
-        const tokens = [`hợp đồng ~${c.contract.estTokens}`];
-        if (knowledge.checked) tokens.push(`knowledge ~${c.knowledge.estTokens}`);
-        else if (layerGuide.checked && guideApplies) {
-            const g = c.guide;
-            tokens.push(mode === "plan" ? `hướng dẫn + danh sách loại lớp ~${g.commonTokens + g.catalogueTokens}` : `hướng dẫn + layer.${typeSelect.value} ~${g.commonTokens + (g.types[typeSelect.value] ?? 0)}`);
-        }
         const base = baseForNext();
-        if (history.checked) {
-            const prior = chatHistory(session?.turns ?? [], { kind: mode, layer: layerSelect.value }).length;
-            tokens.push(prior ? `${prior} yêu cầu trước${base && mode !== "layer" ? ` + recipe #${base}` : ""}` : "chưa có lượt trước");
+        if (chat) {
+            contextNote.textContent = base ? `chỉ sửa lớp ${layerName(chat)} của #${base}` : "chưa có hiệu ứng";
+            input.placeholder = `Yêu cầu cho lớp ${layerName(chat)}: màu, chuyển động, texture mới, shader… (chỉ lớp này đổi)`;
+        } else {
+            contextNote.textContent = history.checked && base ? `sửa tiếp #${base}` : "hiệu ứng mới";
+            input.placeholder = "Mô tả hiệu ứng, hoặc điều cần sửa…";
         }
-        if (mode === "layer") tokens.push(base ? `recipe #${base}` : "chưa có recipe để sửa");
-        contextNote.textContent = `Token ước lượng: ${tokens.join(" · ")}`;
+        historyLabel.style.display = chat ? "none" : "";
     }
 
     function badge(t: PlaygroundTurn) {
         const r = t.result;
         if (t.status === "running") return { cls: "run", text: `đang chạy ${seconds(Date.now() - Date.parse(t.createdAt))}` };
         if (t.status !== "done") return { cls: "bad", text: t.status === "failed" ? "lỗi runner" : t.status === "stopped" ? "đã dừng" : "bị ngắt" };
-        if (r?.valid) return { cls: "ok", text: t.kind === "plan" ? `${r.plan?.layers.length ?? 0} lớp` : "hợp lệ" };
+        if (r?.valid) return { cls: "ok", text: "hợp lệ" };
         return { cls: "bad", text: r?.parseError ? "không ra JSON" : `${r?.errors.length ?? 0} lỗi` };
     }
 
-    /** Tabs: the effect chat, then one chat per layer of the recipe on screen (and layers changed earlier). */
-    function renderChatTabs() {
-        const chat = currentChat();
-        const turns = session?.turns ?? [];
-        const count = (c: string) => turns.filter((t) => chatOf(t) === c).length;
-        const onScreen = recipe?.emitters.map((e) => e.id) ?? [];
-        const edited = turns.filter((t) => t.kind === "layer" && t.layer && !onScreen.includes(t.layer)).map((t) => t.layer!);
-        const tab = (label: string, c: string, onclick: (() => void) | null, title: string) => {
-            const n = count(c);
-            const b = el("button", { type: "button", className: `pg-chat-tab${c === chat ? " active" : ""}${c === EFFECT_CHAT ? " effect" : ""}`, title, disabled: !onclick });
-            b.append(label, n ? el("span", { className: "pg-chat-count", textContent: String(n) }) : "");
-            b.setAttribute("role", "tab");
-            b.setAttribute("aria-selected", String(c === chat));
-            if (onclick) b.onclick = onclick;
-            return b;
-        };
-        chatTabs.replaceChildren(
-            tab("Hiệu ứng", EFFECT_CHAT, () => setMode(effectMode), "Chat cả hiệu ứng: viết recipe, kế hoạch lớp, sinh theo kế hoạch"),
-            ...onScreen.map((id) => tab(id, chatOf({ kind: "layer", layer: id }), () => openLayerChat(id), `Chat riêng của lớp ${id}: chỉ các yêu cầu sửa lớp này`)),
-            ...[...new Set(edited)].map((id) => tab(id, chatOf({ kind: "layer", layer: id }), null, `Lớp ${id} không có trong recipe đang xem`))
-        );
-    }
-
-    /** One chat on screen: each turn is the user's message on the right and the model's answer on the left. */
+    /** The chat: each turn is the user's message on the right and the answer on the left. */
     function renderTurns() {
-        renderChatTabs();
         const content = turnsList;
         content.replaceChildren();
-        const chat = currentChat();
-        const layer = chat === EFFECT_CHAT ? null : layerSelect.value;
         const onScreen = viewedTurn();
-        historyCard.title.textContent = layer ? `Chat · lớp ${layer}` : "Chat · hiệu ứng";
-        historyCard.extra.replaceChildren(onScreen ? el("span", { className: "pg-viewing", textContent: `▶ đang xem #${onScreen}` }) : "");
-        const turns = session?.turns.filter((t) => chatOf(t) === chat) ?? [];
+        idBox.value = session ? `${session.id}${onScreen ? ` #${onScreen}` : ""}` : "";
+        copyButton.disabled = !session;
+        // Drawn again only when it changes, so the Trước / Sau button is not swapped under the pointer while polling.
+        const headSig = `${chat}|${onScreen}|${showingBefore}|${session?.turns.length ?? 0}`;
+        if (headSig !== renderedHead) {
+            renderedHead = headSig;
+            historyCard.extra.replaceChildren(beforeAfter(), onScreen ? el("span", { className: "pg-viewing", textContent: ` ▶ đang xem #${onScreen}` }) : "");
+        }
+        // A layer's chat shows that layer's turns; the effect's chat shows the rest (layer turns as one line each).
+        const turns = (session?.turns ?? []).filter((t) => (chat ? t.layerKey === chat : true));
         if (!session || !turns.length) {
-            content.append(
-                el("div", {
-                    className: "pg-empty",
-                    textContent: !session
-                        ? "Viết yêu cầu đầu tiên ở dưới."
-                        : layer
-                          ? `Chưa sửa lớp ${layer}.`
-                          : "Chưa có tin nhắn.",
-                })
-            );
+            content.append(el("div", { className: "pg-empty", textContent: !session ? "Viết yêu cầu đầu tiên ở dưới." : "Chưa có tin nhắn." }));
             renderedTurns = "";
             return;
         }
-        const lastPlan = [...turns].reverse().find((t) => t.kind === "plan")?.n;
         for (const t of turns) {
             const r = t.result;
-            const kind = t.kind ?? "recipe";
+            const legacy = LEGACY_LABEL[t.kind];
+            if (!chat && t.layerKey) {
+                // In the effect's chat, a layer's turn is one line that opens the layer's chat.
+                const b = badge(t);
+                const link = el("button", { type: "button", className: "pg-small pg-layer-turn", textContent: `#${t.n} lớp ${layerName(t.layerKey)}: ${shorten(t.request, 60)} · ${b.cls === "ok" ? "xong" : b.text}` });
+                link.onclick = () => openChat(t.layerKey!).catch(showError);
+                const row = el("div", { className: `pg-turn${t.n === onScreen ? " current" : ""}` }, link);
+                row.dataset.turn = String(t.n);
+                content.append(row);
+                continue;
+            }
             const b = badge(t);
             const isCurrent = t.n === onScreen;
             const key = `${session.id}.${t.n}`;
             const time = new Date(t.createdAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
-            const what =
-                kind === "build" ? `sinh theo kế hoạch #${t.planTurn}` : kind === "layer" ? `sửa lớp${t.layerType ? ` · ${t.layerType}` : ""}` : KIND_LABEL[kind];
 
-            // The user's message.
-            const text = t.request.trim() || (kind === "build" ? `Sinh recipe theo kế hoạch #${t.planTurn}.` : "(không có chữ)");
+            const kindLabel = legacy ?? (t.kind === "layer-revert" ? "hoàn tác" : "");
             const user = el(
                 "div",
                 { className: "pg-msg user" },
-                el("div", { className: "pg-msg-meta", textContent: time, title: `#${t.n} · ${what}` }),
-                el("div", { className: "pg-msg-text", textContent: text })
+                el("div", { className: "pg-msg-meta", textContent: kindLabel ? `${time} · ${kindLabel}` : time, title: `#${t.n}` }),
+                el("div", { className: "pg-msg-text", textContent: t.request.trim() || "(không có chữ)" })
             );
 
-            // The model's answer: outcome and the way to see it, then notes, errors, the plan, details on demand.
             const action = el("span", { className: "pg-turn-action" });
             if (t.status === "running") {
                 const stopButton = el("button", { type: "button", textContent: "Dừng", className: "pg-small" });
@@ -636,57 +475,35 @@ export function mountPlayground(currentRecipe: string): Playground {
                         : el("a", { href: previewUrl(session.id, r.previewName), textContent: "Xem", className: "pg-view" })
                 );
             }
-            const outcome =
-                t.status === "running"
-                    ? `Đang làm… ${seconds(Date.now() - Date.parse(t.createdAt))}`
-                    : b.cls === "ok"
-                      ? kind === "plan"
-                          ? `Kế hoạch ${r?.plan?.layers.length ?? 0} lớp`
-                          : `${kind === "layer" ? "Đã sửa" : "Xong"}${r?.findings ? ` · ${r.findings} findings` : ""}`
-                      : b.text;
+            const outcome = t.status === "running" ? `Đang làm… ${seconds(Date.now() - Date.parse(t.createdAt))}` : b.cls === "ok" ? "Xong" : b.text;
             const ai = el(
                 "div",
                 { className: "pg-msg ai" },
                 el("div", { className: "pg-msg-status" }, el("span", { className: `pg-dot ${b.cls}`, title: b.text }), el("span", { className: "pg-msg-outcome", textContent: outcome }), action)
             );
-            if (r?.notes?.length) ai.append(el("div", { className: "pg-warn", textContent: r.notes.join("\n") }));
+            if (t.status === "running" && t.progress?.length) ai.append(el("div", { className: "pg-note pg-progress", textContent: t.progress.slice(-4).join("\n") }));
+            if (r?.notes?.length) ai.append(el("div", { className: legacy ? "pg-warn" : "pg-msg-text", textContent: r.notes.join("\n") }));
             if (r && !r.valid) ai.append(el("div", { className: "pg-errors", textContent: r.parseError ?? r.errors.slice(0, 4).join("\n") }));
             if (t.error) ai.append(el("div", { className: "pg-errors", textContent: t.error }));
-            if (kind === "plan" && r?.plan) {
-                const planOpen = turnOpen.get(`${key}.plan`) ?? t.n === lastPlan;
-                const planToggle = el("button", { type: "button", className: "pg-small pg-msg-toggle", textContent: planOpen ? "Thu gọn kế hoạch ▴" : "Mở kế hoạch ▾" });
-                planToggle.onclick = () => (turnOpen.set(`${key}.plan`, !planOpen), renderTurns());
-                ai.append(planToggle);
-                if (planOpen) ai.append(planEditor(t));
-            }
             const detailsOpen = turnOpen.get(key) ?? false;
             const detailsToggle = el("button", { type: "button", className: "pg-small pg-msg-toggle", textContent: detailsOpen ? "Ẩn chi tiết ▴" : "Chi tiết ▾" });
             detailsToggle.onclick = () => (turnOpen.set(key, !detailsOpen), renderTurns());
             ai.append(detailsToggle);
             if (detailsOpen) {
                 const meta: string[] = [b.text];
-                if (r) {
-                    meta.push(r.model, seconds(r.latencyMs));
-                    const usage = r.usage as { input_tokens?: number; output_tokens?: number } | null;
-                    if (usage?.input_tokens) meta.push(`in ${usage.input_tokens} / out ${usage.output_tokens ?? "?"} token`);
-                }
-                if (t.assembled?.baseRecipeTurn) meta.push(`từ recipe #${t.assembled.baseRecipeTurn}`);
-                if (t.assembled?.historyTurns?.length) meta.push(`nhớ lượt ${t.assembled.historyTurns.map((n) => `#${n}`).join(", ")}`);
-                const flags = [t.context.history ? "lịch sử" : "", t.context.knowledge ? "knowledge" : t.context.layerGuide && kind !== "recipe" ? "hướng dẫn lớp" : ""].filter(Boolean);
-                meta.push(`context: ${flags.length ? flags.join(" + ") : "chỉ hợp đồng"}`);
+                if (r) meta.push(r.model, seconds(r.latencyMs));
+                if (t.baseTurn) meta.push(`sửa tiếp #${t.baseTurn}`);
+                meta.push(t.context.history ? "nhớ lịch sử" : "không nhớ lịch sử");
                 ai.append(el("div", { className: "pg-note", textContent: meta.join(" · ") }));
-                if (t.assembled || t.status === "done") {
-                    ai.append(el("div", { className: "pg-links" }, el("a", { href: `${API}/sessions/${session.id}/turns/${t.n}/prompt`, target: "_blank", textContent: "Prompt đã gửi ↗" })));
-                }
+                if (r?.runDir) ai.append(el("div", { className: "pg-note", textContent: r.runDir }));
             }
             const row = el("div", { className: `pg-turn${isCurrent ? " current" : ""}` }, user, ai);
             row.dataset.turn = String(t.n);
             content.append(row);
         }
-        for (const editor of editors.values()) editor.recheck?.();
 
-        // A new chat or a new turn: show the newest message, next to the composer.
-        const now = `${session.id}:${chat}:${turns.length}`;
+        // A new session or a new turn: show the newest message, next to the composer.
+        const now = `${session.id}:${turns.length}`;
         if (now !== renderedTurns) {
             renderedTurns = now;
             requestAnimationFrame(() => (turnsList.scrollTop = turnsList.scrollHeight));
@@ -695,33 +512,8 @@ export function mountPlayground(currentRecipe: string): Playground {
 
     function renderControls() {
         const busy = !!running();
-        const current = MODES.find((m) => m.mode === mode)!;
-        for (const m of modeButtons) {
-            m.button.classList.toggle("active", m.mode === mode);
-            m.button.setAttribute("aria-selected", String(m.mode === mode));
-        }
-        layerRow.style.display = mode === "layer" ? "" : "none";
-        const ids = recipe?.emitters.map((e) => e.id) ?? [];
-        if (Array.from(layerSelect.options, (o) => o.value).join() !== ids.join()) {
-            const keep = layerSelect.value || saved().layer || "";
-            layerSelect.replaceChildren(...ids.map((id) => el("option", { value: id, textContent: id })));
-            if (ids.includes(keep)) layerSelect.value = keep;
-            syncType();
-            renderTurns();
-        }
-        const canLayer = mode !== "layer" || (baseForNext() !== undefined && ids.length > 0);
-        sendButton.disabled = busy || !canLayer;
-        sendButton.textContent = busy ? "Đang chạy…" : current.send;
-        input.disabled = mode === "layer" && !canLayer;
-        sendButton.title = "⌘/Ctrl+Enter";
-        input.placeholder =
-            mode === "plan"
-                ? "Hiệu ứng muốn làm…"
-                : mode === "layer"
-                  ? canLayer
-                      ? `Lớp "${layerSelect.value}" cần đổi gì?`
-                      : "Mở (Xem) một recipe của phiên này trước."
-                  : "Mô tả hiệu ứng, hoặc điều cần sửa…";
+        sendButton.disabled = busy;
+        sendButton.textContent = busy ? "Đang chạy…" : "Gửi";
         renderContextNote();
     }
 
@@ -744,11 +536,8 @@ export function mountPlayground(currentRecipe: string): Playground {
         pruneButton.disabled = list.length - (sessionSelect.value ? 1 : 0) === 0;
     }
 
-    /** After a delete: drop the plan drafts of deleted sessions, and leave a preview whose recipe was deleted. */
+    /** After a delete: leave a preview whose effect was deleted. */
     function afterDelete(deleted: string[]) {
-        for (const key of Object.keys(localStorage)) {
-            if (deleted.some((id) => key.startsWith(`${STORE}.plan.${id}.`))) localStorage.removeItem(key);
-        }
         if (deleted.some((id) => currentRecipe.startsWith(`playground/${id}/`))) {
             const p = new URLSearchParams(location.search);
             p.delete("recipe");
@@ -764,19 +553,21 @@ export function mountPlayground(currentRecipe: string): Playground {
         const before = running();
         session = sessionId ? await api<Session>(`/sessions/${sessionId}`).catch(() => null) : null;
         if (!session) sessionId = "";
+        renderTabs();
         renderTurns();
-        // Layer types come from the session's turns: redraw the list and the type picker once they are in.
-        renderLayers();
-        syncType();
         renderControls();
+        // The layer card depends on the session only through "a turn is running" (Hoàn tác is off meanwhile): drawing
+        // it on every poll would swap its buttons under the user's pointer.
+        const busy = String(!!running());
+        if (assembled && busy !== layersBusy) renderLayers();
+        layersBusy = busy;
         const now = running();
         clearTimeout(poll);
         if (now) poll = window.setTimeout(() => refresh().catch(showError), 2000);
         if (before && !now && session) {
+            // An effect this page asked for is ready: play it.
             const done = session.turns.find((t) => t.n === before.n);
-            // A recipe this page asked for is ready: play it. A plan stays here to be edited.
             if (done?.result?.valid && done.result.previewName) location.href = previewUrl(session.id, done.result.previewName);
-            else if (done?.kind === "plan") status.textContent = done.result?.valid ? "Kế hoạch xong: sửa ở trên rồi bấm Tạo hiệu ứng theo kế hoạch." : "Kế hoạch không hợp lệ.";
             await loadSessions(sessionId);
         }
     }
@@ -785,6 +576,10 @@ export function mountPlayground(currentRecipe: string): Playground {
         sessionId = id;
         save({ session: id });
         await refresh();
+        // Play the session's latest effect, so the preview matches the chat (a session without one leaves it as is).
+        const last = [...(session?.turns ?? [])].reverse().find((t) => t.status === "done" && t.result?.valid && t.result.previewName);
+        const name = last?.result?.previewName;
+        if (session && name && new URLSearchParams(location.search).get("recipe") !== name) location.href = previewUrl(session.id, name);
     }
 
     sessionSelect.onchange = () => selectSession(sessionSelect.value).catch(showError);
@@ -792,7 +587,7 @@ export function mountPlayground(currentRecipe: string): Playground {
         const id = sessionSelect.value;
         if (!id) return;
         const label = sessionSelect.selectedOptions[0]?.textContent ?? id;
-        if (!confirm(`Xoá phiên "${label}"?\nMọi lượt, output của model và recipe preview của phiên sẽ bị xoá hẳn, không khôi phục được.`)) return;
+        if (!confirm(`Xoá phiên "${label}"?\nMọi lượt, output của model và hiệu ứng preview của phiên sẽ bị xoá hẳn, không khôi phục được.`)) return;
         try {
             await api(`/sessions/${id}`, { method: "DELETE" });
             if (afterDelete([id])) return;
@@ -829,24 +624,16 @@ export function mountPlayground(currentRecipe: string): Playground {
             await loadSessions(s.id);
             await selectSession(s.id);
             status.textContent = "";
-            if (mode === "layer") setMode("recipe");
             input.focus();
         } catch (e) {
             showError(e);
         }
     };
     history.onchange = () => (save({ history: history.checked }), renderContextNote());
-    knowledge.onchange = () => (save({ knowledge: knowledge.checked }), renderControls());
-    layerSelect.onchange = () => openLayerChat(layerSelect.value);
-    typeSelect.onchange = () => {
-        typeOverrides.set(layerSelect.value, typeSelect.value as LayerType);
-        renderLayers();
-        renderContextNote();
-    };
-    layerGuide.onchange = () => (save({ layerGuide: layerGuide.checked }), renderContextNote());
     input.oninput = () => save({ draft: input.value });
     input.onkeydown = (e) => {
-        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        // Enter sends, Shift+Enter is a new line; skip while an IME (Vietnamese Telex, etc.) is composing.
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
             e.preventDefault();
             sendButton.click();
         }
@@ -871,9 +658,9 @@ export function mountPlayground(currentRecipe: string): Playground {
                 save({ session: s.id });
             }
             const base = baseForNext();
-            const payload: Record<string, unknown> = { kind: mode, request, history: history.checked, knowledge: knowledge.checked, layerGuide: layerGuide.checked };
-            if (mode === "layer") Object.assign(payload, { baseTurn: base, layer: layerSelect.value, layerType: typeSelect.value });
-            else if (history.checked && base !== undefined) payload.baseTurn = base;
+            const payload: Record<string, unknown> = chat ? { kind: "layer-edit", layerKey: chat, request, baseTurn: base } : { request, history: history.checked };
+            if (chat && base === undefined) throw new Error("Chưa có hiệu ứng để sửa lớp.");
+            if (!chat && history.checked && base !== undefined) payload.baseTurn = base;
             await api(`/sessions/${sessionId}/turns`, { method: "POST", body: JSON.stringify(payload) });
             input.value = "";
             save({ draft: "" });
@@ -887,7 +674,6 @@ export function mountPlayground(currentRecipe: string): Playground {
     };
 
     (async () => {
-        info = await api<Info>("/info");
         await loadSessions(sessionId);
         await refresh();
     })().catch((e) => {
@@ -901,7 +687,17 @@ export function mountPlayground(currentRecipe: string): Playground {
             show = fn;
             visible = new Set(r.emitters.map((e) => e.id));
             renderLayers();
-            renderControls();
+        },
+        setAssembled(r, v) {
+            assembled = r;
+            view = v;
+            chat = v.focus ?? "";
+            hidden = new Set();
+            renderAll();
+            fetch("/layerlib/cards.json")
+                .then((x) => (x.ok ? (x.json() as Promise<LayerCard[]>) : []))
+                .then((list) => ((cards = list), renderAll()))
+                .catch(() => {});
         },
     };
 }

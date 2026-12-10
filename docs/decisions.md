@@ -341,9 +341,15 @@ Changes:
 - **Reference score.** `npm run refscore -- --ref references/real-fire/target.json <recipe>`: 40 parameter checks by
   role (ids matched by keyword). The hand translation `public/recipes/references/real-fire.json` passes 40/40, and
   captures with no conformance mismatch.
-- **Texture trial.** `?skin=<name>` swaps textures (and a random-tile sheet) per role in the preview only; every swap
-  shows as an adapter issue. `npm run skin -- real-fire` copies the library's textures into `public/skins/` (not in
-  git: third-party files). The AllIn1Vfx shaders are not reproduced.
+- **Material trial.** `?skin=<name>` draws each role with the library's own material in the preview only; every swap
+  shows as an adapter issue. `npm run skin -- real-fire` reads the materials from the ParticlePower pack, translates
+  their AllIn1Vfx shader variants to GLSL with the Particles Library app's toolchain (`unity-shader-glsl.ts`, a port of
+  the library's `server/src/shader-glsl`: DXC → SPIR-V → SPIRV-Cross), copies the textures they sample and bakes
+  gradient ramps, into `public/skins/` (not in git: third-party files). Textures load as Unity imported them (Sparks4
+  and Glow take alpha from grey; the first trial used the PNG alpha and drew squares). The recipe still drives motion,
+  vertex colour and alpha (AllIn1Vfx reads vertex alpha as its dissolve amount). Not drawn: the heat-haze GrabPass
+  layer. Codex review of `references/real-fire` with the skin against the library preview: 7/10 (flame, glow, sparks
+  8/10; smoke 4/10, much fainter; backgrounds differ: grey here, black there), no quad edges, atlas or blow-out.
 
 Measured (refscore, playground runs, knowledge + layer guide on, one run each unless noted):
 
@@ -362,3 +368,46 @@ Limits of this result:
   (flame ≈ 0.5 m instead of 1.2 m) while keeping the ratios (smoke ≈ 2.6 × flame; reference 3 ×). The target checks
   absolute sizes.
 - No visual review yet: the look with the trial textures has not been judged.
+
+## D18. Layer edit: one layer of an assembled effect changed by an agent, the others locked by code (2026-12-10)
+
+Why: the Vibe pipeline builds an effect from library layers the team likes, but the only way to change one was the
+effect-level chat and seven tune multipliers; a layer's look (texture, material, shader) could not change at all. The
+user wants to open one layer, ask for anything (motion, a new texture, a new shader) and see that layer alone and the
+whole effect at once.
+
+Changes:
+- **Who may write what.** An agent (Codex, `workspace-write` in a folder of its own, the harness model `gpt-6.2-sol`
+  medium) may change every part of **one** layer: any ParticleSystem field, its materials, GLSL shaders, and textures it
+  makes with Codex's own image tool. This revises D17's rule that textures come only from the library: that rule still
+  holds for assembling; an edited layer may carry generated textures and written shaders. Every other layer is copied
+  from the base effect by code, which checks them for equality before it writes (`edit-turn.ts`).
+- **No knowledge base for an edit.** The agent reads `context.md`, written by code: the requests, the blueprint, this
+  layer's role, job, placement and measured numbers, and every other layer's numbers as drawn; plus two pictures (the
+  effect, the layer alone) and the file rules (`edit-contract.md`).
+- **Readable layer.** `layer-doc.ts` turns the pp-luna DTO into named JSON and back (MinMaxCurves, gradients, bursts
+  opened up), written over the original DTO so unnamed slots stay. All 60 favourite layers go through a workspace and
+  back unchanged (test).
+- **Pack.** The edited layer is saved as a pack beside the turn (`public/recipes/playground/<s>/edits/<layer>/t<nn>/`:
+  `layer-pack.json` and its textures); `composeLayers` takes it in place of the library layer, its assets under keys of
+  their own so a layer sharing a library material keeps the original. A follow-up at effect level keeps the edit: compare may not drop an edited layer (code puts it back);
+only the user's request, through pick, can.
+- **Checks.** Code refuses unknown fields, wrong types, added modules, a new texture that is not a PNG with sides a
+  power of two up to 1024, and GLSL outside the engine's conventions; the pictures compile the shaders in Chrome and a
+  compile error goes back to the agent (at most two fix rounds).
+
+D13's per-layer chat (the model writing one emitter of a recipe) was removed with the recipe modes; this is its
+successor for assembled effects. It is not an experiment: nothing here is measured against a baseline yet, and the
+agent's own report of what it changed is checked only by the file checks and the before/after numbers.
+
+First end-to-end run (session `s-20261210-030152-e7f8`, cartoon fire): a smoke edit (light purple, slower, new swirl
+texture: measured speed 1.65 → 1.16 m/s as drawn) and a flame shader edit (yellow-white rim, red-orange core, time
+flicker and UV warp) both passed the file checks and compiled; every other layer was unchanged (deep-equal). Codex
+review of the stills: 8/10 each; it could not judge the flicker or the slower rise from stills. The first "to gấp
+đôi" follow-up lost the edited smoke to compare, which led to the code guard above. The same run showed an older
+fault: compare dropped every layer of a role the reference lacks (glow, smoke) even when the blueprint asks for it,
+because code flagged those roles as "extra" and the prompt said to look like the reference. Now a blueprint role is
+not flagged, the prompt says it is asked for, and code keeps a slot compare would empty (`keepThroughCompare`).
+The next run showed compare swapping the edited smoke for a grey library smoke (so two smoke layers once the edit was
+put back): the prompt now names the edited layers as asked for, and code undoes a swap (the stand-in goes). Rerun on
+the same base (turn 8): five layers, both edits kept, glow swapped from cyan to a warm one, no guard needed.

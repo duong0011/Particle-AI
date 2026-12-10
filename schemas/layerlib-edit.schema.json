@@ -1,0 +1,12 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Layer edit: what the agent did to the one layer it was given (src/layerlib/edit-turn.ts). Its changes are the workspace files; this is the report.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "summary": { "type": "string", "description": "Vietnamese, 1-3 sentences: what changed in the layer and why, as the user will read it." },
+    "changed": { "type": "array", "items": { "type": "string" }, "description": "Workspace files created or changed (paths relative to the workspace)." },
+    "notes": { "type": "string", "description": "Vietnamese: what could not be done as asked, or what the user should check; empty if nothing." }
+  },
+  "required": ["summary", "changed", "notes"]
+}

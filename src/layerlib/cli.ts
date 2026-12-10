@@ -1,0 +1,101 @@
+// Layer library prototype: effects the user likes, split into layers that a model tags and puts back together.
+//   npm run layerlib -- split [--ids a,b,c]     one layer per ParticleSystem of each effect (default: the app's
+//                                               favourites), measured by code → cards.json (pointers + numbers);
+//                                               tags and reviews of a layer split again are kept, other effects' cards stay
+//   npm run layerlib -- shots [--base url]      one picture per layer (dev server needed) → shots/layers/<id>.png
+//                     [--assembled a,b]         or pictures of assembled effects → shots/assembled/
+//   npm run layerlib -- tag [--only id,id]      the model tags each layer from its card and picture
+//   npm run layerlib -- resolve [--only id,id]  the AI settles roles where the tag and code's reading disagree
+//   npm run layerlib -- assemble "<request>" [--rounds n]   the model picks layers for a request; code builds the effect
+//   npm run layerlib -- refine <name> [--rounds 3] [--target 8]   review pictures → revise layers → shoot, until good
+//   npm run layerlib -- edit-check <workspace>  checks a layer edit's workspace (edit.ts): OK, or what is wrong
+// Effects are queried from the Particles Library app's local API when needed (library.ts); nothing of them is saved.
+// What this makes: public/layerlib/ (git-ignored). Viewer: /layerlib.html on the dev server.
+import { readFileSync } from "node:fs";
+import { Library } from "./library";
+import { API, SHELVES } from "./paths";
+import { splitEffects } from "./split";
+
+/** Effects marked favourite in the app (its shelves file). */
+function favorites(): string[] {
+    const shelves = JSON.parse(readFileSync(SHELVES, "utf8")) as { items: Record<string, { kind: string; id: string; favorite?: boolean }> };
+    return Object.values(shelves.items).filter((i) => i.favorite && i.kind === "db").map((i) => i.id);
+}
+
+const [cmd, ...rest] = process.argv.slice(2);
+const arg = (name: string) => {
+    const i = rest.indexOf(`--${name}`);
+    return i >= 0 ? rest[i + 1] : undefined;
+};
+const say = (s: string) => console.log(s);
+
+async function main() {
+    switch (cmd) {
+        case "split": {
+            const ids = arg("ids")?.split(",") ?? favorites();
+            const cards = await splitEffects(new Library(API), ids, say);
+            say(`${ids.length} effects split; cards.json has ${cards.length} layers of ${new Set(cards.map((c) => c.psId)).size} effects`);
+            break;
+        }
+        case "shots": {
+            const base = arg("base") ?? "http://localhost:5173";
+            const assembled = arg("assembled");
+            if (assembled) {
+                const { shootAssembled } = await import("./assemble");
+                for (const name of assembled.split(",")) await shootAssembled({ name, base, say });
+            } else {
+                const { shootLayers } = await import("./shots");
+                await shootLayers({ base, only: arg("only")?.split(","), say });
+            }
+            break;
+        }
+        case "tag": {
+            const { tagLayers } = await import("./tag");
+            await tagLayers({ only: arg("only")?.split(","), say });
+            break;
+        }
+        case "resolve": {
+            const { resolveRoles } = await import("./resolve");
+            await resolveRoles({ only: arg("only")?.split(","), say });
+            break;
+        }
+        case "refine": {
+            const name = process.argv[3];
+            if (!name || name.startsWith("--")) throw new Error("usage: npm run layerlib -- refine <assembled name> [--rounds 3] [--target 8]");
+            const { refine } = await import("./refine");
+            await refine({ name, rounds: arg("rounds") ? Number(arg("rounds")) : undefined, target: arg("target") ? Number(arg("target")) : undefined, base: arg("base"), say });
+            break;
+        }
+        case "assemble": {
+            const request = rest.filter((a, i) => !a.startsWith("--") && !rest[i - 1]?.startsWith("--")).join(" ").trim();
+            if (!request) throw new Error('usage: npm run layerlib -- assemble "<request>"');
+            const { assemble } = await import("./assemble");
+            const name = await assemble({ request, say, base: arg("base") });
+            if (arg("rounds") && Number(arg("rounds")) > 0) {
+                const { refine } = await import("./refine");
+                await refine({ name, rounds: Number(arg("rounds")), target: arg("target") ? Number(arg("target")) : undefined, base: arg("base"), say });
+            }
+            break;
+        }
+        case "edit-check": {
+            const ws = rest[0];
+            if (!ws) throw new Error("usage: npm run layerlib -- edit-check <workspace>");
+            const { checkWorkspace } = await import("./edit");
+            const r = checkWorkspace(ws);
+            for (const n of r.notes) say(`note: ${n}`);
+            if (r.errors.length) {
+                for (const e of r.errors) say(`error: ${e}`);
+                process.exitCode = 1;
+            } else say("OK");
+            break;
+        }
+        default:
+            console.error("usage: npm run layerlib -- split | shots | tag | resolve | assemble \"<request>\" | refine <name>");
+            process.exitCode = 2;
+    }
+}
+
+main().catch((e: unknown) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exitCode = 1;
+});

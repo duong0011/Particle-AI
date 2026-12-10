@@ -1,6 +1,7 @@
 // The contract every renderer implements. The preview page only talks to these interfaces, so a new way of rendering
 // (Three.js, a Unity build, Niagara…) is a new folder in src/renderers/ plus one line in src/renderers/index.ts.
 import type { ParticleRecipe } from "../recipe";
+import type { IUnityShaderProgram } from "./babylon-unity/engine/src/unity/unityParticleShader";
 
 /** Something in the recipe this renderer cannot draw exactly as written. Never dropped silently. */
 export interface AdapterIssue {
@@ -60,23 +61,49 @@ export interface PreviewHost {
 }
 
 /**
- * Preview-only texture trial (?skin=<name>): emitters whose id matches a layer's keywords are drawn with that layer's
- * texture, optionally a sheet with a random tile per particle. The recipe and its simulation do not change, and every
- * swap is reported as an AdapterIssue so a screenshot never passes for the recipe's own look.
+ * Preview-only material trial (?skin=<name>): emitters whose id matches a layer's keywords are drawn with that layer's
+ * library material: its Unity shader translated to GLSL, its property values and textures, optionally a sheet with a
+ * random tile per particle. The recipe and its simulation do not change (vertex colour and alpha still come from the
+ * recipe), and every swap is reported as an AdapterIssue so a screenshot never passes for the recipe's own look.
  */
 export interface PreviewSkin {
     name: string;
     layers: SkinLayer[];
 }
 
+/** A texture slot of a skin material. No file and no builtin: the shader property's default. */
+export interface SkinTexture {
+    /** File beside skin.json (a URL once the page has loaded the skin). */
+    file?: string;
+    /** A Unity built-in texture the engine ships ("Default-Particle"). */
+    builtin?: string;
+    /** _ST: scale x, y, offset x, y. */
+    st: number[];
+    /** Unity import "Alpha Source": 0 none (opaque), 1 the file's alpha, 2 from grey scale. */
+    alphaUsage?: 0 | 1 | 2;
+    mipmaps?: boolean;
+    wrap?: "repeat" | "clamp";
+}
+
 export interface SkinLayer {
     role: string;
     /** Emitter id substrings; an emitter takes the first layer it matches. */
     keywords: string[];
-    /** Texture URL. */
-    texture: string;
     /** [columns, rows] of a texture sheet; each particle shows one tile picked at random. */
     tiles?: [number, number];
+    /** Unity renderer vertex streams (ParticleSystemVertexStream values) the shader reads. */
+    vertexStreams?: number[];
+    material: {
+        name: string;
+        shaderName: string;
+        /** Keywords of the translated variant. */
+        keywords: string[];
+        floats: Record<string, number>;
+        colors: Record<string, number[]>;
+        textures: Record<string, SkinTexture>;
+    };
+    /** The material's shader variant as GLSL ES 1.0 (unity-shader-glsl.ts). */
+    program: IUnityShaderProgram;
 }
 
 export interface MountOptions {

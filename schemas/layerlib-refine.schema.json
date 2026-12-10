@@ -1,0 +1,80 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Layer library: review of an assembled effect's pictures and the revised layers (src/layerlib/refine.ts).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "score": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "done": {
+      "type": "boolean"
+    },
+    "changes": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "layerId": {
+            "type": "string"
+          },
+          "scale": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "sortingOrder": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "layerId",
+          "scale",
+          "offset",
+          "sortingOrder",
+          "why"
+        ]
+      }
+    },
+    "missing": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "score",
+    "problems",
+    "done",
+    "changes",
+    "name",
+    "summary",
+    "layers",
+    "missing"
+  ]
+}

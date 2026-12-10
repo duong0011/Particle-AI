@@ -1,21 +1,11 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Layer plan (prompt playground): one entry per emitter, before the recipe is written. Checked by checkPlan() in src/layer-plan.ts.",
+  "title": "Layer library: tags of the layers of one source effect (src/layerlib/tag.ts).",
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "name": {
-      "type": "string"
-    },
-    "summary": {
-      "type": "string"
-    },
-    "durationSec": {
-      "type": "number"
-    },
     "layers": {
       "type": "array",
-      "minItems": 1,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -23,7 +13,7 @@
           "id": {
             "type": "string"
           },
-          "type": {
+          "role": {
             "type": "string",
             "enum": [
               "flash",
@@ -35,68 +25,77 @@
               "debris",
               "shockwave",
               "glints",
-              "stream",
+              "glow",
               "other"
             ]
           },
-          "role": {
-            "type": "string",
-            "enum": [
-              "primary",
-              "secondary",
-              "tertiary"
-            ]
-          },
-          "purpose": {
+          "evidence": {
             "type": "string"
           },
-          "startSec": {
-            "type": "number"
-          },
-          "lifetimeSec": {
+          "element": {
             "type": "array",
             "items": {
-              "type": "number"
-            },
-            "minItems": 2,
-            "maxItems": 2
+              "type": "string"
+            }
           },
-          "blend": {
+          "style": {
             "type": "string",
             "enum": [
-              "additive",
-              "alpha"
+              "realistic",
+              "stylized",
+              "cartoon",
+              "toon",
+              "anime",
+              "other"
             ]
           },
-          "emission": {
+          "colors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "shape": {
             "type": "string"
           },
           "motion": {
             "type": "string"
           },
-          "look": {
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": {
             "type": "string"
+          },
+          "standalone": {
+            "type": "string",
+            "enum": [
+              "strong",
+              "support",
+              "detail"
+            ]
           }
         },
         "required": [
           "id",
-          "type",
           "role",
-          "purpose",
-          "startSec",
-          "lifetimeSec",
-          "blend",
-          "emission",
+          "evidence",
+          "element",
+          "style",
+          "colors",
+          "shape",
           "motion",
-          "look"
+          "keywords",
+          "description",
+          "standalone"
         ]
       }
     }
   },
   "required": [
-    "name",
-    "summary",
-    "durationSec",
     "layers"
   ]
 }

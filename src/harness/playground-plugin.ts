@@ -1,16 +1,15 @@
 // Dev-server API for the prompt playground (the panel in src/playground.ts). Each turn runs in its own process
 // (src/harness/playground.ts) because a model call takes minutes; the panel polls the session.
-//   GET  /api/playground/info                         context sizes (estimates)
 //   GET  /api/playground/sessions                     sessions, newest first
 //   POST /api/playground/sessions                     new session
 //   GET  /api/playground/sessions/<id>                session with its turns
 //   DELETE /api/playground/sessions/<id>              deletes a session: its folder and its preview copies
 //   POST /api/playground/sessions/prune               { keep: [ids] }: deletes every other session
 //                                                     (sessions with a running turn are kept in both cases)
-//   POST /api/playground/sessions/<id>/turns          starts a turn: { kind, request, history, knowledge } and
-//        baseTurn (recipe to start from), planTurn + plan (build), layer (layer); see TurnKind
+//   POST /api/playground/sessions/<id>/turns          starts a turn: { request, history, baseTurn? }: layers picked
+//        from the layer library; { kind: "layer-edit", layerKey, request, baseTurn }: one layer of that effect changed
+//        by an agent; { kind: "layer-revert", layerKey, baseTurn }: that layer's edit taken back (see TurnKind)
 //   POST /api/playground/sessions/<id>/turns/<n>/stop stops a running turn
-//   GET  /api/playground/sessions/<id>/turns/<n>/prompt  the exact prompt the model got (text)
 // Only one turn runs per session at a time: a follow-up builds on the previous answer.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -18,11 +17,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, wri
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import type { Plugin } from "vite";
-import { LAYER_TYPES, checkPlan, type LayerPlan, type LayerType } from "../layer-plan";
-import { entryId, isCommon, readGuide } from "./layer-guide";
-import { SESSION_ID, sessionDir, sessionsDir, turnFile, turnsDir, type PlaygroundTurn, type TurnKind } from "./playground-store";
-
-const KINDS: TurnKind[] = ["recipe", "plan", "build", "layer"];
+import { EFFECT_KINDS, SESSION_ID, sessionDir, sessionsDir, turnFile, turnsDir, type PlaygroundTurn, type TurnKind } from "./playground-store";
 
 const MAX_REQUEST = 8000;
 
@@ -38,6 +33,8 @@ function alive(pid: number | undefined): boolean {
 
 export function playground(): Plugin {
     let root = "";
+    // This dev server's address: a turn pictures the effect and its reference through it (layerlib.html).
+    let base = "";
 
     const readTurns = (id: string): PlaygroundTurn[] => {
         const dir = turnsDir(root, id);
@@ -63,72 +60,31 @@ export function playground(): Plugin {
         return { ...meta, turns: readTurns(id) };
     };
 
-    const contextInfo = () => {
-        const est = (path: string) => (existsSync(join(root, path)) ? Math.round(readFileSync(join(root, path), "utf8").length / 4) : 0);
-        let knowledge = { files: 0, estTokens: 0 };
-        try {
-            const m = JSON.parse(readFileSync(join(root, "knowledge/manifest.json"), "utf8"));
-            const files = m.files.filter((f: { status: string }) => f.status !== "retired");
-            knowledge = { files: files.length, estTokens: files.reduce((a: number, f: { estTokens: number }) => a + f.estTokens, 0) };
-        } catch {
-            // no knowledge manifest: the panel shows 0 files
-        }
-        let guide = { commonTokens: 0, catalogueTokens: 0, types: {} as Record<string, number> };
-        try {
-            const { entries } = readGuide(root);
-            const tokens = (text: string) => Math.round(text.length / 4);
-            const all = [...entries.values()];
-            guide = {
-                commonTokens: all.filter((e) => isCommon(e.id)).reduce((a, e) => a + tokens(e.text), 0),
-                catalogueTokens: all.filter((e) => !isCommon(e.id)).reduce((a, e) => a + tokens(e.useFor) + 6, 0),
-                types: Object.fromEntries(LAYER_TYPES.map((t) => [t.id, tokens(entries.get(entryId(t.id))?.text ?? "")])),
-            };
-        } catch {
-            // no guide file: the panel shows 0
-        }
-        return { contract: { estTokens: est("src/harness/contract.md") }, knowledge, guide };
-    };
-
     const startTurn = (id: string, body: Record<string, unknown>) => {
         const bad = (error: string) => ({ status: 400, body: { error } });
-        const kind = (body.kind ?? "recipe") as TurnKind;
-        if (!KINDS.includes(kind)) return bad(`kind must be ${KINDS.join(" | ")}`);
-        const request = typeof body.request === "string" ? body.request.trim() : "";
-        // A build may go without a note: the plan is the request.
-        if (!request && kind !== "build") return bad("empty request");
+        const kind = (body.kind ?? "assemble") as TurnKind;
+        if (!["assemble", "layer-edit", "layer-revert"].includes(kind)) return bad("a turn assembles (layers from the library), edits a layer or takes a layer's edit back");
+        const layerKey = typeof body.layerKey === "string" ? body.layerKey : "";
+        if (kind !== "assemble" && !layerKey) return bad("which layer: layerKey");
+        const request = kind === "layer-revert" ? `Hoàn tác lớp ${layerKey}` : typeof body.request === "string" ? body.request.trim() : "";
+        if (!request) return bad("empty request");
         if (request.length > MAX_REQUEST) return bad(`request over ${MAX_REQUEST} characters`);
         const turns = readTurns(id);
         if (turns.some((t) => t.status === "running")) return { status: 409, body: { error: "a turn is still running in this session" } };
-        const recipeTurn = (n: unknown) => turns.find((t) => t.n === n && t.status === "done" && t.kind !== "plan" && t.result?.valid);
         const turn: PlaygroundTurn = {
             n: (turns.at(-1)?.n ?? 0) + 1,
             kind,
             createdAt: new Date().toISOString(),
             request,
-            context: { history: body.history !== false, knowledge: body.knowledge === true, layerGuide: body.layerGuide !== false },
+            context: { history: kind !== "assemble" || body.history !== false },
             status: "running",
+            ...(layerKey ? { layerKey } : {}),
         };
         if (body.baseTurn !== undefined && body.baseTurn !== null) {
-            if (!recipeTurn(body.baseTurn)) return bad(`turn ${body.baseTurn} has no valid recipe`);
-            turn.baseTurn = body.baseTurn as number;
-        }
-        if (kind === "build") {
-            const from = turns.find((t) => t.n === body.planTurn && t.kind === "plan" && t.status === "done");
-            if (!from) return bad(`turn ${body.planTurn} is not a finished plan`);
-            const errors = checkPlan(body.plan);
-            if (errors.length) return bad(`plan: ${errors.slice(0, 5).join("; ")}`);
-            turn.planTurn = from.n;
-            turn.plan = body.plan as LayerPlan;
-        }
-        if (kind === "layer") {
-            if (typeof body.layer !== "string" || !body.layer) return bad("layer: emitter id");
-            if (turn.baseTurn === undefined) return bad("layer: baseTurn (the recipe to change)");
-            turn.layer = body.layer;
-            if (body.layerType !== undefined) {
-                if (!LAYER_TYPES.some((t) => t.id === body.layerType)) return bad(`layerType must be ${LAYER_TYPES.map((t) => t.id).join(" | ")}`);
-                turn.layerType = body.layerType as LayerType;
-            }
-        }
+            const base = turns.find((t) => t.n === body.baseTurn && EFFECT_KINDS.includes(t.kind) && t.status === "done" && t.result?.valid);
+            if (!base) return bad(`turn ${body.baseTurn} has no valid assembled effect`);
+            turn.baseTurn = base.n;
+        } else if (kind !== "assemble") return bad("which effect: baseTurn");
         const n = turn.n;
         mkdirSync(turnsDir(root, id), { recursive: true });
         const file = turnFile(root, id, n);
@@ -139,6 +95,7 @@ export function playground(): Plugin {
             cwd: root,
             detached: true,
             stdio: ["ignore", log, log],
+            env: { ...process.env, ...(base ? { LAYERLIB_BASE: base } : {}) },
         });
         child.unref();
         turn.pid = child.pid;
@@ -205,13 +162,11 @@ export function playground(): Plugin {
         },
         configureServer(server) {
             server.middlewares.use("/api/playground", async (req, res) => {
+                if (!base && req.headers.host) base = `http://${req.headers.host}`;
                 try {
                     const url = new URL(req.url ?? "/", "http://x");
                     const parts = url.pathname.split("/").filter(Boolean);
                     const method = req.method ?? "GET";
-                    if (parts[0] === "info" && method === "GET") {
-                        return send(res, 200, { context: contextInfo() });
-                    }
                     if (parts[0] !== "sessions") return send(res, 404, { error: "not found" });
                     if (parts.length === 1 && method === "GET") {
                         const list = sessionIds()
@@ -261,10 +216,6 @@ export function playground(): Plugin {
                         if (parts[4] === "stop" && method === "POST") {
                             const r = stopTurn(id, n);
                             return send(res, r.status, r.body);
-                        }
-                        if (parts[4] === "prompt" && method === "GET") {
-                            const path = join(turnsDir(root, id), String(n).padStart(2, "0"), "prompt.md");
-                            return existsSync(path) ? send(res, 200, readFileSync(path, "utf8"), "text/plain") : send(res, 404, "no prompt yet", "text/plain");
                         }
                     }
                     return send(res, 404, { error: "not found" });

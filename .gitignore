@@ -8,3 +8,5 @@ evals/playground/
 public/recipes/playground/
 # Preview texture trials copied from a library on this machine (npm run skin)
 public/skins/
+# Layer library prototype: effects read from the Particles Library app (third-party assets, internal only)
+public/layerlib/

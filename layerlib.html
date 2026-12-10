@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layer library</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #474747; overflow: hidden; font: 12px/1.45 system-ui, sans-serif; color: #e8e8e8; }
+  #view { position: fixed; inset: 0 0 0 340px; width: calc(100% - 340px); height: 100%; display: block; outline: none; touch-action: none; }
+  body.still #view { inset: 0; width: 100%; }
+  body.still #side, body.still #info { display: none; }
+  #side { position: fixed; left: 0; top: 0; bottom: 0; width: 340px; overflow: auto; background: #151517; border-right: 1px solid #2c2c30; box-sizing: border-box; padding: 8px 10px 20px; }
+  #side h2 { font-size: 13px; margin: 14px 0 4px; display: flex; gap: 6px; align-items: baseline; }
+  #side h2 a { color: #8ab4ff; font-weight: 400; font-size: 11px; cursor: pointer; }
+  #side .layer { display: flex; flex-direction: column; padding: 4px 6px; border-radius: 5px; cursor: pointer; border-left: 3px solid #555; margin: 2px 0; }
+  #side .layer:hover { background: #222226; }
+  #side .layer.on { background: #1d2a44; }
+  #side .layer.off { opacity: 0.45; }
+  #side .layer.additive { border-left-color: #ffb347; }
+  #side .layer.alpha, #side .layer.premultiplied { border-left-color: #8a8fff; }
+  #side .layer .n { font-weight: 600; }
+  #side .layer .t { color: #a0a0a0; font-size: 11px; }
+  #side .tag { display: inline-block; background: #2a2a30; border-radius: 8px; padding: 0 6px; margin: 1px 2px 0 0; font-size: 10.5px; color: #cfcfcf; }
+  #side .tag.role { background: #3a2a10; color: #ffd39a; }
+  #side .review-filter { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 2px; }
+  #side .review-filter .t { flex: 1 1 100%; color: #a0a0a0; font-size: 11px; }
+  #side .review-filter button, #side .review button, #side .review select { background: #222226; color: #ddd; border: 1px solid #3a3a40; border-radius: 4px; font: inherit; font-size: 11px; padding: 1px 7px; cursor: pointer; }
+  #side .review-filter button.on { background: #2f5bd3; border-color: #2f5bd3; color: #fff; }
+  #side .review { display: flex; gap: 4px; align-items: center; margin-top: 3px; cursor: default; }
+  #side .review.busy { opacity: 0.5; pointer-events: none; }
+  #side .review button:disabled { opacity: 0.4; cursor: default; }
+  #side .review .state { flex: 1; font-size: 10.5px; color: #9a9a9a; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #side .review .state.ok { color: #7ed69a; }
+  #side .review .state.ai { color: #e0b46a; }
+  #side .review .state.fixed { color: #8ab4ff; }
+  #side .review .state.error { color: #ff8a80; }
+  #side .assembled { padding: 4px 6px; border-radius: 5px; cursor: pointer; }
+  #side .assembled:hover { background: #222226; }
+  #side .ask textarea { width: 100%; box-sizing: border-box; background: #222226; color: #eee; border: 1px solid #3a3a40; border-radius: 5px; padding: 6px; font: inherit; resize: vertical; }
+  #side .ask .row { display: flex; justify-content: space-between; align-items: center; margin: 4px 0; gap: 6px; }
+  #side .ask select { background: #222226; color: #eee; border: 1px solid #3a3a40; border-radius: 4px; }
+  #side .ask button { background: #2f5bd3; color: #fff; border: 0; border-radius: 5px; padding: 4px 14px; cursor: pointer; }
+  #side .ask button:disabled { opacity: 0.5; cursor: wait; }
+  #side .ask .log { white-space: pre-wrap; font: 11px/1.4 ui-monospace, Menlo, monospace; color: #bdbdbd; max-height: 220px; overflow: auto; margin: 0; }
+  #side .ask .log:empty { display: none; }
+  #info { position: fixed; left: 350px; top: 8px; max-width: min(620px, calc(100% - 360px)); background: rgba(0,0,0,0.55); padding: 6px 9px; border-radius: 4px; white-space: pre-wrap; font: 11.5px/1.45 ui-monospace, Menlo, monospace; pointer-events: none; }
+  #info .error { color: #ff8a80; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="side"></div>
+<div id="info"></div>
+<script type="module" src="/src/layerlib/viewer.ts"></script>
+</body>
+</html>

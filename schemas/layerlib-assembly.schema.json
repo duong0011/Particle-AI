@@ -1,0 +1,71 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Layer library: the reference effect and one or more library layers per blueprint slot, with a scale (src/layerlib/assemble.ts pick).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "reference": {
+      "type": "string"
+    },
+    "referenceWhy": {
+      "type": "string"
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "slot": {
+            "type": "string",
+            "enum": [
+              "flash",
+              "energy-core",
+              "gas-puffs",
+              "smoke",
+              "sparks",
+              "embers",
+              "debris",
+              "shockwave",
+              "glints",
+              "glow",
+              "other"
+            ]
+          },
+          "layerId": {
+            "type": "string"
+          },
+          "scale": {
+            "type": "number"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "layerId",
+          "scale",
+          "why"
+        ]
+      }
+    },
+    "missing": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "summary",
+    "reference",
+    "referenceWhy",
+    "layers",
+    "missing"
+  ]
+}

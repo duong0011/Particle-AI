@@ -1,0 +1,118 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Layer library: an assembled effect compared with its reference, the causes of each difference and the revised layers (src/layerlib/expect.ts compare).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "close",
+        "off"
+      ]
+    },
+    "diffs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "aspect": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "got": {
+            "type": "string"
+          },
+          "cause": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "aspect",
+          "expected",
+          "got",
+          "cause",
+          "fix"
+        ]
+      }
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "layerId": {
+            "type": "string"
+          },
+          "scale": {
+            "type": "number"
+          },
+          "tune": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "lifetime": {
+                "type": "number"
+              },
+              "speed": {
+                "type": "number"
+              },
+              "size": {
+                "type": "number"
+              },
+              "rate": {
+                "type": "number"
+              },
+              "gravityUp": {
+                "type": "number"
+              },
+              "opacity": {
+                "type": "number"
+              },
+              "tint": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "lifetime",
+              "speed",
+              "size",
+              "rate",
+              "gravityUp",
+              "opacity",
+              "tint"
+            ]
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "layerId",
+          "scale",
+          "tune",
+          "why"
+        ]
+      }
+    },
+    "note": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "verdict",
+    "diffs",
+    "layers",
+    "note"
+  ]
+}

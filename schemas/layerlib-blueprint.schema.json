@@ -1,0 +1,78 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Layer library: the layers a good effect for the request needs, from the knowledge base (src/layerlib/expect.ts blueprint).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "sustained",
+        "one-shot"
+      ]
+    },
+    "style": {
+      "type": "string"
+    },
+    "colors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "heightM": {
+      "type": "number"
+    },
+    "slots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "flash",
+              "energy-core",
+              "gas-puffs",
+              "smoke",
+              "sparks",
+              "embers",
+              "debris",
+              "shockwave",
+              "glints",
+              "glow",
+              "other"
+            ]
+          },
+          "job": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "job",
+          "required",
+          "why"
+        ]
+      }
+    },
+    "note": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "style",
+    "colors",
+    "heightM",
+    "slots",
+    "note"
+  ]
+}

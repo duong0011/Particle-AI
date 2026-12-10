@@ -1,0 +1,226 @@
+// A layer edit (the playground's layer-edit turn): one layer of an assembled effect, changed by a coding agent as the
+// user asks (any particle setting, a new texture made with its image tool, a shader written in GLSL), every other
+// layer locked by code. The agent gets the layer as files (edit.ts), the rules (edit-contract.md) and the whole
+// effect's context (edit-context.ts) with two pictures (the effect, the layer alone), not the knowledge base. Code
+// reads the files back, checks them, measures the layer, publishes its pack next to the turn, pictures the result
+// (which compiles the shaders) and hands any error back to the agent for another round.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { prepareCheck, publishPack, checkWorkspace, writeWorkspace } from "./edit";
+import { editContext } from "./edit-context";
+import { layerKeys, packLayer, slug, type LayerPack } from "./layers";
+import { Library } from "./library";
+import { callAgent } from "./model";
+import { API, ROOT } from "./paths";
+import { shotTime, takeShots } from "./shots";
+import { measurePack, measureTuned, readCards } from "./split";
+import type { AssembledLayers, LayerMeasure } from "./types";
+import type { Schema } from "./layer-doc";
+import { SETTINGS } from "../harness/run";
+
+const SCHEMA = "schemas/layerlib-edit.schema.json";
+// The loader, not tsx's CLI: the CLI opens an IPC socket, which the agent's sandbox refuses.
+const TSX = join(ROOT, "node_modules/tsx/dist/loader.mjs");
+const CLI = join(ROOT, "src/layerlib/cli.ts");
+/** Rounds the agent gets: the edit, then at most this many to fix what the check or the compiler found. */
+const FIX_ROUNDS = 2;
+
+export interface EditReport {
+    summary: string;
+    changed: string[];
+    notes: string;
+}
+
+/** A served path (/recipes/…) as a file of this repo's public folder. */
+const publicFile = (url: string) => join(ROOT, "public", url.replace(/^\/+/, ""));
+
+export function loadPackFile(url: string): LayerPack {
+    return JSON.parse(readFileSync(publicFile(url), "utf8")) as LayerPack;
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/** Before → after of the numbers a person reads (scaled as the effect draws the layer). */
+function compareText(a: LayerMeasure | undefined, b: LayerMeasure | undefined, scale: number): string[] {
+    if (!a || !b) return [];
+    const row = (name: string, x: number, y: number, unit: string) => (r2(x) === r2(y) ? null : `${name} ${r2(x)} → ${r2(y)}${unit}`);
+    return [
+        row("cỡ hạt", a.meanSize * scale, b.meanSize * scale, " m"),
+        row("tốc độ", a.meanSpeed * scale, b.meanSpeed * scale, " m/s"),
+        row("sống tối đa", a.lifetimeSec[1], b.lifetimeSec[1], " s"),
+        row("số hạt (max)", a.maxAlive, b.maxAlive, ""),
+        row("cao", a.height * scale, b.height * scale, " m"),
+        a.hue !== b.hue ? `màu ${a.hue} → ${b.hue}` : null,
+    ].filter((x): x is string => !!x);
+}
+
+export async function editLayer(o: {
+    session: string;
+    /** This turn's number and folder. */
+    n: number;
+    dir: string;
+    /** The effect being changed and its served file (/recipes/playground/<s>/t<nn>.json). */
+    base: AssembledLayers;
+    baseFile: string;
+    /** The effect-level requests so far, oldest first. */
+    requests: string[];
+    layerKey: string;
+    request: string;
+    /** The dev server's address, for pictures and the shader compile; without it there are none. */
+    previewBase?: string;
+    /** Where this turn's effect is written (served path), before the pictures are taken. */
+    outFile: string;
+    say: (s: string) => void;
+}): Promise<{ recipe: AssembledLayers; notes: string[]; ms: number; model: string }> {
+    const started = Date.now();
+    const keys = layerKeys(o.base.layers);
+    const index = keys.indexOf(o.layerKey);
+    if (index < 0) throw new Error(`no layer ${o.layerKey} in this effect (layers: ${keys.join(", ")})`);
+    const placement = o.base.layers[index];
+    const lib = new Library(API);
+    const schema = (await lib.schema()) as Schema;
+
+    // The layer as it is now: its pack from an earlier edit, or cut from the library with its tune.
+    o.say(`lớp ${o.layerKey}: chuẩn bị`);
+    const basePack = placement.edit ? loadPackFile(placement.edit.pack) : packLayer(await lib.bundle(placement.psId), placement, placement.layerId, schema);
+    const packDir = placement.edit ? dirname(publicFile(placement.edit.pack)) : "";
+    basePack.measure ??= measurePack(basePack, schema);
+
+    const ws = join(o.dir, "layer");
+    await writeWorkspace(ws, basePack, schema, async (url) => {
+        if (placement.edit && !url.startsWith("/v1/")) return readFileSync(join(packDir, url));
+        const r = await fetch(lib.fileUrl(url));
+        if (!r.ok) throw new Error(`texture ${url}: HTTP ${r.status}`);
+        return Buffer.from(await r.arrayBuffer());
+    });
+    prepareCheck(ws, basePack, schema);
+    const check = `node --import "${TSX}" "${CLI}" edit-check .`;
+    writeFileSync(join(ws, "CONTRACT.md"), readFileSync(join(ROOT, "src/layerlib/edit-contract.md"), "utf8").replace("{{CHECK}}", check));
+    // Every other layer as drawn: an edited one from its pack, a tuned one measured with its tune (the card holds the
+    // library numbers, before the tune).
+    const packs = new Map<number, LayerPack>();
+    const measures = new Map<number, LayerMeasure>();
+    for (const [i, l] of o.base.layers.entries()) {
+        if (i === index) continue;
+        if (l.edit) packs.set(i, loadPackFile(l.edit.pack));
+        else if (l.tune) measures.set(i, measureTuned(await lib.bundle(l.psId), schema, l.objectId, l.tune));
+    }
+    packs.set(index, basePack);
+    writeFileSync(join(ws, "context.md"), editContext({ recipe: o.base, keys, index, cards: readCards(), packs, measures, requests: o.requests }));
+
+    // Pictures of the effect as it is: whole, and this layer alone.
+    const pictures: string[] = [];
+    const t = shotTime(basePack.measure);
+    const shoot = async (file: string, prefix: string) => {
+        if (!o.previewBase) return { ok: true, errors: [] as string[], files: [] as string[] };
+        const shots = [
+            { query: `file=${encodeURIComponent(file)}`, t, file: join(ws, "pictures", `${prefix}effect.png`) },
+            { query: `file=${encodeURIComponent(file)}&only=${encodeURIComponent(o.layerKey)}`, t, file: join(ws, "pictures", `${prefix}layer.png`) },
+        ];
+        const r = await takeShots({ base: o.previewBase, shots, say: () => {} });
+        return { ok: r.every((x) => x.ok), errors: r.filter((x) => !x.ok).map((x) => x.note), files: r.filter((x) => x.ok).map((x) => x.file) };
+    };
+    o.say("chụp hiệu ứng hiện tại");
+    pictures.push(...(await shoot(o.baseFile, "")).files);
+
+    const prompt = (problems: string[]) =>
+        [
+            `The user asks, for this one layer: "${o.request}"`,
+            "",
+            "Your workspace is the current folder. Read CONTRACT.md first (the rules and the file formats), then context.md (the whole effect and this layer's place in it).",
+            pictures.length ? "Attached: the whole effect now, then this layer alone (same moment, same camera kind)." : "",
+            problems.length
+                ? `\nYou already worked on this request; your changes are in the files. They have these problems, fix them and keep the rest of your work:\n${problems.map((p) => `- ${p}`).join("\n")}`
+                : "",
+            "",
+            `When you are done, run \`${check}\` until it prints OK, then answer with the JSON report.`,
+        ]
+            .filter((x) => x !== "")
+            .join("\n");
+
+    let report: EditReport | null = null;
+    let problems: string[] = [];
+    let recipe: AssembledLayers | null = null;
+    let measured: LayerMeasure | undefined;
+    const outDir = join(ROOT, "public/recipes/playground", o.session, "edits", slug(o.layerKey), `t${String(o.n).padStart(2, "0")}`);
+    const packUrl = "/" + join("recipes/playground", o.session, "edits", slug(o.layerKey), `t${String(o.n).padStart(2, "0")}`, "layer-pack.json");
+    for (let round = 0; round <= FIX_ROUNDS; round++) {
+        o.say(round ? `agent sửa lỗi (vòng ${round})` : "agent đang sửa lớp");
+        const r = await callAgent({ workspace: ws, prompt: prompt(problems), schema: SCHEMA, images: round ? [] : pictures, logDir: join(o.dir, round ? `agent-fix${round}` : "agent") });
+        if (r.error) throw new Error(`agent: ${r.error}`);
+        const answer = r.value as EditReport;
+        const done: EditReport = report && round ? { summary: answer.summary || report.summary, changed: [...new Set([...report.changed, ...answer.changed])], notes: answer.notes } : answer;
+        report = done;
+
+        o.say("kiểm tra file");
+        const read = checkWorkspace(ws);
+        if (read.errors.length) {
+            problems = read.errors;
+            o.say(`✗ ${problems.length} lỗi: ${problems.slice(0, 2).join("; ")}`);
+            continue;
+        }
+        const pack: LayerPack = { ...read.pack, rev: (placement.edit?.rev ?? 0) + 1 };
+        try {
+            pack.measure = measured = measurePack(pack, schema);
+        } catch (e) {
+            problems = [`the engine cannot run the layer: ${(e as Error).message}`];
+            continue;
+        }
+        publishPack(outDir, pack, read.files);
+        const layers = o.base.layers.map((l, i) =>
+            i === index
+                ? {
+                      ...l,
+                      key: keys[index],
+                      // tune stays: the pack has it baked in (compose skips it), and taking the edit back restores it.
+                      edit: { rev: pack.rev, pack: packUrl, summary: done.summary, history: [...(l.edit?.history ?? []), { request: o.request, summary: done.summary }] },
+                  }
+                : l
+        );
+        // Every other layer exactly as it was: the lock is code's, not the model's.
+        layers.forEach((l, i) => {
+            if (i !== index && !isDeepStrictEqual(l, o.base.layers[i])) throw new Error(`layer ${keys[i]} changed: only ${o.layerKey} may`);
+        });
+        recipe = { ...o.base, layers: layers.map((l) => JSON.parse(JSON.stringify(l))) };
+        mkdirSync(dirname(publicFile(o.outFile)), { recursive: true });
+        writeFileSync(publicFile(o.outFile), JSON.stringify(recipe, null, 2) + "\n");
+
+        o.say("chụp kết quả (biên dịch shader)");
+        const shot = await shoot(o.outFile, "after-");
+        if (!shot.ok) {
+            problems = shot.errors.map((e) => `in the browser: ${e}`);
+            o.say(`✗ trang báo lỗi: ${problems[0].slice(0, 160)}`);
+            recipe = null;
+            continue;
+        }
+        problems = [];
+        break;
+    }
+    if (!recipe || !report) throw new Error(`the edit still has problems after ${FIX_ROUNDS} fixes: ${problems.join("; ")}`);
+    const changes = compareText(basePack.measure, measured, placement.scale ?? 1);
+    const notes = [
+        `Lớp ${o.layerKey}: ${report.summary}`,
+        report.notes ? `Lưu ý: ${report.notes}` : "",
+        report.changed.length ? `File đã đổi: ${report.changed.join(", ")}` : "",
+        changes.length ? `Số đo (như vẽ trong hiệu ứng): ${changes.join("; ")}` : "Số đo chuyển động không đổi.",
+        o.previewBase ? "" : "Không có dev server: chưa chụp và chưa biên dịch thử shader trên trang.",
+    ].filter(Boolean);
+    return { recipe, notes, ms: Date.now() - started, model: `${SETTINGS.model} (${SETTINGS.reasoningEffort}), agent` };
+}
+
+/** Takes a layer's edit back: the library layer (with its tune) returns. */
+export function revertLayer(base: AssembledLayers, layerKey: string): AssembledLayers {
+    const keys = layerKeys(base.layers);
+    const index = keys.indexOf(layerKey);
+    if (index < 0) throw new Error(`no layer ${layerKey} in this effect`);
+    if (!base.layers[index].edit) throw new Error(`layer ${layerKey} has no edit to take back`);
+    return {
+        ...base,
+        layers: base.layers.map((l, i) => {
+            if (i !== index) return l;
+            const { edit: _e, ...rest } = l;
+            return rest;
+        }),
+    };
+}

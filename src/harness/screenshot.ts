@@ -4,6 +4,7 @@
 // the inspector recorded at that step.
 //   npm run screenshot -- --recipe fire-explosion --out <dir> [--times 0.05,0.15,0.3,0.6,1] [--camera radius,x,y,z]
 //                         [--size 800x600] [--base http://localhost:5173] [--chrome <path>] [--port 9334]
+//                         [--skin <name>]   (material trial, public/skins/<name>; see src/main.ts)
 // Needs the dev server (npm run dev). Writes t<time>.png and render-settings.json (per shot: steps, camera, live
 // particles per emitter). Without --camera every shot uses the same fit (capture 0–2 s, this size).
 import { spawn } from "node:child_process";
@@ -30,6 +31,11 @@ const BASE = arg("base", "http://localhost:5173") as string;
 const CHROME = arg("chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome") as string;
 const PORT = Number(arg("port", "9334"));
 const CAMERA = arg("camera");
+const SKIN = arg("skin");
+if (SKIN !== undefined && !/^[a-z0-9][a-z0-9_-]*$/.test(SKIN)) {
+    console.error("bad --skin");
+    process.exit(2);
+}
 if (TIMES.some((t) => !(t >= 0)) || !(W > 0 && H > 0)) {
     console.error("bad --times or --size");
     process.exit(2);
@@ -97,7 +103,7 @@ async function main() {
 
         const shots = [];
         for (const t of TIMES) {
-            const url = `${BASE}/?recipe=${recipe}&t=${t}${CAMERA ? `&camera=${CAMERA}` : ""}`;
+            const url = `${BASE}/?recipe=${recipe}&t=${t}${CAMERA ? `&camera=${CAMERA}` : ""}${SKIN ? `&skin=${SKIN}` : ""}`;
             await s("Page.navigate", { url });
             let still: unknown = null;
             for (let i = 0; i < 300 && !still; i++) {

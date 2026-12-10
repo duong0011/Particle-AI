@@ -8,4 +8,4 @@ export const renderers: Record<string, RendererAdapter> = {
 
 export const DEFAULT_RENDERER = babylonUnityAdapter.id;
 
-export type { RendererAdapter, PreviewHost, PreviewEffect, PreviewStats, AdapterIssue, CameraView, FramePoint, MountOptions, PreviewSkin, SkinLayer } from "./types";
+export type { RendererAdapter, PreviewHost, PreviewEffect, PreviewStats, AdapterIssue, CameraView, FramePoint, MountOptions, PreviewSkin, SkinLayer, SkinTexture } from "./types";

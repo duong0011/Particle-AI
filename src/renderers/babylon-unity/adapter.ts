@@ -13,11 +13,12 @@ import { CreateLineSystem } from "@babylonjs/core/Meshes/Builders/linesBuilder";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import { UnityParticleSystem, UnityParticleMaterial, UnityParticleRandomReset, UnityConstant } from "./engine/src/index";
+import { UnityParticleSystem, UnityParticleMaterial, UnityParticleMaterialFromUnity, UnityParticleShader, UnityParticleRandomReset, UnityConstant } from "./engine/src/index";
 import type { ParticleRecipe, TextureId } from "../../recipe";
 import type { AdapterIssue, CameraView, FramePoint, MountOptions, PreviewEffect, PreviewHost, PreviewSkin, RendererAdapter, SkinLayer } from "../types";
 import { toUnityData } from "./toUnityData";
 import { PREVIEW_BACKGROUND, PREVIEW_GRID } from "../preview-settings";
+import { isFireColoured, keepRecipeColour } from "../skin-recolour";
 
 const TEXTURE_URLS: Record<TextureId, string> = {
     soft: new URL("./engine/assets/Default-Particle.png", import.meta.url).href,
@@ -53,6 +54,35 @@ function createGrid(scene: Scene): LinesMesh {
     // No depth write: particles drawn later always cover the lines, so the floor never cuts into a particle.
     mesh.material!.disableDepthWrite = true;
     return mesh;
+}
+
+/**
+ * A texture as Unity imported it: alpha from the file (1), from grey scale (2: mean of r, g, b, as the Particles
+ * Library preview does) or none (0: opaque); mip maps only for power-of-two sizes.
+ */
+async function loadImportedTexture(scene: Scene, url: string, alphaUsage: 0 | 1 | 2, mipmaps: boolean, wrap: "repeat" | "clamp"): Promise<Texture> {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    let src = url;
+    if (alphaUsage !== 1) {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(img, 0, 0);
+        const data = ctx.getImageData(0, 0, img.width, img.height);
+        const d = data.data;
+        for (let i = 0; i < d.length; i += 4) d[i + 3] = alphaUsage === 2 ? Math.round((d[i] + d[i + 1] + d[i + 2]) / 3) : 255;
+        ctx.putImageData(data, 0, 0);
+        src = canvas.toDataURL("image/png");
+    }
+    const pot = (n: number) => n > 0 && (n & (n - 1)) === 0;
+    const mips = mipmaps && pot(img.width) && pot(img.height);
+    return new Promise((resolve, reject) => {
+        const tex: Texture = new Texture(src, scene, !mips, true, mips ? Texture.LINEAR_LINEAR_MIPNEAREST : Texture.LINEAR_LINEAR, () => resolve(tex), (message) => reject(new Error(`texture ${url}: ${message}`)));
+        tex.wrapU = tex.wrapV = wrap === "clamp" ? Texture.CLAMP_ADDRESSMODE : Texture.WRAP_ADDRESSMODE;
+    });
 }
 
 function loadTexture(scene: Scene, url: string): Promise<Texture> {
@@ -195,6 +225,7 @@ class BabylonUnityHost implements PreviewHost {
     /** Frozen-frame review (MountOptions.still): frames are drawn only by BabylonUnityEffect.seek(). */
     public readonly still: boolean;
     private readonly _skin: PreviewSkin | null;
+    private readonly _skinShaders = new Map<string, UnityParticleShader>();
     private _effect: BabylonUnityEffect | null = null;
     private readonly _onResize = () => this.engine.resize();
 
@@ -233,17 +264,54 @@ class BabylonUnityHost implements PreviewHost {
 
     private readonly _cancelFit = () => this._effect?.cancelFit();
 
+    /**
+     * A skin layer's library material: its translated shader (made once per role), property values and textures, the
+     * textures loaded as Unity imported them (alpha source, mip maps, wrap). `values` replaces the material's own
+     * floats and colours (keepRecipeColour for an emitter that is not fire-coloured).
+     */
+    private async _skinMaterial(skin: SkinLayer, textures: Map<string, Texture>, values: { floats: Record<string, number>; colors: Record<string, number[]> }): Promise<UnityParticleMaterial> {
+        let shader = this._skinShaders.get(skin.role);
+        if (!shader) {
+            shader = new UnityParticleShader(skin.program);
+            this._skinShaders.set(skin.role, shader);
+        }
+        const slots: Record<string, { texture: Texture | null; st: number[] }> = {};
+        for (const [slot, t] of Object.entries(skin.material.textures)) {
+            const url = t.file ?? (t.builtin === "Default-Particle" ? TEXTURE_URLS.soft : t.builtin === "Default-ParticleSystem" ? TEXTURE_URLS.default : null);
+            if (t.builtin && !url) throw new Error(`skin ${skin.role}: built-in texture ${t.builtin} is not shipped`);
+            let tex: Texture | null = null;
+            if (url) {
+                const key = `${url}|${t.alphaUsage ?? 1}|${t.mipmaps ?? true}|${t.wrap ?? "repeat"}`;
+                if (!textures.has(key)) textures.set(key, await loadImportedTexture(this.scene, url, t.alphaUsage ?? 1, t.mipmaps ?? true, t.wrap ?? "repeat"));
+                tex = textures.get(key)!;
+            }
+            slots[slot] = { texture: tex, st: t.st };
+        }
+        return UnityParticleMaterialFromUnity({ name: skin.material.name, shaderName: skin.material.shaderName, floats: values.floats, colors: values.colors, textures: slots, renderQueue: 3000 }, shader);
+    }
+
     public async load(recipe: ParticleRecipe): Promise<BabylonUnityEffect> {
         this._effect?.dispose();
         this._effect = null;
         const root = new TransformNode(recipe.name, this.scene);
         const issues: AdapterIssue[] = [];
-        // Texture per emitter: the recipe's allowlisted id, or the skin layer's file in a texture trial.
+        // Texture per emitter: the recipe's allowlisted id; in a material trial, the skin layer's material instead.
         const textures = new Map<string, Texture>();
         const skinOf = (id: string): SkinLayer | undefined => this._skin?.layers.find((l) => l.keywords.some((k) => id.toLowerCase().includes(k)));
-        const urlOf = (e: ParticleRecipe["emitters"][number]) => skinOf(e.id)?.texture ?? TEXTURE_URLS[e.render.texture as TextureId];
+        // A material recolours only fire-coloured emitters; any other keeps the recipe's hue (skin-recolour.ts).
+        const recolourOf = (e: ParticleRecipe["emitters"][number], skin: SkinLayer) =>
+            isFireColoured(e.colorGradient) ? { floats: skin.material.floats, colors: skin.material.colors, changes: [] as string[] } : keepRecipeColour(skin.material);
+        const skinKey = (skin: SkinLayer, changes: string[]) => `${skin.role}|${changes.length > 0}`;
+        const skinMaterials = new Map<string, UnityParticleMaterial>();
         for (const e of recipe.emitters) {
-            const url = urlOf(e);
+            const skin = skinOf(e.id);
+            if (skin) {
+                const values = recolourOf(e, skin);
+                const key = skinKey(skin, values.changes);
+                if (!skinMaterials.has(key)) skinMaterials.set(key, await this._skinMaterial(skin, textures, values));
+                continue;
+            }
+            const url = TEXTURE_URLS[e.render.texture];
             if (!textures.has(url)) {
                 textures.set(url, await loadTexture(this.scene, url));
             }
@@ -252,9 +320,17 @@ class BabylonUnityHost implements PreviewHost {
             const { data, issues: found } = toUnityData(recipe, i);
             issues.push(...found);
             const skin = skinOf(e.id);
+            const skinChanges = skin ? recolourOf(e, skin).changes : [];
             if (skin) {
-                const file = skin.texture.split("/").pop();
-                issues.push({ emitterId: e.id, field: "render.texture", severity: "approximated", note: `preview skin "${this._skin!.name}" (${skin.role}): ${file}${skin.tiles ? `, ${skin.tiles[0]}×${skin.tiles[1]} sheet, random tile` : ""} instead of "${e.render.texture}"` });
+                const m = skin.material;
+                const main = m.textures._MainTex?.file?.split("/").pop() ?? m.textures._MainTex?.builtin ?? "";
+                issues.push({
+                    emitterId: e.id,
+                    field: "render",
+                    severity: "approximated",
+                    note: `preview skin "${this._skin!.name}" (${skin.role}): material ${m.name}, shader ${m.shaderName} [${m.keywords.join(" ")}], ${main}${skin.tiles ? `, ${skin.tiles[0]}×${skin.tiles[1]} sheet, random tile` : ""}; replaces texture "${e.render.texture}" and blend "${e.render.blend}"${skinChanges.length ? `; colour not fire-coloured, recipe hue kept (${skinChanges.join(", ")})` : ""}`,
+                });
+                if (skin.vertexStreams) data.renderer.vertexStreams = [...skin.vertexStreams];
                 if (skin.tiles) {
                     const t = data.textureSheetAnimation;
                     t.enabled = true;
@@ -276,10 +352,14 @@ class BabylonUnityHost implements PreviewHost {
             ps.gravity.set(e.gravityMps2[0], e.gravityMps2[1], e.gravityMps2[2]);
             ps.sortingOrder = e.render.sortOrder ?? 0;
             ps.drawOrder = i;
-            const look = new UnityParticleMaterial(`${e.id}-material`);
-            look.mainTexture = textures.get(urlOf(e))!;
-            look.blend = [...BLEND[e.render.blend]];
-            ps.particleMaterial = look; // set again after changing a field
+            if (skin) {
+                ps.particleMaterial = skinMaterials.get(skinKey(skin, skinChanges))!;
+            } else {
+                const look = new UnityParticleMaterial(`${e.id}-material`);
+                look.mainTexture = textures.get(TEXTURE_URLS[e.render.texture])!;
+                look.blend = [...BLEND[e.render.blend]];
+                ps.particleMaterial = look; // set again after changing a field
+            }
             return ps;
         });
         this._effect = new BabylonUnityEffect(this, recipe, systems, root, [...textures.values()], issues);

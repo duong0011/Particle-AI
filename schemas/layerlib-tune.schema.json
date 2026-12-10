@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Layer library: scales checked and particle systems tuned by the knowledge base, for the picked layers (src/layerlib/assemble.ts tune). A tune value of 1 (gravityUp 0, tint [1, 1, 1]) means as it is.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "layerId": { "type": "string" },
+          "scale": { "type": "number" },
+          "tune": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "lifetime": { "type": "number" },
+              "speed": { "type": "number" },
+              "size": { "type": "number" },
+              "rate": { "type": "number" },
+              "gravityUp": { "type": "number" },
+              "opacity": { "type": "number" },
+              "tint": { "type": "array", "items": { "type": "number" } }
+            },
+            "required": ["lifetime", "speed", "size", "rate", "gravityUp", "opacity", "tint"]
+          },
+          "why": { "type": "string" }
+        },
+        "required": ["layerId", "scale", "tune", "why"]
+      }
+    },
+    "note": { "type": "string" }
+  },
+  "required": ["layers", "note"]
+}

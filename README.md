@@ -50,49 +50,20 @@ Chụp các frame đóng băng bằng Chrome headless (cần `npm run dev`), ghi
 
 ## Prompt thử (playground)
 
-Trên trang preview (`npm run dev`), thanh **Chat** bên trái (cao hết màn hình; "‹ Ẩn chat" để thu lại) gửi yêu cầu tới model hiện tại (cùng `SETTINGS` trong
-`src/harness/run.ts`). Recipe hợp lệ tự mở trong preview. Không hiện ở chế độ đóng băng (`?t=`). Có ba chế độ:
+Trên trang preview (`npm run dev`), thanh **Chat** bên trái gửi yêu cầu tới model hiện tại (cùng `SETTINGS` trong
+`src/harness/run.ts`). Chỉ có một cách hỏi: **ghép từ thư viện layer** (`docs/layer-library.md`). Model chọn layer từ
+các hiệu ứng yêu thích đã cắt và tag (`src/layerlib`), đặt tỉ lệ, rồi một lượt nữa kiểm lại kích thước; model không tự
+viết recipe. Hiệu ứng ghép xong tự mở trong preview. Không hiện ở chế độ đóng băng (`?t=`).
 
-| Chế độ | Model trả về | Ghi chú |
-|---|---|---|
-| Cả hiệu ứng | cả recipe | như baseline: một prompt ra cả hiệu ứng |
-| Kế hoạch lớp | kế hoạch lớp (`schemas/layer-plan.schema.json`) | sửa trong panel (id, vai trò, blend, thời gian, nhiệm vụ, phát hạt, chuyển động, hình; thêm/bỏ/đổi thứ tự lớp), rồi **Tạo hiệu ứng theo kế hoạch** |
-| Sửa một lớp | một emitter | chỉ lớp được chọn đổi; runner chép các emitter khác nguyên văn từ recipe đang xem |
+"Nhớ lịch sử" gửi kèm các yêu cầu trước và hiệu ứng đang xem, nên "khói dày hơn", "to gấp đôi" sửa tiếp hiệu ứng đó.
+Phiên lưu trong `evals/playground/<phiên>/` (bỏ qua trong git): `turns/<nn>.json` (yêu cầu, lựa chọn, trạng thái, kết
+quả) và `turns/<nn>/` (các lượt gọi model `pick/`, `check/` và `assembled.json`). Phiên cũ có thể còn lượt của các chế độ
+đã bỏ (Cả hiệu ứng, Kế hoạch lớp, Sửa lớp): vẫn xem được, không chạy tiếp được.
 
-Thanh chat gồm: chọn phiên, các tab chat, tin nhắn (yêu cầu bên phải, trả lời của model bên trái, "Chi tiết" mở số
-liệu và prompt đã gửi, lượt kế hoạch có bảng sửa kế hoạch), rồi ô nhập ở dưới (chế độ, yêu cầu, nút "Context" mở các
-tuỳ chọn gửi kèm). Preview chiếm phần còn lại; **Lớp trong preview** ở góc phải dưới (màn hẹp dưới 760 px: nằm trong
-thanh chat).
-
-**Chat tách theo lớp.** Tab **Hiệu ứng** là chat của cả hiệu ứng (Cả hiệu ứng, Kế hoạch lớp, tạo theo kế hoạch); mỗi lớp
-của recipe đang xem có tab chat riêng chỉ gồm các lần sửa lớp đó. Bấm tab một lớp (hoặc "sửa" trong Lớp trong
-preview) là chuyển sang Sửa lớp với lớp đó. Khi nhớ lịch sử, lượt sửa lớp gửi kèm chat hiệu ứng và chat của chính lớp
-đó, không gửi chat của lớp khác; lượt của chat hiệu ứng không gửi các lần sửa lớp (recipe đang xem đã chứa chúng).
-Quy tắc nằm trong `src/playground-chat.ts`, dùng chung cho panel và runner.
-Khung **Lớp trong preview** bật/tắt hoặc solo từng emitter trong preview (chỉ preview, recipe không đổi; bỏ bớt lớp
-thì số ngẫu nhiên của các lớp còn lại khác bản đủ lớp).
-
-Context được lưu theo **phiên** trong `evals/playground/<phiên>/` (bỏ qua trong git):
-- `turns/<nn>.json`: loại lượt, yêu cầu, lựa chọn context, trạng thái, context đã ghép (file + hash, các section, lượt
-  nào được đưa vào, recipe gốc), kết quả, ghi chú (ví dụ id emitter khác kế hoạch).
-- `turns/<nn>/`: `prompt.md` là đúng những gì model nhận, cùng `manifest.json`, `events.jsonl`, `response.txt` và
-  `recipe.json` + inspector (hoặc `plan.json`).
-
-**Hướng dẫn theo lớp** (bật mặc định, cho Kế hoạch lớp / Sinh recipe / Sửa lớp): mỗi lớp có một **loại** (flash,
-energy-core, gas-puffs, smoke, sparks, embers, debris, shockwave, glints, stream, other), và context chỉ nhận đúng
-entry của `knowledge/layer-types.md` cho các lớp đang làm: dùng khi nào, công thức field, ràng buộc cứng, lỗi hay gặp,
-cách kiểm. Kế hoạch lớp nhận hướng dẫn chung + danh sách loại để model chọn `type`; Sinh recipe nhận entry của mọi loại
-trong kế hoạch; Sửa lớp nhận entry của loại lớp đó (lấy từ kế hoạch, hoặc đoán từ field, đổi được ở ô "loại"). Khi
-tick "Kèm toàn bộ knowledge" thì hướng dẫn đã nằm trong đó nên không lặp lại.
-
-Context của một lượt: hợp đồng đầu ra (luôn có) → knowledge trong `knowledge/manifest.json` nếu tick "Kèm toàn bộ
-knowledge" (bản draft, chỉ để thử) → hướng dẫn theo lớp → hướng dẫn của bước (`src/harness/plan-contract.md` hoặc `layer-contract.md`) → nếu tick
-"Nhớ lịch sử phiên": mọi yêu cầu trước trong phiên → recipe gốc (recipe đang xem, hoặc recipe hợp lệ gần nhất) hoặc kế
-hoạch đã sửa → yêu cầu mới. Không có section thêm thì prompt trùng từng byte với prompt của baseline A. "Phiên mới" bắt
-đầu với context trống. "Xoá" xoá hẳn phiên đang chọn (lượt, output của model, recipe trong
-`public/recipes/playground/<phiên>/`); "Dọn" xoá mọi phiên khác. Phiên đang chạy một lượt không bị xoá; capture của
-inspector (`.inspector/`) là cache chung nên giữ nguyên. Mỗi phiên chạy một lượt một lúc; nút "Dừng" dừng model. Chạy lại một lượt bằng tay:
-`npm run playground -- turn --session <id> --turn <n>`.
+"Phiên mới" bắt đầu với context trống. "Xoá" xoá hẳn phiên đang chọn (lượt, output của model, hiệu ứng trong
+`public/recipes/playground/<phiên>/`); "Dọn" xoá mọi phiên khác; phiên đang chạy một lượt không bị xoá. Mỗi phiên chạy
+một lượt một lúc; nút "Dừng" dừng model. Chạy lại một lượt bằng tay: `npm run playground -- turn --session <id> --turn <n>`.
+Khung **Lớp trong preview** bật/tắt hoặc solo từng emitter khi preview một recipe (chỉ preview, recipe không đổi).
 
 ## Baseline (Phase 1)
 
