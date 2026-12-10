@@ -79,10 +79,14 @@ removed): a request becomes a playground turn of kind `assemble` (`src/harness/p
 
 1. **Blueprint** (`expect.ts`): from the request and the knowledge's layer stacks (`fire.sustained-vs-explosion`,
    `fire.sustained-stack`, `fire.layer-stack`, `quality.style-consistency`), what a good effect of this kind needs:
-   kind (sustained or one-shot), style, colours, height and slots (role, job, required or not). "a flame" alone
-   still gets smoke, glow, flame and embers.
-2. **Pick**: the reference, the library's source effect that matches the request (kind, style, shape, motion; not
-   colour) and fills the most required slots, is the expectation; then library layers for every slot, the
+   kind (sustained or one-shot), style, look (silhouette, shape of the tongues, motion, density: what the reference
+   is chosen by), colours, height and slots (role, job, required or not). "a flame" alone still gets smoke, glow,
+   flame and embers.
+2. **Pick**: the reference, the library's look whose main part best matches the blueprint's look (silhouette,
+   tongue shape and motion first, then style and kind), is the expectation. Colour variants of one effect (a pack's
+   Blue/Red/Purple, the same prefab imported twice: `expect.ts` `sameLook`) are one look, and each look is described
+   by its tallest flame layer's tags and measures; neither colour nor the number of slots it fills decides (slot
+   count only breaks a tie, since another source fills a missing slot). Then library layers for every slot, the
    reference's first, in any colour. Code adds a required slot the pick
    left empty when the reference has it, and keeps the reference's layers on one scale.
 3. **Tune**: only what the request asks to differ from the reference, or a layer from another source that does not

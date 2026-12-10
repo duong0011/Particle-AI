@@ -122,3 +122,16 @@ test("pictureColour: hue of what differs from the grey background", () => {
     assert.ok(Math.abs(c.hue - 224) <= 1, `hue ${c.hue}`);
     assert.equal(c.hex, "#285ae6");
 });
+
+test("colour variants of one effect are one look; another fire is not", async () => {
+    const { looks, sameLook } = await import("../layerlib/expect");
+    type Card = import("../layerlib/types").LayerCard;
+    const card = (psId: string, objectName: string, size: number, speed: number, top: number): Card =>
+        ({ id: `${psId}-${objectName}`, psId, objectName, sourceName: psId, renderMode: "billboard", measure: measure(size, speed, 5, [0, top]) }) as unknown as Card;
+    const blue = [card("blue", "SpikyFireBlue", 0.47, 1.25, 1.04), card("blue", "Glow", 1.17, 1, 1.65)];
+    const red = [card("red", "SpikyFireRed", 0.5, 1.3, 1.1), card("red", "Glow", 1.2, 1, 1.6)];
+    const soft = [card("soft", "SoftFireBlue", 0.9, 0.6, 2.4), card("soft", "Glow", 1.17, 1, 1.65)];
+    assert.ok(sameLook(blue, red));
+    assert.ok(!sameLook(blue, soft));
+    assert.deepEqual(looks([...blue, ...soft, ...red]).map((g) => g.map((v) => v[0].psId)), [["blue", "red"], ["soft"]]);
+});

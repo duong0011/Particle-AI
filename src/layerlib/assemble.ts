@@ -120,10 +120,16 @@ kind, style, shape and motion; colorsNow is only what a layer shows before that 
 The blueprint says what a good effect for this request is made of (from the knowledge base): its kind, style,
 colours, height and its slots, the layers it needs.
 
-1. Reference. Take the source effect of the library that best matches the request (kind: every layer loops for a
-   sustained effect; style; shape and motion; not colour) and fills the most required slots ("Sources" below). It
-   is the expectation: the result should look like it, changed only where the request asks (its colours included).
-   Answer its psId.
+1. Reference. Take the look of the library ("Sources" below) whose main part looks most like the blueprint's look
+   and the request: first its silhouette, the shape of its tongues and its motion (mainPart), then its style, then
+   kind (every layer loops for a sustained effect). It is the expectation: the result should look like it, changed
+   only where the request asks (its colours included).
+   - Colour does not count: each look lists its colour variants, all the same effect. Answer the psId of the variant
+     whose colours are nearest the blueprint's, so the recolour is small.
+   - How many slots it fills does not count, except between two looks that match equally well: a slot the reference
+     lacks is filled from another source in step 2. Never take a look that matches worse because it fills more.
+   - The source's name is no guide to its colour or look; read mainPart.
+   referenceWhy says which of the request's look words it matches (silhouette, shape, motion), not which slots.
 2. Fill every slot, required first. Take the reference's layers first: every reference layer whose role fills a slot
    (one slot may take two layers of the reference, as a back flame and a front flame both fill energy-core). Only
    when the reference has nothing for a slot, take the best layer of another source with the same style, in any
@@ -141,7 +147,7 @@ why: English, short), missing (English; "" if nothing).
 
 ${JSON.stringify(bp, null, 1)}
 
-## Sources (each effect of the library: its layers, and the required slots it fills)
+## Sources (each look of the library: its colour variants, its main part, its other layers, the required slots it fills)
 
 ${JSON.stringify(src, null, 1)}
 
@@ -362,12 +368,13 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
         if (!ok) problems.push(`pick: ${l.layerId} ×${l.scale} không dùng được`);
         return ok;
     });
-    // The reference: the model's, else the source that fills the most required slots.
+    // The reference: the model's (any colour variant of a look), else the look that fills the most required slots.
     const src = sources(cards, blueprint);
     let refId = answer.reference;
-    if (!src.some((s) => s.psId === refId)) {
-        problems.push(`pick: mẫu ${refId} không có trong thư viện, lấy ${src[0].name}`);
-        refId = src[0].psId;
+    if (!src.some((s) => s.variants.some((v) => v.psId === refId))) {
+        const most = src.reduce((a, b) => (b.fillCount > a.fillCount ? b : a));
+        problems.push(`pick: mẫu ${refId} không có trong thư viện, lấy ${most.name}`);
+        refId = most.psId;
     }
     const refCards = cards.filter((c) => c.psId === refId);
     const reference = { psId: refId, name: refCards[0].sourceName, why: answer.referenceWhy };

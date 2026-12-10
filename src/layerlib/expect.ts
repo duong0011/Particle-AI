@@ -36,6 +36,11 @@ export interface Slot {
 export interface Blueprint {
     kind: "sustained" | "one-shot";
     style: string;
+    /**
+     * What the main part should look like (silhouette, shape of its tongues, motion, density): the pick chooses its
+     * reference by this. Blueprints saved before it existed lack it.
+     */
+    look?: string;
     colors: string[];
     heightM: number;
     slots: Slot[];
@@ -68,12 +73,19 @@ below (this project's rules for good effects).
    asks for, in English words: blue, cyan, white…; else the natural ones for the effect), heightM (how tall the main
    part should be, in metres: the request's size, else a fire about 1.5–2 m tall; a torch or candle 0.5–1 m; a big
    fire or bonfire 3–4 m).
-3. slots: every layer a good effect of this kind needs, in draw order (back to front), from the stack entries: role
+3. look (English, one or two sentences): what the main part should look like, which is what the library effect is
+   chosen by: its silhouette (tall and narrow, broad and low, round, teardrop, a column), the shape of its tongues
+   (soft and wispy, sharp spikes, hooked curls, round blobs, hard-edged 2D shapes), how it moves (calm and steady,
+   flickering, fast and violent, licking upward) and how dense it is. Take the request's words (and an attached
+   reference's shape and motion) first; else the natural look of this kind and style: a candle is a small calm
+   teardrop, a torch a narrow steady flame, a campfire a broad base with several tongues, a bonfire a tall wide mass,
+   a magic fire smooth curling tongues. Say what tells it apart, not what every fire has.
+4. slots: every layer a good effect of this kind needs, in draw order (back to front), from the stack entries: role
    (one of the roles below), job (English, what this layer does in the effect), required (true unless the entries'
    exceptions let it go for this request, or the request asks to leave it out; an optional slot is one that would
    improve it), why (the entry and words of the request it follows). Do not drop a layer only because the request does
    not name it: "a flame" alone still needs what a good fire needs. Add any layer the request names.
-4. note (English, one sentence): the effect in a few words and its layers.
+5. note (English, one sentence): the effect in a few words and its layers.
 
 ## Roles
 
@@ -107,27 +119,79 @@ export async function makeBlueprint(o: { request: string; previous?: { requests:
     return { blueprint: b, ms: r.ms };
 }
 
-/** Per source effect of the library: its name, style, colours, loop, layers by role and the required slots it fills. */
-export function sources(cards: LayerCard[], bp: Blueprint) {
+/** Colour words in object names: a pack's colour variants name their layers alike but for these. */
+const COLOUR_WORDS = /blue|red|purple|green|yellow|orange|pink|cyan|white|violet|magenta|gold|frost/g;
+
+/** Same size, speed or height, within a quarter (or 3 cm, for tiny values). */
+const near = (a: number, b: number) => Math.abs(a - b) <= 0.25 * Math.max(a, b) || Math.abs(a - b) < 0.03;
+
+/**
+ * Two source effects are one look in different colours (a pack's colour variants, or the same prefab imported twice):
+ * as many layers, named alike once colour words are dropped, each pair the same render mode and near in size, speed
+ * and height. The shader is not compared: the same prefab often comes with another shader name in another pack.
+ */
+export function sameLook(a: LayerCard[], b: LayerCard[]): boolean {
+    if (a.length !== b.length) return false;
+    const key = (c: LayerCard) => `${c.objectName.toLowerCase().replace(COLOUR_WORDS, "")}|${c.renderMode}`;
+    const order = (l: LayerCard[]) => [...l].sort((x, y) => key(x).localeCompare(key(y)) || x.measure.meanSize - y.measure.meanSize);
+    const [x, y] = [order(a), order(b)];
+    return x.every((c, i) => {
+        const d = y[i];
+        return key(c) === key(d) && near(c.measure.meanSize, d.measure.meanSize) && near(c.measure.meanSpeed, d.measure.meanSpeed) && near(c.measure.height, d.measure.height);
+    });
+}
+
+/** The source effects of the library, colour variants of one look together (first seen first). */
+export function looks(cards: LayerCard[]): LayerCard[][][] {
     const by = new Map<string, LayerCard[]>();
     for (const c of cards) by.set(c.psId, [...(by.get(c.psId) ?? []), c]);
+    const groups: LayerCard[][][] = [];
+    for (const list of by.values()) {
+        const g = groups.find((x) => sameLook(x[0], list));
+        if (g) g.push(list);
+        else groups.push([list]);
+    }
+    return groups;
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Per look of the library (a source effect and its colour variants): what its main part looks like, from the tags
+ * and measures of its tallest energy-core layer (silhouette, shape, motion, proportions), its other layers in a line
+ * each, and the required slots it fills. The pick chooses its reference by look; colour and slot count do not decide.
+ */
+export function sources(cards: LayerCard[], bp: Blueprint) {
     const required = bp.slots.filter((s) => s.required).map((s) => s.role as string);
-    return [...by.entries()]
-        .map(([psId, list]) => {
-            const roles = [...new Set(list.map((c) => c.tags!.role))];
-            const fills = required.filter((r) => roles.includes(r));
-            return {
-                psId,
-                name: list[0].sourceName,
-                style: [...new Set(list.map((c) => c.tags!.style))].join(", "),
-                colors: [...new Set(list.flatMap((c) => c.tags!.colors))].slice(0, 6),
-                loop: list.every((c) => c.measure.loop),
-                layers: list.map((c) => `${c.id} (${c.tags!.role})`),
-                fills: `${fills.length}/${required.length} required slots${fills.length < required.length ? `; lacks ${required.filter((r) => !fills.includes(r)).join(", ")}` : ""}`,
-                fillCount: fills.length,
-            };
-        })
-        .sort((a, b) => b.fillCount - a.fillCount);
+    return looks(cards).map((variants) => {
+        const list = variants[0];
+        const roles = [...new Set(list.map((c) => c.tags!.role))];
+        const fills = required.filter((r) => roles.includes(r));
+        const cores = list.filter((c) => c.tags!.role === "energy-core").sort((a, b) => b.measure.height - a.measure.height);
+        const main = cores[0] ?? [...list].sort((a, b) => b.measure.height - a.measure.height)[0];
+        const m = main.measure;
+        const aspect = m.height / Math.max(m.width, 1e-3);
+        const silhouette = aspect >= 1.6 ? "tall and narrow" : aspect >= 1.1 ? "taller than wide" : aspect >= 0.8 ? "about as wide as tall" : "broad and low";
+        return {
+            psId: list[0].psId,
+            name: list[0].sourceName,
+            variants: variants.map((v) => ({ psId: v[0].psId, name: v[0].sourceName, colors: [...new Set(v.flatMap((c) => c.tags!.colors))].slice(0, 4) })),
+            style: [...new Set(list.map((c) => c.tags!.style))].join(", "),
+            loop: list.every((c) => c.measure.loop),
+            mainPart: {
+                layer: main.id,
+                look: main.tags!.description,
+                shape: main.tags!.shape,
+                motion: main.tags!.motion,
+                silhouette: `${silhouette} (${r2(m.height)} m tall, ${r2(m.width)} m wide at scale 1)`,
+                particles: `${r2(m.meanAlive)} alive, ${r2(m.meanSize)} m, ${r2(m.meanSpeed)} m/s, life ${r2(m.lifetimeSec[0])}–${r2(m.lifetimeSec[1])} s`,
+                ...(cores.length > 1 ? { alsoCore: cores.slice(1).map((c) => `${c.id}: ${c.tags!.shape}`) } : {}),
+            },
+            otherLayers: list.filter((c) => c !== main && !cores.includes(c)).map((c) => `${c.id} (${c.tags!.role}): ${c.tags!.shape}`),
+            fills: `${fills.length}/${required.length} required slots${fills.length < required.length ? `; lacks ${required.filter((r) => !fills.includes(r)).join(", ")}` : ""}`,
+            fillCount: fills.length,
+        };
+    });
 }
 
 // ---- numbers -------------------------------------------------------------------------------------------------------

@@ -14,6 +14,9 @@
     "style": {
       "type": "string"
     },
+    "look": {
+      "type": "string"
+    },
     "colors": {
       "type": "array",
       "items": {
@@ -70,6 +73,7 @@
   "required": [
     "kind",
     "style",
+    "look",
     "colors",
     "heightM",
     "slots",
