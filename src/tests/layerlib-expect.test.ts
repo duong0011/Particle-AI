@@ -156,10 +156,10 @@ test("layout: smoke that swamps the flame, a glow under its foot, embers that st
     const flame = layer("p", "energy-core", { ...measure(0.32, 1, 6, [-0.1, 0.9]), width: 0.52 });
     // The torch of 2026-12-10: smoke 2.2 W and 2.6 H, glow centred at 0.09 H; embers topping out at 0.55 H.
     const wide = { ...measure(0.75, 2, 5, [0.16, 2.5]), width: 1.12 };
-    const glow = { ...measure(0.37, 0, 1, [-0.31, 0.31]), width: 0.6 };
+    const glow = { ...measure(0.37, 0, 1, [-0.4, 0.2]), width: 0.6 };
     const low = layer("e", "embers", measure(0.03, 1, 10, [0, 0.45]));
     const flags = layoutFlags(byRole([flame, layer("s", "smoke", wide), layer("g", "glow", glow), low]));
-    assert.deepEqual(flags.map((f) => `${f.role} ${f.what.split(":")[0]}`), ["smoke too wide", "smoke too tall", "glow sits under the flame", "embers stays low"]);
+    assert.deepEqual(flags.map((f) => `${f.role} ${f.what.split(":")[0]}`), ["smoke too wide", "smoke too tall", "smoke starts too low", "glow sits under the flame", "embers stays low"]);
     const floating = layoutFlags(byRole([flame, layer("s", "smoke", { ...measure(0.6, 2, 5, [1.0, 2.0]), width: 0.6 })]));
     assert.deepEqual(floating.map((f) => f.what.split(":")[0]), ["floats apart"]);
     const fit = layoutFlags(
@@ -171,4 +171,52 @@ test("layout: smoke that swamps the flame, a glow under its foot, embers that st
         ])
     );
     assert.deepEqual(fit, []);
+});
+
+test("layers of one source and one role share the main flame's lifetime, speed, size, rate and recolour; their own opacity stays", async () => {
+    const { shareSourceTune } = await import("../layerlib/assemble");
+    const of = (id: string) => ({ psId: id.split("-")[0], role: id.endsWith("smoke") ? "smoke" : "energy-core" });
+    const layers = [
+        { layerId: "a-tongues", tune: { speed: 0.58, rate: 0.5, lifetime: 1.25, hue: 35, opacity: 0.9 } },
+        { layerId: "a-sprite", tune: { size: 1.12, opacity: 0.68, hue: 33 } },
+        { layerId: "a-smoke", tune: { speed: 2 } },
+        { layerId: "b-core", tune: { speed: 1.5 } },
+    ];
+    const notes = shareSourceTune(layers, of, "a-tongues");
+    assert.deepEqual(layers[1].tune, { speed: 0.58, rate: 0.5, lifetime: 1.25, hue: 35, opacity: 0.68 });
+    assert.deepEqual(layers[2].tune, { speed: 2 });
+    assert.equal(notes.length, 1);
+    assert.deepEqual(shareSourceTune(layers, of, "a-tongues"), []);
+});
+
+test("visible extent: a measure's bounds narrow to the part its pictures show, carried onto a tuned measure", async () => {
+    const { visibleMeasure, pixelToWorld } = await import("../layerlib/visible");
+    const card = { measure: { ...measure(1, 0, 1, [-0.5, 0.5]), width: 1 }, visible: { x: [-0.25, 0.25] as [number, number], y: [-0.25, 0.25] as [number, number], frames: 3 } };
+    card.measure.bounds.x = [-0.5, 0.5];
+    const tuned = { ...card.measure, bounds: { ...card.measure.bounds, x: [-1, 1] as [number, number], y: [0, 2] as [number, number] } };
+    const v = visibleMeasure(tuned, card);
+    assert.deepEqual([v.bounds.x, v.bounds.y, v.width, v.height], [[-0.5, 0.5], [0.5, 1.5], 1, 1]);
+    // The picture's centre is the camera's target.
+    const [x, y] = pixelToWorld(199.5, 199.5, 400, 400, { radius: 5, target: [0.3, 1.2, 0] });
+    assert.ok(Math.abs(x - 0.3) < 1e-6 && Math.abs(y - 1.2) < 1e-6, `${x} ${y}`);
+});
+
+test("code places a glow under the foot, smoke over the body and embers below the foot on the flame; a fitting layer stays", async () => {
+    const { placeLayers, layoutFlags } = await import("../layerlib/expect");
+    const flame = layer("p", "energy-core", { ...measure(0.4, 1, 6, [0, 1]), width: 0.5 });
+    const glow = layer("g", "glow", { ...measure(0.5, 0, 1, [-0.6, 0.2]), width: 0.5 });
+    const smoke = layer("s", "smoke", { ...measure(0.6, 1, 5, [-0.2, 2.8]), width: 1.2 });
+    const embers = layer("e", "embers", measure(0.03, 1, 10, [-0.4, 1.4]));
+    const fit = layer("f", "sparks", measure(0.03, 1, 10, [0, 1.3]));
+    const list = [flame, glow, smoke, embers, fit];
+    const moves = placeLayers(list, new Set());
+    assert.deepEqual(moves.map((m) => m.layerId), ["g", "s", "e"]);
+    for (const mv of moves) {
+        const l = list.find((x) => x.layerId === mv.layerId)!;
+        l.scale = mv.scale;
+        l.offset = [0, mv.offsetY, 0];
+    }
+    assert.deepEqual(layoutFlags(byRole(list)), []);
+    // The main flame's own layers and kept ones are not moved.
+    assert.deepEqual(placeLayers(list, new Set(["g", "s", "e"])), []);
 });

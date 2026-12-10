@@ -20,7 +20,8 @@ import { slug } from "./layers";
 import { emitMode, roleKnowledge, type Role } from "./roles";
 import { TUNE_LIMITS, checkTune, type Tune } from "./tune";
 import { hexToRgb, layerColour, recolourTo, shownColour } from "./colour";
-import { byRole, compare, layoutFlags, mainFlames, makeBlueprint, numbers, resultLines, slotFlags, type Blueprint, type CompareAnswer, type CompareLayer, type Measured, type RoleRow } from "./expect";
+import { visibleMeasure } from "./visible";
+import { byRole, compare, layoutFlags, mainFlames, placeLayers, makeBlueprint, numbers, resultLines, slotFlags, type Blueprint, type CompareAnswer, type CompareLayer, type Measured, type RoleRow } from "./expect";
 import type { AssembledRecipe, LayerCard } from "./types";
 
 const SCHEMA = "schemas/layerlib-assembly.schema.json";
@@ -51,7 +52,7 @@ export const RULES = `## How to choose
 
 /** What the model reads about a layer to pick it: tags first, then the numbers that matter for placing it. */
 export function entry(c: LayerCard) {
-    const m = c.measure;
+    const m = visibleMeasure(c.measure, c);
     const t = c.tags!;
     return {
         id: c.id,
@@ -97,7 +98,7 @@ const NEUTRAL_TUNE: TuneAnswer = { lifetime: 1, speed: 1, size: 1, rate: 1, opac
 
 /** Sizes of a layer, in metres at scale 1: what is drawn (bounds) and one particle. */
 function sizes(c: LayerCard) {
-    const m = c.measure;
+    const m = visibleMeasure(c.measure, c);
     const r2 = (v: number) => Math.round(v * 100) / 100;
     return { heightM: r2(m.height), widthM: r2(m.width), particleM: r2(m.meanSize) };
 }
@@ -213,7 +214,7 @@ function tunePrompt(request: string, picked: Picked[], cards: LayerCard[], bp: B
             scale: l.scale,
             offsetY: l.offsetY ?? 0,
             tune: l.tune ?? {},
-            scaled: numbers(c.measure, l.scale),
+            scaled: numbers(visibleMeasure(c.measure, c), l.scale),
         };
     });
     const colors = bp.colors;
@@ -253,7 +254,12 @@ ${roles.map((r) => `### ${r}\n\n${knowledge.get(r) ?? ""}`).join("\n\n")}
    Then its place, offsetY (metres, moves the scaled layer up + or down −; bottomM/topM above show where it draws
    now, before the move): a glow centred over the flame's foot, not under it; embers and sparks starting at the
    foot and rising along and above the flame; smoke from the flame's upper part. The flame's own layers stay at 0.
-   A layer already in place keeps its offsetY.
+   A layer already in place keeps its offsetY. After this step code places glow, smoke, embers and sparks by the
+   flame's numbers when they are off (glow's middle at 0.25 H and about 1 W wide; smoke from 0.7 H, at most 1.3 W
+   wide and 1.5 H tall; embers and sparks from the foot), so spend your answer on size, motion and colour.
+   Layers of one source that play one role (a flame's tongues and the sprite behind them) were made together: tune
+   them as one. Code gives every such layer the lifetime, speed, size, rate, gravityUp and recolour of the main flame
+   layer, or of the group's first layer; opacity, brightness and tint stay each layer's own.
 2. Tune only what the request or a slot's look asks that the layer does not already do ("thicker smoke", "slower
    embers"…), or what keeps a layer from sitting with the others. A layer that already does its slot's job stays as
    it is: every value 1, gravityUp 0, tint [1, 1, 1]. Tune multiplies the layer's own values:
@@ -363,6 +369,46 @@ export interface CompareResult {
 
 type PickAnswer = { name: string; summary: string; layers: { slot: string; layerId: string; scale: number; offset?: number[]; why: string; tune?: Tune }[]; missing: string };
 
+/** What layers of one source and one role share: how they move, live, size, rise and their recolour. */
+export const SHARED_TUNE: (keyof Tune)[] = ["lifetime", "speed", "size", "rate", "gravityUp", "hue", "saturation"];
+
+/**
+ * Layers of one source that play one role (Blue Fire's rising tongues and the large flame sprite behind them) were
+ * made to go together: tuned apart, their timing and colour drift (tongues sped up and thinned out over an untouched
+ * sprite read as two things). Each such group takes the shared values (SHARED_TUNE) of its lead: the main flame layer
+ * if it is in the group, else the group's first layer. Opacity, brightness and tint stay each layer's own. An edited
+ * layer is left as it is. Returns a note per layer changed.
+ */
+export function shareSourceTune(layers: { layerId: string; tune?: Tune; edit?: unknown }[], of: (id: string) => { psId: string; role: string }, mainId?: string): string[] {
+    const notes: string[] = [];
+    const groups = new Map<string, typeof layers>();
+    for (const l of layers) {
+        if (l.edit) continue;
+        const { psId, role } = of(l.layerId);
+        const k = `${psId}/${role}`;
+        groups.set(k, [...(groups.get(k) ?? []), l]);
+    }
+    for (const g of groups.values()) {
+        if (g.length < 2) continue;
+        const lead = g.find((l) => l.layerId === mainId) ?? g[0];
+        for (const l of g) {
+            if (l === lead) continue;
+            const was = l.tune ?? {};
+            const next: Tune = { ...was };
+            for (const k of SHARED_TUNE) {
+                const v = lead.tune?.[k];
+                if (v === undefined) delete next[k];
+                else (next as Record<string, unknown>)[k] = v;
+            }
+            const changed = SHARED_TUNE.filter((k) => JSON.stringify(was[k]) !== JSON.stringify(next[k]));
+            if (!changed.length) continue;
+            l.tune = Object.keys(next).length ? next : undefined;
+            notes.push(`${l.layerId} theo ${lead.layerId} (cùng nguồn, cùng vai): ${changed.join(", ")}`);
+        }
+    }
+    return notes;
+}
+
 /** Compare calls at most: one, and a second while code still flags the result. */
 const COMPARE_ROUNDS = 2;
 
@@ -420,6 +466,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
         const off = answer.layers.filter((l) => card(l.layerId).psId === mainPs && Math.abs(l.scale - scale) > 1e-3);
         for (const l of off) l.scale = scale;
         if (off.length) problems.push(`${step}: lớp cùng nguồn với ngọn lửa chính dùng chung scale ×${scale} (đã sửa ${off.length} lớp)`);
+        problems.push(...shareSourceTune(answer.layers, (id) => ({ psId: card(id).psId, role: card(id).tags!.role }), mainOf().layerId).map((n) => `${step}: ${n}`));
     };
     unify("pick");
     // A follow-up keeps the tune and place of a layer it keeps.
@@ -475,7 +522,8 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
             }
             const m = l.tune ? measureTuned(await lib.bundle(c.psId), schema, c.objectId, l.tune) : c.measure;
             if (l.tune) tuned.push({ layerId: l.layerId, tune: l.tune, before: numbers(c.measure, l.scale ?? 1), after: numbers(m, l.scale ?? 1) });
-            out.push({ layerId: l.layerId, role: c.tags!.role, measure: m, scale: l.scale ?? 1, offset: l.offset ?? [0, 0, 0] });
+            // Spans as the layer shows (card.visible, visible.ts), not as its quads reach: layout is judged by them.
+            out.push({ layerId: l.layerId, role: c.tags!.role, measure: visibleMeasure(m, c), scale: l.scale ?? 1, offset: l.offset ?? [0, 0, 0] });
         }
         return { measured: out, tuned };
     };
@@ -494,6 +542,28 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
     let placed = toLayers(answer.layers.map((l) => ({ ...l, why: l.why })), cards);
     placed.layers = withEdits(placed.layers);
     let m = await measureAll(placed.layers);
+    // Code puts glow, smoke, embers and sparks on the flame by the numbers (expect.ts placeLayers): their scale and
+    // offsetY change, their measures do not (a scale is applied to the numbers, not run again).
+    const autoPlace = (step: string) => {
+        const keep = new Set(placed.layers.filter((l) => l.edit || card(l.layerId).psId === mainPs).map((l) => l.layerId));
+        const moves = placeLayers(m.measured, keep);
+        for (const mv of moves) {
+            for (const l of answer.layers.filter((x) => x.layerId === mv.layerId)) {
+                l.scale = mv.scale;
+                l.offset = Math.abs(mv.offsetY) > 1e-3 ? [0, mv.offsetY, 0] : undefined;
+            }
+            for (const x of m.measured.filter((x) => x.layerId === mv.layerId)) {
+                x.scale = mv.scale;
+                x.offset = [0, mv.offsetY, 0];
+            }
+            problems.push(`${step}: code đặt lại ${mv.layerId}: ${mv.why}`);
+        }
+        if (moves.length) {
+            placed = toLayers(answer.layers, cards);
+            placed.layers = withEdits(placed.layers);
+        }
+    };
+    autoPlace("đặt lớp");
 
     say("kiểm tra theo bản phân tích …");
     const rowsOf = (list: AssembledRecipe["layers"]): CompareLayer[] =>
@@ -544,6 +614,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
                 placed = toLayers(answer.layers, cards);
                 placed.layers = withEdits(placed.layers);
                 m = await measureAll(placed.layers);
+                autoPlace(`đặt lớp sau ${step}`);
             }
         }
         if (!flagsOf(byRole(m.measured)).length) break;
@@ -699,7 +770,7 @@ export function placedBounds(layers: AssembledRecipe["layers"], cards: LayerCard
     const each = layers.map((l) => {
         const c = cards.find((x) => x.id === l.layerId);
         if (!c) return { layerId: l.layerId, x: [0, 0], y: [0, 0] };
-        const s = l.scale ?? 1, o = l.offset ?? [0, 0, 0], b = c.measure.bounds;
+        const s = l.scale ?? 1, o = l.offset ?? [0, 0, 0], b = visibleMeasure(c.measure, c).bounds;
         const box = [b.x, b.y, b.z].map(([a, z], i) => [a * s + o[i], z * s + o[i]]);
         lo = lo.map((v, i) => Math.min(v, box[i][0]));
         hi = hi.map((v, i) => Math.max(v, box[i][1]));

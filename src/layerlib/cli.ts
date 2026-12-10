@@ -4,6 +4,7 @@
 //                                               tags and reviews of a layer split again are kept, other effects' cards stay
 //   npm run layerlib -- shots [--base url]      one picture per layer (dev server needed) → shots/layers/<id>.png
 //                     [--assembled a,b]         or pictures of assembled effects → shots/assembled/
+//   npm run layerlib -- visible [--only id,id]  where each layer shows in its pictures (dev server) → card.visible
 //   npm run layerlib -- tag [--only id,id]      the model tags each layer from its card and picture
 //   npm run layerlib -- resolve [--only id,id]  the AI settles roles where the tag and code's reading disagree
 //   npm run layerlib -- assemble "<request>" [--rounds n]   the model picks layers for a request; code builds the effect
@@ -47,6 +48,11 @@ async function main() {
                 const { shootLayers } = await import("./shots");
                 await shootLayers({ base, only: arg("only")?.split(","), say });
             }
+            break;
+        }
+        case "visible": {
+            const { measureVisible } = await import("./visible");
+            await measureVisible({ base: arg("base") ?? "http://localhost:5173", only: arg("only")?.split(","), say });
             break;
         }
         case "tag": {

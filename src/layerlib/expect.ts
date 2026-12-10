@@ -302,20 +302,107 @@ export function layoutFlags(got: RoleRow[]): Difference[] {
     if (!(F > 0 && W > 0 && H > 0)) return [];
     const out: Difference[] = [];
     const at = (y: number) => round((y - B) / H);
+    const L = LAYOUT;
     for (const r of got.filter((x) => x !== core)) {
         const w = round(r.widthM / W), mid = at((r.bottomM + r.topM) / 2), top = at(r.topM), bottom = at(r.bottomM);
         if (r.role === "smoke") {
-            if (w > 1.6) out.push({ role: r.role, what: `too wide: ${w} W (flame width); keep smoke within about 1.2 W (scale or size down)` });
-            if (top > 2.2) out.push({ role: r.role, what: `too tall: reaches ${top} H above the flame's foot; keep it under about 2 H (scale down, or lifetime/speed down)` });
-            if (bottom > 0.95) out.push({ role: r.role, what: `floats apart: starts at ${bottom} H, above the flame's top; lower it (offsetY) so it starts in the flame's upper part, about 0.6–0.9 H` });
+            if (w > L.smoke.width[1]) out.push({ role: r.role, what: `too wide: ${w} W (flame width); keep smoke within about ${L.smoke.widthTarget} W (scale or size down)` });
+            if (top > L.smoke.top) out.push({ role: r.role, what: `too tall: reaches ${top} H above the flame's foot; keep it under about ${L.smoke.top} H (scale down, or lifetime/speed down)` });
+            if (bottom > L.smoke.bottom[1]) out.push({ role: r.role, what: `floats apart: starts at ${bottom} H, above the flame's top; lower it (offsetY) so it starts in the flame's upper part, about ${L.smoke.bottomTarget} H` });
+            if (bottom < L.smoke.bottom[0]) out.push({ role: r.role, what: `starts too low: at ${bottom} H it covers the flame's body; raise it (offsetY) so it starts in the flame's upper part, about ${L.smoke.bottomTarget} H` });
         } else if (r.role === "glow") {
-            if (w < 0.5) out.push({ role: r.role, what: `too small: ${w} W; a base glow is about as wide as the flame (scale up)` });
-            if (w > 1.6) out.push({ role: r.role, what: `too wide: ${w} W; a base glow is about as wide as the flame (scale down)` });
-            if (mid < 0.12) out.push({ role: r.role, what: `sits under the flame: its middle at ${mid} H; raise it (offsetY) so its middle is at about 0.2–0.3 H, over the flame's foot` });
+            if (w < L.glow.width[0]) out.push({ role: r.role, what: `too small: ${w} W; a base glow is about as wide as the flame (scale up)` });
+            if (w > L.glow.width[1]) out.push({ role: r.role, what: `too wide: ${w} W; a base glow is about as wide as the flame (scale down)` });
+            if (mid < L.glow.mid[0]) out.push({ role: r.role, what: `sits under the flame: its middle at ${mid} H; raise it (offsetY) so its middle is at about ${L.glow.midTarget} H, over the flame's foot` });
+            if (mid > L.glow.mid[1]) out.push({ role: r.role, what: `sits high: its middle at ${mid} H, over the flame's body; lower it (offsetY) so its middle is at about ${L.glow.midTarget} H, over the flame's foot` });
         } else if (r.role === "embers" || r.role === "sparks") {
-            if (bottom < -0.1) out.push({ role: r.role, what: `starts below the flame's foot (${bottom} H); raise it (offsetY) so it starts at the foot` });
-            if (top < 0.65) out.push({ role: r.role, what: `stays low: tops out at ${top} H; it should rise along and above the flame (speed, lifetime or gravityUp up)` });
+            if (bottom < L.embers.bottom[0]) out.push({ role: r.role, what: `starts below the flame's foot (${bottom} H); raise it (offsetY) so it starts at the foot` });
+            if (bottom > L.embers.bottom[1]) out.push({ role: r.role, what: `starts high (${bottom} H), apart from the flame; lower it (offsetY) so it starts at the foot` });
+            if (top < L.embers.top) out.push({ role: r.role, what: `stays low: tops out at ${top} H; it should rise past the flame's tip (speed, lifetime or gravityUp up)` });
         } else if (r.particleM > 4 * F) out.push({ role: r.role, what: `particles ${round(r.particleM / F)} F: far larger than the flame` });
+    }
+    return out;
+}
+
+/**
+ * Where code puts the layers around the main flame (F, W, H as in layoutFlags; spans as the layers show, visible.ts).
+ * Bands are where a layer may sit; outside one, placeLayers moves or scales it to the target. Set on 16 fires a Codex
+ * picture review scored (2026-12-10): glows under or over the foot, smoke covering the body or floating apart, embers
+ * below the foot were its layout faults. Hypotheses, not laws: a request may ask for something else.
+ */
+export const LAYOUT = {
+    smoke: { width: [0, 1.6], widthTarget: 1.3, top: 2.2, heightTarget: 1.5, bottom: [0.45, 0.9], bottomTarget: 0.7 },
+    glow: { width: [0.5, 1.6], widthTarget: 1, mid: [0.1, 0.5], midTarget: 0.25 },
+    embers: { bottom: [-0.1, 0.4], bottomTarget: 0.05, top: 1 },
+} as const;
+
+/** A move or scale placeLayers makes, and why. */
+export interface Placing {
+    layerId: string;
+    scale: number;
+    offsetY: number;
+    why: string;
+}
+
+/**
+ * Code places glow, smoke, embers and sparks on the main flame by its numbers (LAYOUT), instead of asking a model for
+ * an offsetY: on 16 fires the compare model left 9 of them with layout flags after two rounds. Each layer is judged
+ * alone (its own spans, scale about its source's origin, then offset); a layer inside its bands is left as it is.
+ * Layers in keep (the main flame's source, edited layers) are not moved. Smoke and glow are only scaled to their
+ * width/height bands; embers and sparks only moved (how high they rise is speed and lifetime: left to the model).
+ */
+export function placeLayers(list: Measured[], keep: Set<string> = new Set()): Placing[] {
+    const core = byRole(list).find((r) => r.role === "energy-core");
+    if (!core) return [];
+    const [W, B, H] = [core.widthM, core.bottomM, core.topM - core.bottomM];
+    if (!(W > 0 && H > 0)) return [];
+    const r3 = (v: number) => Math.round(v * 1000) / 1000;
+    const out: Placing[] = [];
+    for (const l of list) {
+        if (keep.has(l.layerId) || !["smoke", "glow", "embers", "sparks"].includes(l.role)) continue;
+        const b = l.measure.bounds, w0 = l.measure.width, h0 = b.y[1] - b.y[0];
+        if (!(w0 > 0 && h0 > 0)) continue;
+        let s = l.scale, dy = l.offset[1] ?? 0;
+        const span = () => [(b.y[0] * s + dy - B) / H, (b.y[1] * s + dy - B) / H];
+        const notes: string[] = [];
+        if (l.role === "smoke") {
+            // Placed from 0.7 H, smoke taller than 1.5 H reaches past 2.2 H: scale it down to 1.5 H (and to 1.3 W).
+            const w = (w0 * s) / W, h = (h0 * s) / H;
+            const kW = w > LAYOUT.smoke.width[1] ? LAYOUT.smoke.widthTarget / w : 1;
+            const kH = h > LAYOUT.smoke.top - LAYOUT.smoke.bottomTarget ? LAYOUT.smoke.heightTarget / h : 1;
+            const k = Math.min(kW, kH);
+            if (k < 1) {
+                notes.push(`${kW <= kH ? `width ${round(w)} W` : `height ${round(h)} H`} → ×${round(k)} scale`);
+                s *= k;
+            }
+            const [bottom] = span();
+            if (bottom < LAYOUT.smoke.bottom[0] || bottom > LAYOUT.smoke.bottom[1] || notes.length) {
+                const to = B + LAYOUT.smoke.bottomTarget * H - b.y[0] * s;
+                if (Math.abs(to - dy) > 1e-3) notes.push(`starts ${round(bottom)} H → ${LAYOUT.smoke.bottomTarget} H`);
+                dy = to;
+            }
+        } else if (l.role === "glow") {
+            const w = (w0 * s) / W;
+            if (w < LAYOUT.glow.width[0] || w > LAYOUT.glow.width[1]) {
+                const k = (LAYOUT.glow.widthTarget * W) / (w0 * s);
+                notes.push(`width ${round(w)} W → ${LAYOUT.glow.widthTarget} W (×${round(k)} scale)`);
+                s *= k;
+            }
+            const [lo, hi] = span();
+            const mid = (lo + hi) / 2;
+            if (mid < LAYOUT.glow.mid[0] || mid > LAYOUT.glow.mid[1] || notes.length) {
+                const to = B + LAYOUT.glow.midTarget * H - ((b.y[0] + b.y[1]) / 2) * s;
+                if (Math.abs(to - dy) > 1e-3) notes.push(`middle ${round(mid)} H → ${LAYOUT.glow.midTarget} H`);
+                dy = to;
+            }
+        } else {
+            const [bottom] = span();
+            if (bottom < LAYOUT.embers.bottom[0] || bottom > LAYOUT.embers.bottom[1]) {
+                dy = B + LAYOUT.embers.bottomTarget * H - b.y[0] * s;
+                notes.push(`starts ${round(bottom)} H → ${LAYOUT.embers.bottomTarget} H`);
+            }
+        }
+        if (notes.length) out.push({ layerId: l.layerId, scale: r3(s), offsetY: r3(dy), why: `${l.role}: ${notes.join(", ")}` });
     }
     return out;
 }
@@ -407,7 +494,8 @@ ${o.layers.some((l) => l.edited) ? `   A layer marked edited (${o.layers.filter(
    matches its slot's look better): layerId, scale (the main flame's source's layers share one scale), offsetY
    (metres, moves the scaled layer up (+) or down (−) to sit with the flame: a glow over the flame's foot, embers
    starting at the foot, smoke from the flame's top; the layer's current offsetY to keep it; the flame's own layers
-   0), tune (every
+   0; code then places glow, smoke, embers and sparks that are still off by the numbers), tune (layers of one source and one role share lifetime, speed, size, rate, gravityUp and recolour: code
+   copies the main flame layer's, or the group's first, onto the rest; every
    value; 1, 0, [1, 1, 1] and "" mean as it is; lifetime ${lim("lifetime")}, speed ${lim("speed")}, size ${lim("size")}, rate
    ${lim("rate")}, gravityUp ${lim("gravityUp")}, opacity ${lim("opacity")}, tint ${lim("tint")} each, held within ×0.5–2 by code;
    recolorTo: the colour the layer should show as #RRGGBB (code turns it there from colorNow, the colour it shows in

@@ -10,7 +10,7 @@ import { PROJECT_GRAVITY } from "../renderers/babylon-unity/engine/src/effect/pr
 import { UnityParticleRandomReset, UnityParticleSimulation } from "../renderers/babylon-unity/engine/src/unity/unityParticleSimulation";
 import type { IUnityMinMaxCurve, IUnityParticleSystemData } from "../renderers/babylon-unity/engine/src/unity/unityParticleSystemData";
 import { withSeededMathRandom } from "../inspector/capture/random";
-import { layerIds, worldMatrices, type LayerPack } from "./layers";
+import { layerIds, bakedMatrices, type LayerPack } from "./layers";
 import { tuneDto, type Tune } from "./tune";
 import type { Library } from "./library";
 import { CARDS_FILE } from "./paths";
@@ -100,7 +100,12 @@ function measure(data: IUnityParticleSystemData, world: Matrix, tint: number[]):
         const sizes: number[] = [], speeds: number[] = [];
         const dir = new Vector3(), col = [0, 0, 0, 0];
         let colN = 0, maxAlive = 0, peakSec = 0, steadySum = 0, steadyN = 0, endSec: number | null = null, lifeMin = Infinity, lifeMax = 0, seen = false;
-        const p = new Vector3();
+        const p = new Vector3(), v = new Vector3();
+        // Where the engine draws a quad: its size times the system scale (a scaled parent), moved by the renderer's
+        // pivot (pivot × drawn size, laid on the billboard's right and up; a stretched particle has none). A flame sprite
+        // with pivot y 0.4 draws 0.4 of its size above its particle (Blue Fire's BackgroundFire: 0.42 m).
+        const r = data.renderer;
+        const pivot = r && r.renderMode !== 1 && r.pivot?.some((v) => v) ? r.pivot : null;
         const steps = Math.ceil(window / DT);
         for (let k = 1; k <= steps; k++) {
             sim.update(DT, k);
@@ -112,13 +117,26 @@ function measure(data: IUnityParticleSystemData, world: Matrix, tint: number[]):
             if (k % 2) continue;
             for (let u = 0; u < sim.count; u++) {
                 sim.particleWorldPosition(u, p);
-                const s = Math.max(sim.size[3 * u], sim.size[3 * u + 1]);
+                const sys = sim.systemScale;
+                const sx = sim.size[3 * u] * Math.abs(sys.x), sy = sim.size[3 * u + 1] * Math.abs(sys.y);
+                const s = Math.max(sx, sy);
+                if (pivot) {
+                    // Turned by the particle's own rotation about the view axis (billboards; z for a mesh as well).
+                    const a = -sim.rotation[3 * u + 2], c = Math.cos(a), n = Math.sin(a);
+                    const px = pivot[0] * sx, py = pivot[1] * sy;
+                    if (r!.renderMode === 2) p.addInPlaceFromFloats(px * c - py * n, pivot[2] * s, px * n + py * c);
+                    else p.addInPlaceFromFloats(px * c - py * n, px * n + py * c, 0);
+                }
                 left.push(p.x - s / 2); right.push(p.x + s / 2); bottom.push(p.y - s / 2); top.push(p.y + s / 2); back.push(p.z - s / 2); front.push(p.z + s / 2);
                 sizes.push(s);
                 const vx = sim.totalVelocity[3 * u], vy = sim.totalVelocity[3 * u + 1], vz = sim.totalVelocity[3 * u + 2];
                 const sp = Math.hypot(vx, vy, vz);
                 speeds.push(sp);
-                if (sp > 1e-6) dir.addInPlaceFromFloats(vx / sp, vy / sp, vz / sp);
+                if (sp > 1e-6) {
+                    v.set(vx / sp, vy / sp, vz / sp);
+                    if (data.main.simulationSpace !== 1) v.applyRotationQuaternionInPlace(sim.worldRotation);
+                    dir.addInPlace(v);
+                }
                 const a = sim.color[4 * u + 3];
                 for (let c = 0; c < 3; c++) col[c] += sim.color[4 * u + c] * a;
                 col[3] += a;
@@ -164,7 +182,7 @@ function textureName(t: { name?: string; builtin?: string | null }): string {
 export async function cardsOf(lib: Library, psId: string): Promise<LayerCard[]> {
     const src = await lib.bundle(psId);
     const schema = await lib.schema();
-    const worlds = worldMatrices(src);
+    const worlds = bakedMatrices(src, schema);
     const ids = layerIds(src);
     const byId = new Map(src.objects.map((o) => [o.id, o]));
     const systems = lunaBundleSystems(src, schema) as { object: LunaObject; path: string; data: IUnityParticleSystemData }[];
@@ -229,7 +247,7 @@ export function measureTuned(src: LunaBundle, schema: unknown, objectId: string,
     };
     const systems = lunaBundleSystems(tuned, schema) as { object: LunaObject; data: IUnityParticleSystemData }[];
     const s = systems.find((x) => x.object.id === objectId)!;
-    return measure(s.data, worldMatrices(src).get(objectId) ?? Matrix.Identity(), tintOf(src, o.renderer?.materials?.[0] ?? null));
+    return measure(s.data, bakedMatrices(src, schema).get(objectId) ?? Matrix.Identity(), tintOf(src, o.renderer?.materials?.[0] ?? null));
 }
 
 /** Measures a layer pack (an edited layer) alone, where its baked transform puts it, as split measures a library layer. */

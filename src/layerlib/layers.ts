@@ -8,7 +8,7 @@
 // of its own and the extra line is re-keyed to it, so layers of different sources whose paths match never pick up each
 // other's patch settings.
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.pure";
-import { extraFor, parseExtra } from "../renderers/babylon-unity/engine/src/effect/pp-luna-data.js";
+import { extraFor, lunaBundleSystems, parseExtra } from "../renderers/babylon-unity/engine/src/effect/pp-luna-data.js";
 import { recolourFragment, recolours, tuneDto, type Tune } from "./tune";
 import type { LayerMeasure, LunaBundle, LunaObject } from "./types";
 
@@ -98,6 +98,24 @@ export function worldMatrices(bundle: LunaBundle): Map<string, Matrix> {
     return out;
 }
 
+/**
+ * The transform each object is baked with when it is cut out of its source: its world matrix, except that a particle
+ * system in Local scaling mode keeps only its own scale, as Unity draws it (Local ignores every parent's scale). Baking
+ * the world scale instead would apply the parents' scale it ignored: a Local system under a parent at 0.4 came out
+ * at 0.4 of its size in the source.
+ */
+export function bakedMatrices(bundle: LunaBundle, schema: unknown): Map<string, Matrix> {
+    const out = worldMatrices(bundle);
+    for (const s of lunaBundleSystems(bundle, schema) as { object: LunaObject; data: { main: { scalingMode: number } } }[]) {
+        const world = out.get(s.object.id);
+        if (!world || s.data.main.scalingMode !== 1) continue;
+        const scaling = new Vector3(), rotation = new Quaternion(), position = new Vector3();
+        world.decompose(scaling, rotation, position);
+        out.set(s.object.id, Matrix.Compose(new Vector3(...s.object.scale), rotation, position));
+    }
+    return out;
+}
+
 /** Stable, readable id of a layer: <psId>-<object name>[-n] (n when names repeat in the prefab). */
 export function layerIds(bundle: LunaBundle): Map<string, string> {
     const out = new Map<string, string>();
@@ -174,7 +192,7 @@ function bakedObject(src: LunaBundle, objectId: string, key: string, world: Matr
 }
 
 /** One layer of a source effect as a bundle of its own. */
-export function cutLayer(src: LunaBundle, objectId: string, worlds = worldMatrices(src)): LunaBundle {
+export function cutLayer(src: LunaBundle, objectId: string, schema: unknown, worlds = bakedMatrices(src, schema)): LunaBundle {
     const key = layerIds(src).get(objectId) ?? `${src.psId}-${objectId}`;
     const { object, extra } = bakedObject(src, objectId, key, worlds.get(objectId));
     return {
@@ -194,7 +212,7 @@ export function cutLayer(src: LunaBundle, objectId: string, worlds = worldMatric
  * source, its tune applied to the DTO, and its materials, programs, textures and meshes keyed as in the source.
  */
 export function packLayer(src: LunaBundle, placement: Placement, layerId: string, schema: unknown): LayerPack {
-    const { object, extra } = bakedObject(src, placement.objectId, layerId, worldMatrices(src).get(placement.objectId));
+    const { object, extra } = bakedObject(src, placement.objectId, layerId, bakedMatrices(src, schema).get(placement.objectId));
     if (placement.tune && Object.keys(placement.tune).length) {
         object.particleSystem = { ...object.particleSystem!, dto: tuneDto(schema as Parameters<typeof tuneDto>[0], object.particleSystem!.dto, placement.tune) };
     }
@@ -278,7 +296,7 @@ export function composeLayers(name: string, parts: { src?: LunaBundle; pack?: La
         } else {
             if (!src) throw new Error(`composeLayers: layer ${i} has neither a source nor a pack`);
             let worlds = worldsBySource.get(src);
-            if (!worlds) worldsBySource.set(src, (worlds = worldMatrices(src)));
+            if (!worlds) worldsBySource.set(src, (worlds = bakedMatrices(src, schema)));
             const key = `L${i}-${layerIds(src).get(placement.objectId) ?? placement.objectId}`;
             ({ object, extra } = bakedObject(src, placement.objectId, key, worlds.get(placement.objectId)));
             if (placement.tune && Object.keys(placement.tune).length) {

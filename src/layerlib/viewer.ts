@@ -384,7 +384,7 @@ async function main() {
                   c.roleHint ? `code đọc (${c.roleHint.role}): ${c.roleHint.why}` : "",
               ].filter(Boolean)
             : [];
-        await show(cutLayer(await lib.bundle(c.psId), c.objectId), [`${c.sourceName} / ${c.objectName}  (${c.id})`, t?.description ?? "", ...roleLines].filter(Boolean).join("\n"), boxOf([{ card: c }]));
+        await show(cutLayer(await lib.bundle(c.psId), c.objectId, await lib.schema()), [`${c.sourceName} / ${c.objectName}  (${c.id})`, t?.description ?? "", ...roleLines].filter(Boolean).join("\n"), boxOf([{ card: c }]));
     } else if (psId) {
         const b = await lib.bundle(psId);
         await show(b, `${b.name}  (${psId}, nguyên bản)`, boxOf(cards.filter((c) => c.psId === psId).map((card) => ({ card }))));

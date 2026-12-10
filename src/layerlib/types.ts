@@ -111,6 +111,12 @@ export interface LayerCard {
     drawable: boolean;
     notes: string[];
     measure: LayerMeasure;
+    /**
+     * Where the layer shows on screen (visible.ts), in metres in the same frame as measure.bounds: the extent of the
+     * pixels its pictures clearly draw over the background. measure.bounds counts every quad whole; a soft halo shows about half
+     * of its quad, a flame sprite may sit in the lower part of its quad.
+     */
+    visible?: { x: [number, number]; y: [number, number]; frames: number };
     /** From the tag step (model). */
     tags?: LayerTags;
     /** The role the measurements point to by the knowledge entries' numbers (roles.ts roleHint), set by the tag step. */

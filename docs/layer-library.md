@@ -38,13 +38,20 @@ npm run layerlib -- assemble "<request>" --rounds 3     # assemble, then refine
 ```
 
 1. **split** (code): every ParticleSystem of each effect becomes a layer (`src/layerlib/layers.ts` `cutLayer`): its
-   object with every parent's transform baked in, its renderer's materials with programs, shaders, textures and meshes,
+   object with every parent's transform baked in (`bakedMatrices`: a system in Local scaling mode keeps only its own
+   scale, as Unity ignores its parents' there), its renderer's materials with programs, shaders, textures and meshes,
    and its `patch.extra` line re-keyed to the layer. Each layer runs alone in the engine headless (seeded, `dt` 1/30 s)
-   and is measured: bounds, live count, lifetime, speed, direction, colour, loop, peak time (`cards.json`).
+   and is measured: bounds, live count, lifetime, speed, direction (world), colour, loop, peak time (`cards.json`).
+   Bounds count each quad as the engine draws it: size times the system scale (a scaled parent), moved by the
+   renderer's pivot (Blue Fire's flame sprite, pivot y 0.4, draws 0.42 m above its particle).
    Layers that draw nothing in the source (renderer off, no material, grab-pass distortion) are kept but marked
    `drawable: false`.
 2. **shots** (code): one still per drawable layer in the viewer (`layerlib.html?layer=<id>&t=<s>`), framed to its
    measured bounds.
+   **visible** (code, `src/layerlib/visible.ts`): three stills per layer; the pixels clearly off the grey background
+   (2 % cut at each end), mapped back to metres through the viewer's camera, is `card.visible`. Bounds count every quad whole; a
+   soft halo shows about half of it. The pipeline judges sizes and places by the visible spans (`visibleMeasure`, laid
+   on a tuned layer's bounds as fractions).
 3. **tag** (model + code): one call per source effect with every layer's measurements and picture, and the knowledge
    base: for each role (`src/layerlib/roles.ts` `ROLES`: the layer types of `knowledge/layer-types.md` plus `glow`,
    without `stream`, which is how a layer emits, not what it does) the "Use for" and "Principle" of its entries in
@@ -90,7 +97,9 @@ removed): a request becomes a playground turn of kind `assemble` (`src/harness/p
    the others. Colour does not decide (recolour follows). Code keeps the main flame's source's layers on one scale.
 3. **Tune**: fits the layers to each other and to the request: scale first (proportions from the knowledge: smoke
    2–3.5 F, glow about 1.1 F…), then only what the request or a slot's look asks that the layer does not do. Each
-   layer was picked for its look, so code holds its lifetime, speed, size and rate within ×0.5–2. **Recolour**: the
+   layer was picked for its look, so code holds its lifetime, speed, size and rate within ×0.5–2. Layers of one source
+   that play one role (a flame's tongues and the sprite behind them) share lifetime, speed, size, rate, gravityUp and
+   recolour: the main flame layer's, or the group's first (`shareSourceTune`). **Recolour**: the
    model names the colour each layer should show (`recolorTo`, a hex, from the blueprint's colours); code measures
    the colour the layer shows in its picture (`colour.ts`: texture, material and particle colour together) and works
    out a hue shift and saturation factor, which `tune.ts recolourFragment` applies at the end of a copy of the
@@ -99,8 +108,11 @@ removed): a request becomes a playground turn of kind `assemble` (`src/harness/p
 4. **Compare** (`expect.ts`): checks the result against the blueprint. Code measures it per role (layers, particle
    size in metres and in F, width in W, span in H from the flame's foot, speed, life, particles alive) and flags a
    required slot no layer serves, a layer no slot asks for (`slotFlags`) and a layer that swamps the flame or sits
-   apart from it (`layoutFlags`: smoke over 1.6 W or 2.2 H or starting above the flame's top, a glow under the flame's foot or far off its width,
-   embers starting below the foot or staying under 0.65 H; limits set on three fires a Codex review judged). With a
+   apart from it (`layoutFlags`, bands in `LAYOUT`: smoke over 1.6 W or 2.2 H, starting under 0.45 H or above 0.9 H;
+   a glow off the flame's width or with its middle outside 0.1–0.5 H; embers starting outside −0.1–0.4 H or not rising
+   past 1 H; set on 16 fires a Codex review scored). Code also places glow, smoke, embers and sparks that are off
+   (`placeLayers`: glow's middle to 0.25 H at about 1 W, smoke from 0.7 H within 1.3 W and 1.5 H, embers from the
+   foot), after tune and after each compare: on those 16 fires the compare model left 9 with layout flags. With a
    dev server the result is pictured (`layerlib.html?file=`, under `public/layerlib/runs/vibe-*`). The model gets the
    picture, the numbers and the flags (every code flag is a fault to fix), names each fault against the blueprint
    (look, each slot's look, proportions, place, colour, one style) with its cause and fix, and answers the revised
