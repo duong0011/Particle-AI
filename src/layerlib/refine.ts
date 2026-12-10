@@ -45,20 +45,20 @@ absolute size, so judge size from the metres above and proportions from the pict
 ## Review
 Score 1–10 how well the effect answers the request and how good it looks (10: a VFX artist would ship it; 7: right
 thing, minor flaws; 4: recognisable but clearly wrong in proportion, colour or content; 1: not what was asked or
-broken). problems: each concrete flaw you see, with where in the picture (Vietnamese, short). done: true only if no
+broken). problems: each concrete flaw you see, with where in the picture (English, short). done: true only if no
 change of layers or placement would clearly improve it (then answer the current layers unchanged).
 
 ## Revise
 If not done, answer the whole revised layer list (not only the changes). Fix the biggest problems first; change
 little at a time when the effect is close. You may swap a layer for a better one from the library, add a missing
-element, drop a layer that hurts, or change scale, offset and sortingOrder. changes: in Vietnamese, what you changed
+element, drop a layer that hurts, or change scale, offset and sortingOrder. changes: in English, what you changed
 and why ("" if done).
 
 ${RULES}
 ## Answer
 score, problems, done, changes; then the revised effect: name (keep the current name's stem), summary (one sentence,
-Vietnamese), layers (layerId, scale, offset [x, y, z], sortingOrder, why), missing (what the request asks for that the
-library cannot give, Vietnamese, "" if nothing).
+English), layers (layerId, scale, offset [x, y, z], sortingOrder, why), missing (what the request asks for that the
+library cannot give, English, "" if nothing).
 
 ## Library (${cards.length} layers)
 

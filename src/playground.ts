@@ -6,11 +6,16 @@
 // assembled effect it lists its layers: "Sửa" opens that layer's own chat (a tab above the messages) and the layer
 // view (the layer alone beside the whole effect, src/main.ts); a request there changes only that layer
 // (src/layerlib/edit-turn.ts). "Ẩn" takes a layer out of the whole view, "Hoàn tác" takes its edit back, and
-// "Trước / Sau" shows the effect before the layer's last edit.
+// "Trước / Sau" shows the effect before the layer's last edit. "+ Thêm lớp" picks a layer from the library (search,
+// role, scale) and adds it to the effect (a layer-add turn, code only); "Xoá" takes a layer out (layer-remove); that
+// turn stays in the effect's chat, where Trước / Sau shows the effect with and without the layer.
+// References: pictures or a video can go with a request (📎, paste or drop on the composer). The page shrinks a
+// picture and samples a video into frames (no upload of the video itself), stores them in the session when the
+// request is sent, and the turn reads them (src/layerlib/reference.ts; a layer edit's agent sees them).
 // Layout: "Chat" (session picker, turns) above "Prompt mới" (request, history option; always visible); "Lớp trong
 // preview" bottom right. API: src/harness/playground-plugin.ts. Not shown in still mode (?t=), so screenshots stay
 // the same.
-import type { PlaygroundTurn } from "./harness/playground-store";
+import type { PlaygroundTurn, RefMeta } from "./harness/playground-store";
 import type { ParticleRecipe } from "./recipe";
 import { layerKeys } from "./layerlib/layers";
 import type { AssembledLayers, LayerCard } from "./layerlib/types";
@@ -34,6 +39,17 @@ interface Saved {
     /** Folded sections. */
     historyOpen?: boolean;
     layersOpen?: boolean;
+    /** The model picked for the next turns ("" or none: each step's default) and its reasoning effort. */
+    model?: string;
+    effort?: string;
+}
+/** A model Codex offers this account (playground-plugin.ts CodexModel). */
+interface CodexModel {
+    slug: string;
+    name: string;
+    description: string;
+    efforts: string[];
+    defaultEffort: string;
 }
 
 const API = "/api/playground";
@@ -41,7 +57,7 @@ const STORE = "particle-ai.playground";
 /** Labels of turn kinds the panel no longer makes (older sessions). */
 const LEGACY_LABEL: Record<string, string> = { recipe: "cả hiệu ứng (đã bỏ)", plan: "kế hoạch lớp (đã bỏ)", build: "theo kế hoạch (đã bỏ)", layer: "sửa lớp (đã bỏ)" };
 /** Turn kinds whose result is an effect a next turn builds on (playground-store.ts EFFECT_KINDS). */
-const EFFECT_KINDS = ["assemble", "layer-edit", "layer-revert"];
+const EFFECT_KINDS = ["assemble", "layer-edit", "layer-revert", "layer-add", "layer-remove"];
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
     const res = await fetch(`${API}${path}`, { headers: { "content-type": "application/json" }, ...init });
@@ -73,6 +89,77 @@ function previewUrl(session: string, previewName: string) {
     p.set("recipe", previewName);
     p.set("session", session);
     return `${location.pathname}?${p}`;
+}
+
+/** A reference picked in the composer, not stored yet: its pictures as data URLs (PNG or JPEG). */
+interface PendingRef {
+    kind: "image" | "video";
+    name: string;
+    files: string[];
+    durationSec?: number;
+    frameTimes?: number[];
+}
+const MAX_REFS = 6;
+/** Longest side of a picture sent to the model, and of a video frame. */
+const PICTURE_PX = 1600;
+const FRAME_PX = 1024;
+/** Frames taken from a video: evenly over its length, at most this many. */
+const VIDEO_FRAMES = 8;
+
+/** Draws a picture or a video frame at most `max` px on its long side; PNG when it may have transparency. */
+function encode(source: CanvasImageSource, w: number, h: number, max: number, png: boolean): string {
+    const k = Math.min(1, max / Math.max(w, h));
+    const canvas = el("canvas", { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) });
+    canvas.getContext("2d")!.drawImage(source, 0, 0, canvas.width, canvas.height);
+    return png ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.88);
+}
+
+async function readPicture(file: File): Promise<PendingRef> {
+    const bitmap = await createImageBitmap(file).catch(() => {
+        throw new Error(`Không mở được ảnh ${file.name}`);
+    });
+    const png = /png|gif|webp/.test(file.type);
+    const data = encode(bitmap, bitmap.width, bitmap.height, PICTURE_PX, png);
+    bitmap.close();
+    return { kind: "image", name: file.name || "ảnh dán", files: [data] };
+}
+
+async function readVideo(file: File): Promise<PendingRef> {
+    const url = URL.createObjectURL(file);
+    const video = el("video", { muted: true, preload: "auto", playsInline: true, src: url });
+    const once = (event: string) =>
+        new Promise<void>((done, failed) => {
+            const ok = () => (video.removeEventListener("error", bad), done());
+            const bad = () => (video.removeEventListener(event, ok), failed(new Error(`Trình duyệt không mở được video ${file.name}: xuất lại thành MP4 (H.264) hoặc WebM`)));
+            video.addEventListener(event, ok, { once: true });
+            video.addEventListener("error", bad, { once: true });
+        });
+    try {
+        await once("loadeddata");
+        let duration = video.duration;
+        if (!Number.isFinite(duration)) {
+            // Some WebM files give no length until the end is reached.
+            video.currentTime = 1e9;
+            await once("seeked");
+            duration = video.currentTime;
+        }
+        if (!(duration > 0) || !video.videoWidth) throw new Error(`Video ${file.name} không có hình`);
+        const count = Math.max(2, Math.min(VIDEO_FRAMES, Math.ceil(duration * 4)));
+        const files: string[] = [];
+        const frameTimes: number[] = [];
+        for (let i = 0; i < count; i++) {
+            const t = (duration * (i + 0.5)) / count;
+            video.currentTime = t;
+            await once("seeked");
+            files.push(encode(video, video.videoWidth, video.videoHeight, FRAME_PX, false));
+            frameTimes.push(Math.round(t * 100) / 100);
+        }
+        return { kind: "video", name: file.name || "video dán", files, durationSec: Math.round(duration * 100) / 100, frameTimes };
+    } finally {
+        video.removeAttribute("src");
+        video.load();
+        URL.revokeObjectURL(url);
+    }
 }
 
 const shorten = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
@@ -121,6 +208,9 @@ export function mountPlayground(currentRecipe: string): Playground {
     const turnOpen = new Map<string, boolean>();
     /** Session and turn count of the last render, to scroll to the newest turn when one arrives. */
     let renderedTurns = "";
+    /** References picked for the next request. */
+    let pending: PendingRef[] = [];
+    let reading = 0;
 
     /** The turn whose effect is on screen, when it belongs to the open session. */
     const viewedTurn = (): number | undefined => {
@@ -186,9 +276,18 @@ export function mountPlayground(currentRecipe: string): Playground {
     const input = el("textarea", { rows: 3, value: state.draft ?? "", placeholder: "Mô tả hiệu ứng, hoặc điều cần sửa…" });
     const sendButton = el("button", { textContent: "Gửi", type: "button", className: "pg-primary", title: "Enter để gửi, Shift+Enter xuống hàng" });
     const status = el("div", { className: "pg-status" });
+    const fileInput = el("input", { type: "file", accept: "image/*,video/*", multiple: true, hidden: true });
+    const attachButton = el("button", { type: "button", className: "pg-attach-button", textContent: "📎", title: "Đính kèm ảnh hoặc video tham chiếu (hoặc dán / kéo thả vào đây)" });
+    const attachList = el("div", { className: "pg-attach" });
+    const DEFAULT_MODEL_TITLE = "Mỗi bước dùng model mặc định của nó (chọn lớp, chỉnh, đọc tham chiếu, agent sửa lớp); model thật của lượt ở Chi tiết";
+    const modelSelect = el("select", { className: "pg-model-select", title: DEFAULT_MODEL_TITLE });
+    const effortSelect = el("select", { className: "pg-effort-select", title: "Mức suy luận (reasoning effort)" });
+    /** Filled from /api/playground/models; empty until it answers (only "Mặc định" then). */
+    let models: CodexModel[] = [];
+    const modelRow = el("div", { className: "pg-row pg-model" }, el("span", { className: "pg-note", textContent: "Model" }), modelSelect, effortSelect);
     const composerCard = card("pg-composer");
     composerCard.title.textContent = "Prompt mới";
-    composerCard.content.append(input, el("div", { className: "pg-row" }, historyLabel, contextNote, sendButton), status);
+    composerCard.content.append(input, attachList, modelRow, el("div", { className: "pg-row" }, attachButton, fileInput, historyLabel, contextNote, sendButton), status);
 
     const toggle = el("button", { type: "button", className: "pg-toggle", title: "Ẩn/hiện các khung prompt" });
     const body = el("div", { className: "pg-body" }, historyCard.root, composerCard.root);
@@ -215,6 +314,109 @@ export function mountPlayground(currentRecipe: string): Playground {
 
     const running = () => session?.turns.find((t) => t.status === "running");
     const showError = (e: unknown) => (status.textContent = (e as Error).message);
+
+    // ---- references for the next request -------------------------------------------------------------------------
+
+    function renderPending() {
+        attachList.replaceChildren();
+        attachList.style.display = pending.length || reading ? "" : "none";
+        pending.forEach((p, i) => {
+            const remove = el("button", { type: "button", className: "pg-attach-remove", textContent: "×", title: "Bỏ tham chiếu này" });
+            remove.onclick = () => ((pending = pending.filter((_, j) => j !== i)), renderPending());
+            const label = p.kind === "video" ? `▶ ${p.durationSec ?? "?"} s · ${p.files.length} khung` : "ảnh";
+            attachList.append(
+                el(
+                    "div",
+                    { className: "pg-attach-item", title: p.name },
+                    el("img", { src: p.files[0], alt: p.name }),
+                    el("span", { className: "pg-attach-label", textContent: label }),
+                    remove
+                )
+            );
+        });
+        if (reading) attachList.append(el("span", { className: "pg-note", textContent: `đang đọc ${reading} file…` }));
+    }
+
+    async function addFiles(list: ArrayLike<File>) {
+        const files = Array.from(list).filter((f) => /^(image|video)\//.test(f.type));
+        if (!files.length) return false;
+        const room = MAX_REFS - pending.length - reading;
+        if (room <= 0) {
+            status.textContent = `Tối đa ${MAX_REFS} tham chiếu một lần gửi.`;
+            return true;
+        }
+        if (files.length > room) status.textContent = `Tối đa ${MAX_REFS} tham chiếu: bỏ ${files.length - room} file.`;
+        const take = files.slice(0, room);
+        reading += take.length;
+        renderPending();
+        for (const f of take) {
+            try {
+                pending.push(await (f.type.startsWith("video/") ? readVideo(f) : readPicture(f)));
+            } catch (e) {
+                showError(e);
+            } finally {
+                reading--;
+                renderPending();
+            }
+        }
+        return true;
+    }
+
+    /** Stores the picked references in the session; returns their ids. */
+    async function uploadPending(): Promise<string[]> {
+        const ids: string[] = [];
+        for (const [i, p] of pending.entries()) {
+            status.textContent = `Đang gửi tham chiếu ${i + 1}/${pending.length}…`;
+            const meta = await api<RefMeta>(`/sessions/${sessionId}/refs`, { method: "POST", body: JSON.stringify(p) });
+            ids.push(meta.id);
+        }
+        return ids;
+    }
+
+    attachButton.onclick = () => fileInput.click();
+    fileInput.onchange = () => {
+        const files = Array.from(fileInput.files ?? []);
+        fileInput.value = "";
+        addFiles(files).catch(showError);
+    };
+    input.addEventListener("paste", (e) => {
+        const files = Array.from(e.clipboardData?.files ?? []);
+        if (files.some((f) => /^(image|video)\//.test(f.type))) {
+            e.preventDefault();
+            addFiles(files).catch(showError);
+        }
+    });
+    const composer = composerCard.root;
+    const dragging = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+    composer.addEventListener("dragover", (e) => {
+        if (!dragging(e)) return;
+        e.preventDefault();
+        composer.classList.add("pg-drop");
+    });
+    composer.addEventListener("dragleave", (e) => {
+        if (!composer.contains(e.relatedTarget as Node | null)) composer.classList.remove("pg-drop");
+    });
+    composer.addEventListener("drop", (e) => {
+        composer.classList.remove("pg-drop");
+        if (!dragging(e)) return;
+        e.preventDefault();
+        addFiles(e.dataTransfer!.files).catch(showError);
+    });
+    renderPending();
+
+    /** A turn's references in its message: pictures, a video as a strip of its frames; each opens full size. */
+    function refThumbs(sid: string, refs: RefMeta[]): HTMLElement {
+        const box = el("div", { className: "pg-msg-refs" });
+        for (const r of refs) {
+            const url = (f: string) => `${API}/sessions/${sid}/refs/${r.id}/${f}`;
+            const shown = r.kind === "video" ? r.files.filter((_, i) => i % Math.ceil(r.files.length / 4) === 0) : r.files;
+            const item = el("div", { className: `pg-msg-ref ${r.kind}`, title: r.kind === "video" ? `${r.name} · ${r.durationSec ?? "?"} s · ${r.files.length} khung` : r.name });
+            shown.forEach((f) => item.append(el("a", { href: url(f), target: "_blank", rel: "noopener" }, el("img", { src: url(f), alt: r.name, loading: "lazy" }))));
+            if (r.kind === "video") item.append(el("span", { className: "pg-attach-label", textContent: `▶ ${r.durationSec ?? "?"} s` }));
+            box.append(item);
+        }
+        return box;
+    }
 
     // ---- layers of the recipe on screen -------------------------------------------------------------------------
 
@@ -295,6 +497,88 @@ export function mountPlayground(currentRecipe: string): Playground {
         await refresh();
     }
 
+    // ---- adding a layer from the library ------------------------------------------------------------------------
+
+    /** The picker is open. Its inputs live across renders, so typing in them is not lost when the card is drawn again. */
+    let adding = false;
+    const addSearch = el("input", { type: "text", placeholder: "Tìm: tên, nguồn, màu, mô tả…" });
+    const addRole = el("select", { title: "Vai trò của lớp" });
+    const addScale = el("input", {
+        type: "number",
+        min: "0.05",
+        max: "20",
+        step: "0.05",
+        placeholder: "tự động",
+        className: "pg-add-scale",
+        title: "Tỉ lệ của lớp thêm vào. Trống: như lớp cùng nguồn trong hiệu ứng, không có thì tỉ lệ giữa của các lớp",
+    });
+    const addList = el("div", { className: "pg-add-list" });
+    const addBox = el("div", { className: "pg-add" }, el("div", { className: "pg-add-filters" }, addSearch, addRole, el("span", { className: "pg-note", textContent: "×" }), addScale), addList);
+    for (const input of [addSearch, addRole, addScale]) input.onkeydown = (e) => e.stopPropagation(); // not the camera
+    addSearch.oninput = () => renderAddList();
+    addRole.onchange = () => renderAddList();
+
+    /** Library layers the engine draws and the tag step named. */
+    const addable = () => cards.filter((c) => c.drawable && c.tags);
+
+    function renderAddList() {
+        const list = addable();
+        const roles = [...new Set(list.map((c) => c.tags!.role))].sort();
+        if (addRole.options.length !== roles.length + 1) {
+            const picked = addRole.value;
+            addRole.replaceChildren(el("option", { value: "", textContent: "Mọi vai trò" }), ...roles.map((r) => el("option", { value: r, textContent: r })));
+            addRole.value = roles.includes(picked) ? picked : "";
+        }
+        const q = addSearch.value.trim().toLowerCase();
+        const text = (c: LayerCard) => [c.id, c.objectName, c.sourceName, c.blend, c.tags!.role, c.tags!.style, c.tags!.description, ...c.tags!.colors, ...c.tags!.keywords].join(" ").toLowerCase();
+        const hits = list.filter((c) => (!addRole.value || c.tags!.role === addRole.value) && (!q || q.split(/\s+/).every((w) => text(c).includes(w))));
+        const inEffect = new Set(assembled?.layers.map((l) => l.layerId));
+        const blocked = !!running() || baseForNext() === undefined;
+        const MAX = 80;
+        addList.replaceChildren();
+        if (!list.length) addList.append(el("div", { className: "pg-note", textContent: cards.length ? "Thư viện chưa có lớp nào đã gắn tag." : "Chưa đọc được thư viện lớp (cards.json)." }));
+        else if (!hits.length) addList.append(el("div", { className: "pg-note", textContent: "Không có lớp nào khớp." }));
+        for (const c of hits.slice(0, MAX)) {
+            const add = el("button", { type: "button", textContent: "Thêm", className: "pg-small", disabled: blocked, title: blocked ? "Đợi lượt đang chạy xong" : "Thêm lớp này vào hiệu ứng (một lượt mới)" });
+            add.onclick = () => addFromLibrary(c).catch(showError);
+            const note = [c.objectName, c.sourceName, c.blend, c.tags!.colors.join("/"), inEffect.has(c.id) ? "đã có" : ""].filter(Boolean).join(" · ");
+            addList.append(
+                el(
+                    "div",
+                    { className: "pg-layer", title: `${c.id}\n${c.tags!.description}\n${c.tags!.style} · ${c.emission}` },
+                    el("span", { className: "pg-layer-id", textContent: c.tags!.role }),
+                    el("span", { className: "pg-note", textContent: note }),
+                    add
+                )
+            );
+        }
+        if (hits.length > MAX) addList.append(el("div", { className: "pg-note", textContent: `…và ${hits.length - MAX} lớp nữa: lọc thêm để thấy.` }));
+    }
+
+    async function addFromLibrary(c: LayerCard) {
+        if (!sessionId || running()) return;
+        const base = baseForNext();
+        if (base === undefined) throw new Error("Chưa có hiệu ứng để thêm lớp.");
+        const raw = addScale.value.trim();
+        const scale = raw ? Number(raw) : undefined;
+        if (scale !== undefined && !(scale > 0 && scale <= 20)) throw new Error("Tỉ lệ phải lớn hơn 0 và không quá 20.");
+        const payload = { kind: "layer-add", layerId: c.id, request: `${c.tags?.role ?? "?"} · ${c.objectName}`, baseTurn: base, ...(scale !== undefined ? { scale } : {}) };
+        await api(`/sessions/${sessionId}/turns`, { method: "POST", body: JSON.stringify(payload) });
+        adding = false;
+        status.textContent = "";
+        await refresh();
+        renderLayers();
+    }
+
+    async function removeFromEffect(key: string) {
+        if (!sessionId || running() || keysOf().length < 2) return;
+        const base = baseForNext();
+        if (base === undefined) return;
+        if (!confirm(`Xoá lớp ${layerName(key)} khỏi hiệu ứng?\nThành một lượt mới: hiệu ứng trước vẫn còn trong chat (Trước / Sau để so, Xem để quay lại).`)) return;
+        await api(`/sessions/${sessionId}/turns`, { method: "POST", body: JSON.stringify({ kind: "layer-remove", layerKey: key, request: layerName(key), baseTurn: base }) });
+        await refresh();
+    }
+
     function renderAssembledLayers() {
         const { root, title, extra, content } = layersCard;
         content.replaceChildren();
@@ -303,7 +587,17 @@ export function mountPlayground(currentRecipe: string): Playground {
         const a = assembled!;
         const keys = keysOf();
         title.textContent = `Lớp của hiệu ứng · ${a.layers.length - hidden.size}/${a.layers.length}`;
-        extra.append(el("span", { className: "pg-note", textContent: "Sửa: chat riêng cho lớp đó" }));
+        const addButton = el("button", { type: "button", textContent: adding ? "Đóng" : "+ Thêm lớp", className: `pg-small${adding ? " on" : ""}`, title: "Thêm một lớp từ thư viện vào hiệu ứng" });
+        addButton.onclick = () => {
+            adding = !adding;
+            renderLayers();
+            if (adding) addSearch.focus();
+        };
+        extra.append(el("span", { className: "pg-note", textContent: "Sửa: chat riêng cho lớp đó " }), addButton);
+        if (adding) {
+            renderAddList();
+            content.append(addBox);
+        }
         a.layers.forEach((l, i) => {
             const key = keys[i];
             const c = cardOf(i);
@@ -317,7 +611,10 @@ export function mountPlayground(currentRecipe: string): Playground {
             };
             const edit = el("button", { type: "button", textContent: chat === key ? "đang sửa" : "Sửa", className: `pg-small${chat === key ? " on" : ""}`, title: "Chat riêng cho lớp này; xem lớp riêng bên cạnh hiệu ứng" });
             edit.onclick = () => openChat(chat === key ? "" : key).catch(showError);
-            const actions = el("span", { className: "pg-layer-actions" }, edit);
+            const remove = el("button", { type: "button", textContent: "Xoá", className: "pg-small", title: "Xoá lớp này khỏi hiệu ứng (một lượt mới)" });
+            remove.onclick = () => removeFromEffect(key).catch(showError);
+            remove.disabled = !!running() || a.layers.length < 2;
+            const actions = el("span", { className: "pg-layer-actions" }, edit, remove);
             if (l.edit) {
                 const undo = el("button", { type: "button", textContent: "Hoàn tác", className: "pg-small", title: "Bỏ mọi chỉnh sửa của lớp này" });
                 undo.onclick = () => revert(key).catch(showError);
@@ -363,11 +660,12 @@ export function mountPlayground(currentRecipe: string): Playground {
     function beforeAfter(): HTMLElement | "" {
         const onScreen = viewedTurn();
         const t = session?.turns.find((x) => x.n === onScreen);
-        if (!chat || !t || !EFFECT_KINDS.includes(t.kind) || t.kind === "assemble" || t.layerKey !== chat || t.baseTurn === undefined) return "";
+        if (!t || !EFFECT_KINDS.includes(t.kind) || t.kind === "assemble" || t.baseTurn === undefined) return "";
+        if (chat ? t.layerKey !== chat || t.kind === "layer-remove" : t.kind !== "layer-remove") return "";
         const base = session!.turns.find((x) => x.n === t.baseTurn);
         const name = base?.result?.previewName;
         if (!name) return "";
-        const b = el("button", { type: "button", className: `pg-small${showingBefore ? " on" : ""}`, textContent: showingBefore ? `Sau (#${t.n}) ▶` : `◀ Trước (#${base!.n})`, title: "Xem hiệu ứng trước / sau lần sửa lớp này" });
+        const b = el("button", { type: "button", className: `pg-small${showingBefore ? " on" : ""}`, textContent: showingBefore ? `Sau (#${t.n}) ▶` : `◀ Trước (#${base!.n})`, title: chat ? "Xem hiệu ứng trước / sau lần sửa lớp này" : "Xem hiệu ứng trước / sau khi xoá lớp" });
         b.onclick = async () => {
             showingBefore = !showingBefore;
             renderTurns();
@@ -405,6 +703,23 @@ export function mountPlayground(currentRecipe: string): Playground {
         historyLabel.style.display = chat ? "none" : "";
     }
 
+    /** The model picker: "Mặc định", then what Codex offers; the effort list follows the model. */
+    function renderModels() {
+        const picked = models.find((m) => m.slug === state.model);
+        modelSelect.replaceChildren(
+            el("option", { value: "", textContent: "Mặc định" }),
+            ...models.map((m) => el("option", { value: m.slug, textContent: m.name, title: m.description }))
+        );
+        modelSelect.value = picked?.slug ?? "";
+        modelSelect.title = picked ? `${picked.name}: ${picked.description}` : DEFAULT_MODEL_TITLE;
+        effortSelect.replaceChildren(...(picked?.efforts ?? []).map((e) => el("option", { value: e, textContent: e })));
+        effortSelect.value = picked && state.effort && picked.efforts.includes(state.effort) ? state.effort : (picked?.defaultEffort ?? "");
+        effortSelect.style.display = picked ? "" : "none";
+    }
+
+    /** What the next turn sends as its model (none: each step's default). */
+    const chosenModel = () => (modelSelect.value ? { model: modelSelect.value, reasoningEffort: effortSelect.value } : undefined);
+
     function badge(t: PlaygroundTurn) {
         const r = t.result;
         if (t.status === "running") return { cls: "run", text: `đang chạy ${seconds(Date.now() - Date.parse(t.createdAt))}` };
@@ -427,7 +742,7 @@ export function mountPlayground(currentRecipe: string): Playground {
             historyCard.extra.replaceChildren(beforeAfter(), onScreen ? el("span", { className: "pg-viewing", textContent: ` ▶ đang xem #${onScreen}` }) : "");
         }
         // A layer's chat shows that layer's turns; the effect's chat shows the rest (layer turns as one line each).
-        const turns = (session?.turns ?? []).filter((t) => (chat ? t.layerKey === chat : true));
+        const turns = (session?.turns ?? []).filter((t) => (chat ? t.layerKey === chat && t.kind !== "layer-remove" : true));
         if (!session || !turns.length) {
             content.append(el("div", { className: "pg-empty", textContent: !session ? "Viết yêu cầu đầu tiên ở dưới." : "Chưa có tin nhắn." }));
             renderedTurns = "";
@@ -436,7 +751,7 @@ export function mountPlayground(currentRecipe: string): Playground {
         for (const t of turns) {
             const r = t.result;
             const legacy = LEGACY_LABEL[t.kind];
-            if (!chat && t.layerKey) {
+            if (!chat && t.layerKey && t.kind !== "layer-remove") {
                 // In the effect's chat, a layer's turn is one line that opens the layer's chat.
                 const b = badge(t);
                 const link = el("button", { type: "button", className: "pg-small pg-layer-turn", textContent: `#${t.n} lớp ${layerName(t.layerKey)}: ${shorten(t.request, 60)} · ${b.cls === "ok" ? "xong" : b.text}` });
@@ -451,13 +766,14 @@ export function mountPlayground(currentRecipe: string): Playground {
             const key = `${session.id}.${t.n}`;
             const time = new Date(t.createdAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 
-            const kindLabel = legacy ?? (t.kind === "layer-revert" ? "hoàn tác" : "");
+            const kindLabel = legacy ?? (t.kind === "layer-revert" ? "hoàn tác" : t.kind === "layer-add" ? "thêm lớp" : t.kind === "layer-remove" ? "xoá lớp" : "");
             const user = el(
                 "div",
                 { className: "pg-msg user" },
                 el("div", { className: "pg-msg-meta", textContent: kindLabel ? `${time} · ${kindLabel}` : time, title: `#${t.n}` }),
                 el("div", { className: "pg-msg-text", textContent: t.request.trim() || "(không có chữ)" })
             );
+            if (t.refs?.length) user.insertBefore(refThumbs(session.id, t.refs), user.lastChild);
 
             const action = el("span", { className: "pg-turn-action" });
             if (t.status === "running") {
@@ -630,20 +946,51 @@ export function mountPlayground(currentRecipe: string): Playground {
         }
     };
     history.onchange = () => (save({ history: history.checked }), renderContextNote());
+    modelSelect.onchange = () => {
+        state.model = modelSelect.value;
+        state.effort = undefined;
+        save({ model: state.model, effort: undefined });
+        renderModels();
+    };
+    modelRow.onkeydown = (e) => e.stopPropagation(); // arrow keys pick an option, not move the camera
+    effortSelect.onchange = () => {
+        state.effort = effortSelect.value;
+        save({ effort: state.effort });
+    };
     input.oninput = () => save({ draft: input.value });
+    // Enter sends, Shift+Enter is a new line. An Enter that ends an IME composition (macOS Vietnamese Telex underlines
+    // the word being typed) also sends, once the IME has put the word in: Chrome fires keydown before compositionend,
+    // Safari after it (keyCode 229 either way).
+    let composing = false;
+    let sendAfterCompose = false;
+    input.addEventListener("compositionstart", () => (composing = true));
+    input.addEventListener("compositionend", () => {
+        composing = false;
+        if (!sendAfterCompose) return;
+        sendAfterCompose = false;
+        setTimeout(() => sendButton.click());
+    });
     input.onkeydown = (e) => {
-        // Enter sends, Shift+Enter is a new line; skip while an IME (Vietnamese Telex, etc.) is composing.
-        if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+        if (e.key === "Enter" && !e.shiftKey) {
+            if (composing) {
+                sendAfterCompose = true; // let the IME commit the word; compositionend sends
+                return void e.stopPropagation();
+            }
             e.preventDefault();
-            sendButton.click();
+            if (e.isComposing || e.keyCode === 229) setTimeout(() => sendButton.click());
+            else sendButton.click();
         }
         e.stopPropagation(); // keep typing away from the canvas camera controls
     };
 
     sendButton.onclick = async () => {
         const request = input.value.trim();
-        if (!request) {
-            status.textContent = "Viết yêu cầu trước khi gửi.";
+        if (reading) {
+            status.textContent = "Đợi đọc xong tham chiếu.";
+            return;
+        }
+        if (!request && !pending.length) {
+            status.textContent = "Viết yêu cầu (hoặc đính kèm ảnh/video) trước khi gửi.";
             input.focus();
             return;
         }
@@ -661,7 +1008,12 @@ export function mountPlayground(currentRecipe: string): Playground {
             const payload: Record<string, unknown> = chat ? { kind: "layer-edit", layerKey: chat, request, baseTurn: base } : { request, history: history.checked };
             if (chat && base === undefined) throw new Error("Chưa có hiệu ứng để sửa lớp.");
             if (!chat && history.checked && base !== undefined) payload.baseTurn = base;
+            const model = chosenModel();
+            if (model) payload.model = model;
+            if (pending.length) payload.refs = await uploadPending();
             await api(`/sessions/${sessionId}/turns`, { method: "POST", body: JSON.stringify(payload) });
+            pending = [];
+            renderPending();
             input.value = "";
             save({ draft: "" });
             status.textContent = "";
@@ -672,6 +1024,12 @@ export function mountPlayground(currentRecipe: string): Playground {
             renderControls();
         }
     };
+
+    renderModels();
+    api<CodexModel[]>("/models").then(
+        (list) => ((models = list), renderModels()),
+        (e) => (status.textContent = `Không đọc được danh sách model: ${(e as Error).message}`)
+    );
 
     (async () => {
         await loadSessions(sessionId);

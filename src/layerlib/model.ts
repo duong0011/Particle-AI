@@ -16,6 +16,13 @@ import { ROOT } from "./paths";
  */
 export const VIBE_MODEL = { model: "gpt-6-luna", reasoningEffort: "low" };
 
+/**
+ * Appended to every prompt of callModel and callAgent: requests are often typed in Vietnamese, and every text the
+ * model writes (summaries, reasons, notes, why) must still come back in English.
+ */
+export const ENGLISH_ONLY =
+    "\n\n## Language\n\nWrite every text field of your answer in English, even when the request or the user's words are in another language. Quote the user's words only where a field asks for them.\n";
+
 export interface ModelChoice {
     model: string;
     reasoningEffort: string;
@@ -37,8 +44,9 @@ export const modelLabel = (fallback: ModelChoice) => {
 
 export async function callModel(o: { prompt: string; schema: string; images?: string[]; dir: string; model?: ModelChoice }): Promise<{ value: unknown; ms: number; error: string | null }> {
     const model = override ?? o.model ?? SETTINGS;
+    const prompt = o.prompt + ENGLISH_ONLY;
     mkdirSync(o.dir, { recursive: true });
-    writeFileSync(join(o.dir, "prompt.md"), o.prompt + (o.images?.length ? `\n\n<!-- images: ${o.images.join(", ")} -->\n` : ""));
+    writeFileSync(join(o.dir, "prompt.md"), prompt + (o.images?.length ? `\n\n<!-- images: ${o.images.join(", ")} -->\n` : ""));
     const workdir = mkdtempSync(join(tmpdir(), "layerlib-model-"));
     const responseFile = join(o.dir, "response.txt");
     const argv = [
@@ -58,7 +66,7 @@ export async function callModel(o: { prompt: string; schema: string; images?: st
         "-",
     ];
     const started = Date.now();
-    const result = await execCodex({ argv, prompt: o.prompt, cwd: workdir, timeoutMs: SETTINGS.timeoutMs, logDir: o.dir });
+    const result = await execCodex({ argv, prompt, cwd: workdir, timeoutMs: SETTINGS.timeoutMs, logDir: o.dir });
     rmSync(workdir, { recursive: true, force: true });
     writeFileSync(join(o.dir, "events.jsonl"), result.stdout);
     writeFileSync(join(o.dir, "stderr.log"), result.stderr);
@@ -84,8 +92,9 @@ export async function callModel(o: { prompt: string; schema: string; images?: st
  */
 export async function callAgent(o: { workspace: string; prompt: string; schema: string; images?: string[]; logDir: string; model?: ModelChoice }): Promise<{ value: unknown; ms: number; error: string | null }> {
     const model = override ?? o.model ?? SETTINGS;
+    const prompt = o.prompt + ENGLISH_ONLY;
     mkdirSync(o.logDir, { recursive: true });
-    writeFileSync(join(o.logDir, "prompt.md"), o.prompt + (o.images?.length ? `\n\n<!-- images: ${o.images.join(", ")} -->\n` : ""));
+    writeFileSync(join(o.logDir, "prompt.md"), prompt + (o.images?.length ? `\n\n<!-- images: ${o.images.join(", ")} -->\n` : ""));
     const responseFile = join(o.logDir, "response.txt");
     rmSync(responseFile, { force: true });
     const argv = [
@@ -105,7 +114,7 @@ export async function callAgent(o: { workspace: string; prompt: string; schema: 
         "-",
     ];
     const started = Date.now();
-    const result = await execCodex({ argv, prompt: o.prompt, cwd: o.workspace, timeoutMs: SETTINGS.timeoutMs, logDir: o.logDir });
+    const result = await execCodex({ argv, prompt, cwd: o.workspace, timeoutMs: SETTINGS.timeoutMs, logDir: o.logDir });
     writeFileSync(join(o.logDir, "events.jsonl"), result.stdout);
     writeFileSync(join(o.logDir, "stderr.log"), result.stderr);
     const ms = Date.now() - started;

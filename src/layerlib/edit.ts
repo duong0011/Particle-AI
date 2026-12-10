@@ -13,7 +13,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, wri
 import { basename, join } from "node:path";
 import { docToDto, dtoToDoc, type Schema } from "./layer-doc";
 import { slug, type LayerPack } from "./layers";
-import type { LunaMaterial, LunaProgram } from "./types";
+import { measurePack } from "./split";
+import type { LayerMeasure, LunaMaterial, LunaProgram } from "./types";
 
 /** Unity built-in particle materials: their main texture by the material's file id (unity-materials.js). */
 const BUILTIN_MATERIAL_TEXTURE: Record<string, string> = { "10301": "Default-Particle", "10306": "Default-Particle", "10308": "Default-ParticleSystem" };
@@ -349,10 +350,12 @@ export function publishPack(outDir: string, pack: LayerPack, files: string[]) {
 }
 
 /** What the check needs inside the workspace (the agent's commands have no network): schema, base pack, hashes. */
-export function prepareCheck(ws: string, base: LayerPack, schema: Schema) {
+export function prepareCheck(ws: string, base: LayerPack, schema: Schema, scale = 1) {
     mkdirSync(join(ws, ".check"), { recursive: true });
     writeFileSync(join(ws, ".check", "schema.json"), JSON.stringify(schema));
     writeFileSync(join(ws, ".check", "base-pack.json"), JSON.stringify(base));
+    // The layer's placement scale: the measuring tool reports numbers as the effect draws the layer.
+    writeFileSync(join(ws, ".check", "placement.json"), JSON.stringify({ scale }));
     writeFileSync(join(ws, ".check", "textures.json"), JSON.stringify(Object.fromEntries(textureHashes(ws))));
 }
 
@@ -362,4 +365,41 @@ export function checkWorkspace(ws: string) {
     const base = read<LayerPack>(join(ws, ".check", "base-pack.json"));
     const hashes = new Map(Object.entries(read<Record<string, string>>(join(ws, ".check", "textures.json"))));
     return readWorkspace(ws, base, schema, hashes);
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * The numbers a person reads, before → after, scaled as the effect draws the layer. all: every row (the agent's
+ * measuring tool), else only the rows that changed (the chat note).
+ */
+export function measureRows(a: LayerMeasure | undefined, b: LayerMeasure | undefined, scale: number, all = false): string[] {
+    if (!a || !b) return [];
+    const row = (name: string, x: number, y: number, unit: string) =>
+        r2(x) === r2(y) ? (all ? `${name} ${r2(x)}${unit} (unchanged)` : null) : `${name} ${r2(x)} → ${r2(y)}${unit} (×${r2(x) ? r2(y / x) : "∞"})`;
+    return [
+        row("particle size", a.meanSize * scale, b.meanSize * scale, " m"),
+        row("speed", a.meanSpeed * scale, b.meanSpeed * scale, " m/s"),
+        row("max lifetime", a.lifetimeSec[1], b.lifetimeSec[1], " s"),
+        row("particles alive (max)", a.maxAlive, b.maxAlive, ""),
+        row("particles alive (mean)", a.meanAlive, b.meanAlive, ""),
+        row("height", a.height * scale, b.height * scale, " m"),
+        row("width", a.width * scale, b.width * scale, " m"),
+        a.hue !== b.hue ? `particle colour ${a.hue} → ${b.hue}` : all ? `particle colour ${a.hue} (unchanged)` : null,
+    ].filter((x): x is string => !!x);
+}
+
+/**
+ * The agent's measuring tool (edit-check prints it after OK): the layer in the workspace run headless in the engine,
+ * as code will measure it afterwards, next to the layer it started from. Particle colour is the start colour ×
+ * colour over lifetime; textures and shaders are not measured (look at a picture for those).
+ */
+export function measureWorkspace(ws: string, pack: LayerPack): { rows: string[]; scale: number } {
+    const schema = read<Schema>(join(ws, ".check", "schema.json"));
+    const base = read<LayerPack>(join(ws, ".check", "base-pack.json"));
+    const file = join(ws, ".check", "placement.json");
+    const scale = existsSync(file) ? read<{ scale: number }>(file).scale : 1;
+    const before = base.measure ?? measurePack(base, schema);
+    const after = measurePack(pack, schema);
+    return { rows: measureRows(before, after, scale, true), scale };
 }

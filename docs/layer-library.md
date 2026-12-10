@@ -53,7 +53,7 @@ npm run layerlib -- assemble "<request>" --rounds 3     # assemble, then refine
    and slower → embers, faint lasting alpha → smoke; sizes relative to F, the source's flame particle) and gives it to
    the model as `codeReads`. The model gives role and `evidence` (which measured numbers match which entry; when it
    differs from `codeReads`, what overrides it: texture, shader, picture), element, style, colours, shape, motion,
-   keywords, a Vietnamese description and standalone strength. Cards keep `roleHint`, so a disagreement stays visible
+   keywords, an English description and standalone strength. Cards keep `roleHint`, so a disagreement stays visible
    (the viewer marks it "code: …"). A layer identical to one already listed (an effect saved twice) is tagged once and
    copies the tags (`tagsFrom`).
 4. **assemble** (model + code): the model reads the tagged layers and the request and answers layers with scale,
@@ -79,17 +79,23 @@ removed): a request becomes a playground turn of kind `assemble` (`src/harness/p
 
 1. **Blueprint** (`expect.ts`): from the request and the knowledge's layer stacks (`fire.sustained-vs-explosion`,
    `fire.sustained-stack`, `fire.layer-stack`, `quality.style-consistency`), what a good effect of this kind needs:
-   kind (sustained or one-shot), style, colours, height and slots (role, job, required or not). "ngọn lửa" alone
+   kind (sustained or one-shot), style, colours, height and slots (role, job, required or not). "a flame" alone
    still gets smoke, glow, flame and embers.
-2. **Pick**: the reference, the library's source effect that matches the request and fills the most required slots,
-   is the expectation; then library layers for every slot, the reference's first. Code adds a required slot the pick
+2. **Pick**: the reference, the library's source effect that matches the request (kind, style, shape, motion; not
+   colour) and fills the most required slots, is the expectation; then library layers for every slot, the
+   reference's first, in any colour. Code adds a required slot the pick
    left empty when the reference has it, and keeps the reference's layers on one scale.
 3. **Tune**: only what the request asks to differ from the reference, or a layer from another source that does not
    fit. Knowledge numbers serve as proportions between layers, never as targets for a reference layer; code holds a
-   reference layer's lifetime, speed, size and rate within ×0.5–2.
+   reference layer's lifetime, speed, size and rate within ×0.5–2. **Recolour**: the model names the colour each
+   layer should show (`recolorTo`, a hex, from the blueprint's colours); code measures the colour the layer shows in
+   its picture (`colour.ts`: texture, material and particle colour together) and works out a hue shift and saturation
+   factor, which `tune.ts recolourFragment` applies at the end of a copy of the layer's fragment shader (HSV), so an
+   orange texture turns pink. A grey layer has no hue and is tinted instead. The model never does hue arithmetic.
 4. **Compare** (`expect.ts`): code measures the result and the reference per role at the same scale (layers,
    particle size, speed, life, particles alive, height) and flags differences beyond ×1.5; with a dev server, both
-   are pictured at the same moment (`layerlib.html?ps=` and `?file=`, under `public/layerlib/runs/vibe-*`). The model
+   are pictured at the same moment (`layerlib.html?ps=` and `?file=`, under `public/layerlib/runs/vibe-*`). The
+   reference is the expectation for shape, motion and proportions, not colour (colour follows the blueprint). The model
    gets the pictures, the table and the flags, names each difference's cause (an asked-for difference is not a
    fault) and answers the revised layers; code applies them and measures again. A role of the blueprint that the
    reference lacks (smoke over a fire whose reference has none) is asked for: it is not flagged as extra, and if
@@ -116,15 +122,42 @@ the layer view: the whole effect on the left, the layer alone on the right, repl
    placement and numbers, every other layer's numbers; no knowledge base), `CONTRACT.md` (`edit-contract.md`), two
    pictures and two small shader templates.
 2. The agent (Codex `workspace-write`, `model.ts callAgent`) changes those files as asked, may generate textures with
-   its image tool, and runs `npm run layerlib -- edit-check <dir>` until it says OK.
+   its image tool, and runs `npm run layerlib -- edit-check <dir>` until it says OK. The check is also its measuring
+   tool: once the files are valid it runs the layer headless and prints particle size, speed, lifetime, alive count,
+   height, width and particle colour before → after, as the effect draws it (placement scale applied), so the agent
+   can verify "slower", "bigger" or "denser" before it finishes.
 3. Code reads the files back and checks them, measures the layer in the headless engine (`split.ts measurePack`),
    publishes the pack, writes the effect with only this layer changed (the others compared for equality) and pictures
    it, which compiles the shaders; an error goes back to the agent, at most twice.
 
 The chat shows what changed, the files and the numbers before → after. **Trước / Sau** plays the effect before the
 edit in both views; **Hoàn tác** (`layer-revert`) takes the layer back to the library layer with its tune; **Ẩn** takes
-a layer out of the whole view. A later request for the whole effect keeps the edited layer unless it asks to replace it:
+a layer out of the whole view. **+ Thêm lớp** (`layer-add`, code only, `edit-turn.ts addLayer`) opens a picker of
+the library's drawable, tagged layers (search, role, optional scale) and adds the one picked after the others, at its
+source position: scale as typed, else that of a layer from the same source, else the effect's median; draw order by
+role (smoke −2, glow −1, sparks/embers/glints 1). The turn goes to the new layer's chat, so Trước / Sau shows the
+effect with and without it, and Sửa works on it like any other layer. **Xoá** (`layer-remove`, code only,
+`edit-turn.ts removeLayer`) takes a layer out (an effect keeps at least one); the layers left keep their keys (a
+repeated layer's key is written down so it does not shift), and the turn stays in the effect's chat, where Trước / Sau
+shows the effect with and without the layer. A later request for the whole effect keeps the edited layer unless it asks to replace it:
 pick is told so, tune does not touch it, and if compare drops it code puts it back (with a note in the chat).
+
+### References (pictures, video)
+
+A request in either chat can carry up to 6 references: 📎, paste (Cmd+V) or drop on the composer. The page shrinks a
+picture (at most 1600 px, PNG or JPEG) and samples a video into 2–8 frames spread over its length (at most 1024 px);
+the video itself is not uploaded, so a format the browser cannot play cannot be used. On send they are stored in
+`evals/playground/<session>/refs/<ref>/` (`meta.json`, `fNN.png|jpg`) and the turn takes their ids (`refs`).
+
+- Whole effect (`assemble`): first a model with pictures (`src/layerlib/reference.ts`, run.ts SETTINGS, about 20 s)
+  reads them as a VFX artist would: effect, kind, style, colours with hex, shape, motion and timing, parts by role,
+  what to leave out. That reading goes with the request to blueprint, pick, tune and compare, and with later
+  follow-ups (`turn.refNote`); the chat shows its English summary. Colour still comes from the library layers
+  (pick chooses layers whose colours match; only an edit recolours).
+- One layer (`layer-edit`): the agent gets the reference pictures after the two pictures of the effect, with a line per
+  picture (still, or a video frame and its time), and is told to match the part the request is about.
+
+A request with references and no words becomes "Làm hiệu ứng giống tham chiếu đính kèm." (or the layer's version).
 
 Viewer: `/layerlib.html` lists sources, layers (with tags) and assembled effects; `?ps=`, `?layer=`, `?assembled=`,
 `?file=/recipes/playground/<s>/t<nn>.json` (a playground turn, edited layers included) and `&only=<key>`.

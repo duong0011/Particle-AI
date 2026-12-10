@@ -30,6 +30,11 @@ Only the files below are read back. Do not change `context.md`, `pictures/`, `CO
   `renderer.renderMode` 0 billboard, 1 stretched, 2 horizontal, 3 vertical, 4 mesh.
 - `renderer`: the ParticleSystemRenderer (render mode, `lengthScale` / `velocityScale` for stretched, `sortingFudge`,
   `maxParticleSize` as a share of the screen, …). Its materials are in material.json.
+- A particle whose shape must read (a star, a shuriken, a heart, a symbol) faces the camera: billboard
+  (`renderMode` 0) with `renderer.alignment` 0 (view), or 3 (facing). Alignment 1 (world) or 2 (local) turns the quad
+  with the layer's axes, so seen from the side it thins to a line. Spin it around z only (`rotationOverLifetime` with
+  `separateAxes` 0, `startRotation3D` 0). Change the alignment only when the request wants particles that lie flat or
+  turn in 3D.
 - `extra`: the Luna particle patch's own settings for this layer (burst probability `bp`, ring buffer `rb`, sheet timing
   `tm`, curve wraps `cw`). Leave it unless you know you need it.
 
@@ -58,15 +63,24 @@ usual). To make one:
 1. Generate it with your built-in image generation tool. Particle textures: the subject centred on a **pure black**
    background, soft edges that fade to black, nothing touching the borders, no text, no frame. A sprite sheet: an
    N × M grid of equal frames (and set `textureSheetAnimation`: `enabled` 1, `numTilesX`, `numTilesY`).
+   Write the image prompt from the effect, not only from the subject: name the effect's style and colours
+   (context.md), how its other layers are drawn (glowing, soft, painted, hand-drawn, … from the effect picture) and
+   the blend (additive: light glowing on black). The texture must read as one more part of this effect. A user's
+   reference picture gives the subject: describe its shape in words, do not hand the picture to the image tool to
+   copy or edit. Report every image prompt you used in `imagePrompts`.
 2. Copy the generated file (it is saved under `~/.codex/generated_images/…`) into `textures/` with a new name. Never
    overwrite a library texture another material might still want; give the new one its own name.
 3. Resize it to a power of two with `python3` and PIL (installed), e.g. 512 × 512, and save it as PNG.
 4. Alpha: for an additive shader black already adds nothing. For an alpha-blended one either set `"alphaUsage": 2` for
    the file in `textures.json` or write an RGBA PNG whose alpha is the brightness.
 5. Point the material slot at the file.
+6. Look at the final file (open the image) next to the effect picture. If it looks pasted in (a photo, a flat or
+   dark solid object, a hard cut-out among soft glowing layers), generate it again with a better prompt.
 
 Prefer a texture that is neutral (white / grey) when the colour comes from the particle colour (startColor,
-colorOverLifetime); bake colour into the texture only when the request needs it.
+colorOverLifetime); bake colour into the texture only when the request needs it. Neutral means bright where the
+particle should show or glow: do not darken it to imitate a material (metal, wood, stone); the particle colour tints
+it.
 
 ## shaders/<folder>/
 
@@ -99,5 +113,14 @@ Run the check and fix everything it reports until it prints `OK`:
 It reads the files back the way the effect will (unknown fields, wrong types, texture sizes, GLSL conventions). The
 shader is compiled for real only in the browser afterwards; if it fails you get the compiler's message in a next round.
 
-Your final answer is the JSON report: `summary` (Vietnamese, what changed and why, as the user will read it),
-`changed` (files), `notes` (Vietnamese: anything you could not do as asked; empty if nothing).
+It is also your measuring tool. Once the files are valid it runs the layer in the engine and prints, before → after
+and as the effect draws it (its scale applied): particle size, speed, max lifetime, particles alive, height, width
+and particle colour (start colour × colour over lifetime; textures and shaders are not measured). Run it whenever you
+want the numbers, not only at the end. When the request asks for something measurable ("slower", "twice as big",
+"lasts longer", "denser"), change the settings, run the check, read the numbers and adjust until they show the change
+asked for; say the measured before → after in your summary. A number that changed when the request did not ask for it
+is a side effect: fix it unless it is needed.
+
+Your final answer is the JSON report: `summary` (English, what changed and why, as the user will read it),
+`changed` (files), `notes` (English: anything you could not do as asked; empty if nothing). Write every text
+field in English, even when the request is in another language.

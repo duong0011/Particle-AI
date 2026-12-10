@@ -133,7 +133,7 @@ export interface LayerReview {
     status: "ok" | "fixed";
     modelRole: string;
     at: string;
-    /** For by: "ai", the AI's reason (Vietnamese) and what settled it; for a person, what they wrote. */
+    /** For by: "ai", the AI's reason (English) and what settled it; for a person, what they wrote. */
     note?: string;
     /** The AI's settled role a person's review replaced; taking the person's review back restores it. */
     prior?: LayerReview;

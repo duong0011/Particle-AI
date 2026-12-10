@@ -52,7 +52,7 @@ For each layer:
    is used to pick layers for new effects and to tune them by that role's entries, so choose the role whose entries
    a person would use to build or fix this layer.
 
-Answer every layer: id, role, decidedBy (numbers, picture or both: what settled it), reason (Vietnamese, two or three
+Answer every layer: id, role, decidedBy (numbers, picture or both: what settled it), reason (English, two or three
 sentences: the numbers compared with the entries, what the picture shows, why this role and not the other).
 
 ## Roles (knowledge base)
@@ -99,7 +99,7 @@ export async function resolveRoles(o: { only?: string[]; say: (s: string) => voi
             const before = modelRole(c);
             // The layer and its copies.
             for (const d of cards.filter((x) => x.tags && sameLayerKey(x) === sameLayerKey(c) && x.review?.by !== "person")) {
-                d.review = { role: a.role, by: "ai", status: a.role === before ? "ok" : "fixed", modelRole: before, at, note: `${a.reason} (dựa vào: ${a.decidedBy})` };
+                d.review = { role: a.role, by: "ai", status: a.role === before ? "ok" : "fixed", modelRole: before, at, note: `${a.reason} (decided by: ${a.decidedBy})` };
                 d.tags!.role = a.role;
             }
             o.say(`  ${c.id}: tag ${before} / code ${c.roleHint!.role} → ${a.role} (${a.decidedBy}): ${a.reason}`);

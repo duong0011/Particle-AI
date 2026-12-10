@@ -6,18 +6,24 @@
 // tunes for what the request asks, then the result compared with the reference (numbers and pictures), the causes of
 // each difference and one round of fixes. The model does not write a recipe. A layer-edit turn changes one layer of
 // the effect on screen with a coding agent (src/layerlib/edit-turn.ts), the others locked; layer-revert takes a
-// layer's edit back. Storage, under evals/playground/<session>/:
+// layer's edit back; layer-add puts a library layer the user picked into the effect, layer-remove takes one out (code only). Storage, under evals/playground/<session>/:
 //   session.json          id, createdAt
 //   turns/<nn>.json       request, history choice, status, result
-//   turns/<nn>/           the model calls (blueprint/, pick/, tune/, compare/; layer/ and agent/ for an edit) and
-//                         assembled.json (pointers to layers and placements)
+//   turns/<nn>/           the model calls (reference/, blueprint/, pick/, tune/, compare/; layer/ and agent/ for an
+//                         edit) and assembled.json (pointers to layers and placements)
+//   refs/<ref>/           pictures or video frames the user attached (playground-store.ts RefMeta)
+// With references, an assemble turn first has a model read them (src/layerlib/reference.ts) and sends that reading
+// along with the request; a layer edit gives the pictures to its agent.
 // The effect is also copied to public/recipes/playground/<session>/t<nn>.json for the preview, an edited layer's pack
 // to public/recipes/playground/<session>/edits/<layer>/t<nn>/.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pickLayers, vibeNotes } from "../layerlib/assemble";
-import { editLayer, revertLayer } from "../layerlib/edit-turn";
-import { VIBE_MODEL } from "../layerlib/model";
+import { addLayer, editLayer, removeLayer, revertLayer } from "../layerlib/edit-turn";
+import { layerKeys } from "../layerlib/layers";
+import { readCards } from "../layerlib/split";
+import { VIBE_MODEL, modelLabel, setModelOverride } from "../layerlib/model";
+import { readReference, refPictures, refListing, withReference } from "../layerlib/reference";
 import { ASSEMBLED_FORMAT, type AssembledLayers } from "../layerlib/types";
 import { ROOT, rel } from "./run";
 import { EFFECT_KINDS, turnFile, turnsDir, type PlaygroundTurn } from "./playground-store";
@@ -54,9 +60,11 @@ async function turn(args: string[]): Promise<number> {
     const session = arg(args, "session");
     const n = Number(arg(args, "turn"));
     const t = readTurn(session, n);
+    // The model picked in the chat, for every step of this turn (none: each step's own default).
+    setModelOverride(t.modelChoice);
     try {
         if (t.kind === "assemble") return await assembleTurn(session, t);
-        if (t.kind === "layer-edit" || t.kind === "layer-revert") return await layerTurn(session, t);
+        if (t.kind === "layer-edit" || t.kind === "layer-revert" || t.kind === "layer-add" || t.kind === "layer-remove") return await layerTurn(session, t);
         throw new Error(`turn kind "${t.kind}" was removed: the playground assembles from the layer library and edits its layers`);
     } catch (e) {
         writeTurn(session, { ...t, status: "failed", finishedAt: new Date().toISOString(), error: (e as Error).message });
@@ -71,6 +79,20 @@ async function turn(args: string[]): Promise<number> {
  */
 async function assembleTurn(session: string, t: PlaygroundTurn): Promise<number> {
     const dir = join(turnsDir(ROOT, session), pad(t.n));
+    const progress: string[] = [];
+    const say = (s: string) => {
+        console.log(s);
+        progress.push(s);
+        writeTurn(session, { ...t, progress: [...progress] });
+    };
+    let refMs = 0;
+    if (t.refs?.length) {
+        say(`đọc tham chiếu (${t.refs.length})`);
+        const r = await readReference({ session, request: t.request, refs: t.refs, dir });
+        t = { ...t, refNote: r.note };
+        refMs = r.ms;
+        say(`tham chiếu: ${r.note.summary}`);
+    }
     const earlier = earlierTurns(session, t.n);
     const base = t.context.history ? baseOf(earlier, t.baseTurn) : undefined;
     const prev = base ? readAssembled(session, base.n) : undefined;
@@ -79,7 +101,7 @@ async function assembleTurn(session: string, t: PlaygroundTurn): Promise<number>
             ? { requests: effectRequests(earlier, base.n), layers: prev.layers, reference: prev.compared?.reference.psId, blueprint: prev.blueprint }
             : undefined;
     // The dev server's address (playground-plugin.ts): the compare step pictures the result beside its reference.
-    const r = await pickLayers({ request: t.request, previous, dir, base: process.env.LAYERLIB_BASE, say: (s) => console.log(s) });
+    const r = await pickLayers({ request: withReference(t.request, t.refNote), previous, dir, base: process.env.LAYERLIB_BASE, say });
     const { answer, layers, problems, ms, tuneNote, tuned, blueprint, compared } = r;
     const recipe: AssembledLayers = { format: ASSEMBLED_FORMAT, name: answer.name, request: t.request, summary: answer.summary, layers, missing: answer.missing, problems, tuneNote, tuned, blueprint, compared };
     writeFileSync(join(dir, "assembled.json"), JSON.stringify(recipe, null, 2) + "\n");
@@ -88,13 +110,14 @@ async function assembleTurn(session: string, t: PlaygroundTurn): Promise<number>
     writeFileSync(join(ROOT, "public/recipes", `${previewName}.json`), JSON.stringify(recipe, null, 2) + "\n");
     writeTurn(session, {
         ...t,
+        progress,
         status: "done",
         finishedAt: new Date().toISOString(),
         result: {
             runDir: rel(dir),
-            model: `${VIBE_MODEL.model} (${VIBE_MODEL.reasoningEffort})`,
+            model: modelLabel(VIBE_MODEL),
             exitCode: 0,
-            latencyMs: ms,
+            latencyMs: ms + refMs,
             usage: null,
             parseError: null,
             valid: true,
@@ -102,7 +125,7 @@ async function assembleTurn(session: string, t: PlaygroundTurn): Promise<number>
             previewName,
             // What the user reads in the chat: the effect, and what the library could not give. Layers and placements
             // stay in assembled.json.
-            notes: vibeNotes(r),
+            notes: [...(t.refNote ? [`Tham chiếu: ${t.refNote.summary}`] : []), ...vibeNotes(r)],
         },
     });
     return 0;
@@ -118,14 +141,16 @@ function readAssembled(session: string, n: number): AssembledLayers {
 }
 
 /** The effect-level requests up to a turn (layer edits are the layer's own history). */
-const effectRequests = (earlier: PlaygroundTurn[], upTo: number) => earlier.filter((x) => x.kind === "assemble" && x.n <= upTo && x.status === "done").map((x) => x.request);
+const effectRequests = (earlier: PlaygroundTurn[], upTo: number) =>
+    earlier.filter((x) => x.kind === "assemble" && x.n <= upTo && x.status === "done").map((x) => withReference(x.request, x.refNote));
 
 /**
  * layer-edit: one layer of the effect on screen (baseTurn) changed by an agent as asked, the other layers locked.
- * layer-revert: that layer's edit taken back. Both write a new effect, so Trước/Sau and later turns work as for assemble.
+ * layer-revert: that layer's edit taken back. layer-add: a library layer added after the others (its key goes on the
+ * turn, so the turn shows in that layer's chat). layer-remove: that layer taken out, the others' keys kept. Each writes a new effect, so Trước/Sau and later turns work as for assemble.
  */
 async function layerTurn(session: string, t: PlaygroundTurn): Promise<number> {
-    if (!t.layerKey) throw new Error("no layer given");
+    if (!t.layerKey && t.kind !== "layer-add") throw new Error("no layer given");
     const dir = join(turnsDir(ROOT, session), pad(t.n));
     mkdirSync(dir, { recursive: true });
     const earlier = earlierTurns(session, t.n);
@@ -141,8 +166,22 @@ async function layerTurn(session: string, t: PlaygroundTurn): Promise<number> {
         writeTurn(session, { ...t, progress: [...progress] });
     };
     let recipe: AssembledLayers, notes: string[], ms = 0, model = "code";
-    if (t.kind === "layer-revert") {
-        recipe = revertLayer(prev, t.layerKey);
+    if (t.kind === "layer-add") {
+        const card = readCards().find((c) => c.id === t.add?.layerId);
+        if (!card) throw new Error(`no layer ${t.add?.layerId} in the library (cards.json)`);
+        const added = addLayer(prev, card, t.add?.scale);
+        recipe = added.recipe;
+        t = { ...t, layerKey: added.key };
+        const l = recipe.layers.at(-1)!;
+        notes = [`Thêm lớp ${card.tags?.role ?? "?"} · ${card.objectName} (${card.sourceName}): ×${l.scale}, thứ tự vẽ ${l.sortingOrder ?? 0}, đứng ở vị trí gốc của nó.`];
+    } else if (t.kind === "layer-remove") {
+        recipe = removeLayer(prev, t.layerKey!);
+        const gone = prev.layers[layerKeys(prev.layers).indexOf(t.layerKey!)];
+        const card = readCards().find((c) => c.id === gone.layerId);
+        const name = card ? `${card.tags?.role ?? "?"} · ${card.objectName} (${card.sourceName})` : t.layerKey;
+        notes = [`Xoá lớp ${name} khỏi hiệu ứng, còn ${recipe.layers.length} lớp. Trước / Sau để so.`];
+    } else if (t.kind === "layer-revert") {
+        recipe = revertLayer(prev, t.layerKey!);
         notes = [`Lớp ${t.layerKey}: bỏ mọi chỉnh sửa, về lại lớp gốc trong thư viện.`];
     } else {
         const r = await editLayer({
@@ -152,8 +191,9 @@ async function layerTurn(session: string, t: PlaygroundTurn): Promise<number> {
             base: prev,
             baseFile: `/recipes/${base.result!.previewName}.json`,
             requests: effectRequests(earlier, base.n),
-            layerKey: t.layerKey,
+            layerKey: t.layerKey!,
             request: t.request,
+            references: t.refs?.length ? { pictures: refPictures(session, t.refs), listing: refListing(t.refs) } : undefined,
             previewBase: process.env.LAYERLIB_BASE,
             outFile,
             say,

@@ -2,7 +2,9 @@
 // and keepThroughCompare (what compare may not take away).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { holdReference, keepThroughCompare } from "../layerlib/assemble";
+import { deflateSync } from "node:zlib";
+import { cleanTune, holdReference, keepThroughCompare } from "../layerlib/assemble";
+import { pictureColour, recolourTo } from "../layerlib/colour";
 import { byRole, differences, type Measured } from "../layerlib/expect";
 import type { LayerMeasure } from "../layerlib/types";
 
@@ -15,8 +17,8 @@ test("a crushed flame and a missing glow are flagged; an untouched layer is not"
     const ref = byRole([layer("p", "energy-core", measure(0.6, 3, 6.5, [0, 1.9])), layer("g", "glow", measure(1.5, 0, 1, [0, 1.6])), layer("e", "embers", measure(0.06, 1.6, 17, [0, 2.1]))]);
     const got = byRole([layer("p", "energy-core", measure(0.6, 0.12, 3.7, [0, 0.8])), layer("e", "embers", measure(0.06, 1.6, 17, [0, 2.1]))]);
     const d = differences(ref, got);
-    assert.ok(d.some((x) => x.role === "glow" && x.what.startsWith("thiếu")));
-    assert.ok(d.some((x) => x.role === "energy-core" && x.what.startsWith("tốc độ")));
+    assert.ok(d.some((x) => x.role === "glow" && x.what.startsWith("missing")));
+    assert.ok(d.some((x) => x.role === "energy-core" && x.what.startsWith("speed")));
     assert.ok(!d.some((x) => x.role === "embers"));
 });
 
@@ -40,7 +42,7 @@ test("a role the blueprint asks for is not extra, even when the reference lacks 
     const got = byRole([layer("p", "energy-core", measure(0.6, 3, 6.5, [0, 1.9])), layer("s", "smoke", measure(1, 2, 5, [0.3, 3])), layer("x", "sparks", measure(0.05, 4, 20, [0, 1]))]);
     const d = differences(ref, got, ["energy-core", "smoke"]);
     assert.ok(!d.some((x) => x.role === "smoke"));
-    assert.ok(d.some((x) => x.role === "sparks" && x.what.startsWith("thêm")));
+    assert.ok(d.some((x) => x.role === "sparks" && x.what.startsWith("extra")));
     assert.ok(differences(ref, got).some((x) => x.role === "smoke"));
 });
 
@@ -52,7 +54,7 @@ test("compare may not drop an edited layer or empty a blueprint slot; other drop
         { psId: "b", objectId: "3", layerId: "glow", why: "", scale: 0.5, tune: { size: 0.7 } },
         { psId: "c", objectId: "4", layerId: "spark", why: "", scale: 1 },
     ];
-    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0 };
+    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "" };
     const revised = [{ layerId: "core", scale: 2, tune: neutral, why: "" }];
     const slots = ["energy-core", "smoke", "glow"].map((role) => ({ role, job: "" }));
     const notes = keepThroughCompare(before, revised, slots, (id) => roles[id]);
@@ -69,9 +71,54 @@ test("compare swapping an edited layer: the edited one comes back and the stand-
         { psId: "a", objectId: "1", layerId: "core", why: "" },
         { psId: "b", objectId: "2", layerId: "mine", why: "", edit: { rev: 1, pack: "/p.json", summary: "tím", history: [] } },
     ];
-    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0 };
+    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "" };
     const revised = [{ layerId: "core", scale: 1, tune: neutral, why: "" }, { layerId: "grey", scale: 2, tune: neutral, why: "" }];
     const notes = keepThroughCompare(before, revised, [{ role: "smoke", job: "" }], (id) => roles[id]);
     assert.deepEqual(revised.map((r) => r.layerId), ["core", "mine"]);
     assert.ok(notes[0].includes("thay lớp đã sửa mine bằng grey"));
+});
+
+test("recolour: code works out the hue shift from the colour the layer shows; grey layers are tinted", () => {
+    // A gold flame (42°) to pink (#ff4fb4, about 326°): −76°, never the long way round.
+    const gold = { hex: "#fec52f", hue: 42, saturation: 0.82 };
+    assert.deepEqual(recolourTo(gold, "#ff4fb4").tune.hue, -76);
+    // Cyan (187°) to pink: +139°.
+    assert.equal(recolourTo({ hex: "#5a6d6f", hue: 187, saturation: 0.5 }, "#ff4fb4").tune.hue, 139);
+    // A grey target takes the colour out; a grey layer gets the target as a tint.
+    assert.deepEqual(recolourTo(gold, "#808080").tune, { saturation: 0 });
+    assert.deepEqual(recolourTo({ hex: "#808080", hue: 0, saturation: 0.05 }, "#3366ff").tune, { tint: [0.2, 0.4, 1] });
+    assert.ok(recolourTo(gold, "pink").problems.length);
+    // "" keeps the recolour the layer already had.
+    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "" };
+    assert.deepEqual(cleanTune(neutral, "no-such-layer", { hue: -76, saturation: 0.84 }).tune, { hue: -76, saturation: 0.84 });
+    assert.equal(cleanTune(neutral, "no-such-layer").tune, undefined);
+});
+
+test("pictureColour: hue of what differs from the grey background", () => {
+    const w = 4, h = 4;
+    const raw = Buffer.alloc(h * (w * 3 + 1));
+    for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+            const i = y * (w * 3 + 1) + 1 + x * 3;
+            const lit = x < 2;
+            raw[i] = lit ? 40 : 71;
+            raw[i + 1] = lit ? 90 : 71;
+            raw[i + 2] = lit ? 230 : 71;
+        }
+    const chunk = (type: string, body: Buffer) => {
+        const b = Buffer.alloc(12 + body.length);
+        b.writeUInt32BE(body.length, 0);
+        b.write(type, 4, "ascii");
+        body.copy(b, 8);
+        return b;
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(w, 0);
+    ihdr.writeUInt32BE(h, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 2;
+    const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+    const c = pictureColour(png)!;
+    assert.ok(Math.abs(c.hue - 224) <= 1, `hue ${c.hue}`);
+    assert.equal(c.hex, "#285ae6");
 });

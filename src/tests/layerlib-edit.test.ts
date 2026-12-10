@@ -1,7 +1,7 @@
-// Layer edit (edit.ts, layer-doc.ts, layers.ts packs, edit-turn.ts revertLayer): the named doc goes back to the same
+// Layer edit (edit.ts, layer-doc.ts, layers.ts packs, edit-turn.ts revertLayer, addLayer, removeLayer): the named doc goes back to the same
 // DTO, wrong fields are refused with their path, a workspace reads back as the layer it was written from, an edited
 // layer's assets never leak into a layer that shares them, GLSL conventions are checked, and taking an edit back
-// leaves every other layer as it was. Tests that need the Particles Library app skip when it is not running.
+// leaves every other layer as it was; an added layer goes last and keeps the others' keys. Tests that need the Particles Library app skip when it is not running.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -10,11 +10,12 @@ import { join } from "node:path";
 import { docToDto, dtoToDoc, type Schema } from "../layerlib/layer-doc";
 import { lintProgram, pngSize, readWorkspace, textureHashes, writeWorkspace } from "../layerlib/edit";
 import { composeLayers, layerIds, layerKeys, packLayer, type LayerPack } from "../layerlib/layers";
-import { revertLayer } from "../layerlib/edit-turn";
+import { addLayer, removeLayer, revertLayer } from "../layerlib/edit-turn";
+import { recolourFragment } from "../layerlib/tune";
 import { readCards } from "../layerlib/split";
 import { Library } from "../layerlib/library";
 import { API } from "../layerlib/paths";
-import { ASSEMBLED_FORMAT, type AssembledLayers, type LunaBundle } from "../layerlib/types";
+import { ASSEMBLED_FORMAT, type AssembledLayers, type LayerCard, type LunaBundle } from "../layerlib/types";
 
 const T = "Luna.Unity.DTO.UnityEngine.";
 const schema: { fields: Record<string, Record<string, number>> } = {
@@ -175,6 +176,30 @@ test("compose: an edited layer's assets are its own; the layer that shares them 
     assert.deepEqual(edited.scale, [2, 2, 2]);
 });
 
+test("recolour: a layer's tune recolours copies of its material and shader; the layer sharing them keeps the original", () => {
+    const src = fakeBundle();
+    src.programs.prog = { ...src.programs.prog, fragment: "varying vec4 xlv_COLOR;\nvoid main() { gl_FragData[0] = xlv_COLOR; }" };
+    const out = composeLayers("e", [{ src, placement: { psId: src.psId, objectId: "a", tune: { hue: -160, saturation: 1.2 } } }, { src, placement: { psId: src.psId, objectId: "b" } }], schema);
+    const [recoloured, other] = out.objects.slice(1);
+    assert.deepEqual(recoloured.renderer!.materials, ["R0:mat"]);
+    assert.deepEqual(other.renderer!.materials, ["mat"]);
+    assert.equal(out.materials["R0:mat"].program, "R0:prog");
+    const frag = String(out.programs["R0:prog"].fragment);
+    assert.match(frag, /void layerlib_main\(\)/);
+    assert.equal(frag.match(/\bvoid\s+main\s*\(/g)?.length, 1);
+    assert.match(frag, /fract\(layerlib_h\.x \+ -0\.4444/);
+    assert.match(frag, /gl_FragColor = vec4\(layerlib_hsv2rgb/);
+    assert.match(frag, /vec4 layerlib_out = vec4\(0\.0\);\nvoid layerlib_main\(\) \{ layerlib_out = xlv_COLOR; \}/);
+    assert.ok(!/gl_FragData/.test(frag));
+    assert.equal(String(out.programs.prog.fragment), "varying vec4 xlv_COLOR;\nvoid main() { gl_FragData[0] = xlv_COLOR; }");
+    // A pack bakes the recolour in, so an edit starts from the colours on screen.
+    const pack = packLayer(src, { psId: src.psId, objectId: "a", tune: { hue: -30 } }, "fake-flame", schema);
+    assert.match(String(Object.values(pack.programs)[0].fragment), /layerlib_main/);
+    // No recolour: the layer's assets as they are.
+    assert.equal(recolourFragment("void main(void) { gl_FragColor = vec4(1.0); }", { hue: 90 }).includes("gl_FragColor = vec4(layerlib_hsv2rgb"), true);
+    assert.throws(() => recolourFragment("void helper() {}", { hue: 90 }), /0 main functions/);
+});
+
 test("layer keys: the same layer twice gets #2", () => {
     assert.deepEqual(layerKeys([{ layerId: "a" }, { layerId: "b" }, { layerId: "a" }]), ["a", "b", "a#2"]);
     assert.deepEqual(layerKeys([{ layerId: "a", key: "a" }, { layerId: "a" }]), ["a", "a#2"]);
@@ -198,6 +223,60 @@ test("revert: only that layer loses its edit", () => {
     assert.deepEqual(out.layers[0].tune, { speed: 0.5 });
     assert.deepEqual(out.layers[1], recipe.layers[1]);
     assert.throws(() => revertLayer(out, "a"), /no edit/);
+});
+
+test("add: a library layer goes last, scaled like its source, ordered by role", () => {
+    const recipe: AssembledLayers = {
+        format: ASSEMBLED_FORMAT,
+        name: "x",
+        request: "r",
+        summary: "",
+        missing: "",
+        problems: [],
+        layers: [
+            { psId: "p", objectId: "1", layerId: "a", why: "", scale: 2, key: "a", edit: { rev: 1, pack: "/x.json", summary: "s", history: [] } },
+            { psId: "q", objectId: "2", layerId: "b", why: "", scale: 0.5 },
+            { psId: "r", objectId: "3", layerId: "c", why: "", scale: 1 },
+        ],
+    };
+    const card = (id: string, psId: string, role: string) => ({ id, psId, objectId: "9", drawable: true, tags: { role } }) as unknown as LayerCard;
+    const same = addLayer(recipe, card("d", "q", "smoke"));
+    assert.equal(same.recipe.layers.length, 4);
+    assert.deepEqual(same.recipe.layers.slice(0, 3), recipe.layers);
+    assert.equal(same.key, "d");
+    assert.equal(same.recipe.layers[3].scale, 0.5);
+    assert.equal(same.recipe.layers[3].sortingOrder, -2);
+    const other = addLayer(recipe, card("e", "z", "energy-core"));
+    assert.equal(other.recipe.layers[3].scale, 1); // the median
+    assert.equal(other.recipe.layers[3].sortingOrder, undefined);
+    assert.equal(addLayer(recipe, card("a", "p", "sparks"), 3).key, "a#2");
+    assert.equal(addLayer(recipe, card("a", "p", "sparks"), 3).recipe.layers[3].scale, 3);
+    assert.throws(() => addLayer(recipe, card("f", "z", "glow"), 40), /out of/);
+    assert.throws(() => addLayer(recipe, { ...card("g", "z", "glow"), drawable: false }), /not drawable/);
+});
+
+test("remove: the layer leaves, the others keep their keys", () => {
+    const recipe: AssembledLayers = {
+        format: ASSEMBLED_FORMAT,
+        name: "x",
+        request: "r",
+        summary: "",
+        missing: "",
+        problems: [],
+        layers: [
+            { psId: "p", objectId: "1", layerId: "a", why: "" },
+            { psId: "p", objectId: "2", layerId: "b", why: "" },
+            { psId: "p", objectId: "1", layerId: "a", why: "", scale: 2 },
+        ],
+    };
+    assert.deepEqual(layerKeys(recipe.layers), ["a", "b", "a#2"]);
+    const out = removeLayer(recipe, "a");
+    assert.deepEqual(layerKeys(out.layers), ["b", "a#2"]);
+    assert.equal(out.layers[1].scale, 2);
+    assert.deepEqual(out.layers[0], recipe.layers[1]);
+    assert.deepEqual(layerKeys(removeLayer(recipe, "b").layers), ["a", "a#2"]);
+    assert.throws(() => removeLayer(recipe, "c"), /no layer c/);
+    assert.throws(() => removeLayer({ ...recipe, layers: [recipe.layers[0]] }, "a"), /at least one/);
 });
 
 test("library layers: every favourite layer survives a workspace round trip", async (t) => {

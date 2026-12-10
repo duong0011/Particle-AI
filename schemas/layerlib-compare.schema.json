@@ -81,6 +81,14 @@
                 "items": {
                   "type": "number"
                 }
+              },
+              "brightness": {
+                "type": "number",
+                "description": "Recolour: × brightness of what the layer draws; 1 = as it is."
+              },
+              "recolorTo": {
+                "type": "string",
+                "description": "The colour the layer should show, #RRGGBB; code recolours what its shader draws (texture included) from the colour it shows now. \"\" keeps its colour."
               }
             },
             "required": [
@@ -90,7 +98,9 @@
               "rate",
               "gravityUp",
               "opacity",
-              "tint"
+              "tint",
+              "brightness",
+              "recolorTo"
             ]
           },
           "why": {

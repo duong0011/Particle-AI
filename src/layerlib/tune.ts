@@ -1,7 +1,10 @@
 // Tuning a library layer: a few multipliers (and one offset) on its ParticleSystem DTO, so a layer picked as it is can
-// be brought to what the knowledge base says its role needs (slower embers, longer smoke, a denser flame). The layer's
-// look (texture, material, shader) is never changed. Applied to a copy of the DTO when layers are composed
-// (layers.ts composeLayers); the source bundle is not touched. No fs, no DOM: runs in Node and in the page.
+// be brought to what the knowledge base says its role needs (slower embers, longer smoke, a denser flame), applied to a
+// copy of the DTO when layers are composed (layers.ts composeLayers). And a recolour (hue, saturation, brightness): a
+// layer is picked for its kind, shape and style, not its colour, and the recolour turns what its shader draws (texture,
+// material colours and particle colour together) to the colours asked for. It wraps a copy of the layer's fragment
+// shader (recolourFragment); textures and materials stay. The source bundle is not touched. No fs, no DOM: runs in Node
+// and in the page.
 // DTO fields are found by name through the library's schema (GET /v1/luna/schema), as pp-luna-data.js reads them.
 
 /** What can be tuned, and its allowed range. A missing field means "as it is". */
@@ -20,7 +23,16 @@ export interface Tune {
     opacity?: number;
     /** × red, green, blue of the start colour (0–1 each): filters the particle colour; the texture's own colour stays. */
     tint?: [number, number, number];
+    /** Recolour: degrees added to the hue of every pixel the layer draws (texture and material colours included). */
+    hue?: number;
+    /** Recolour: × saturation of what the layer draws (0 grey, 1 as it is). */
+    saturation?: number;
+    /** Recolour: × brightness of what the layer draws. */
+    brightness?: number;
 }
+
+/** The fields that recolour the layer's shader output rather than its particle system. */
+export const RECOLOUR_KEYS = ["hue", "saturation", "brightness"] as const;
 
 export const TUNE_LIMITS: Record<Exclude<keyof Tune, "tint">, [number, number]> & { tint: [number, number] } = {
     lifetime: [0.25, 4],
@@ -30,6 +42,9 @@ export const TUNE_LIMITS: Record<Exclude<keyof Tune, "tint">, [number, number]> 
     gravityUp: [-15, 15],
     opacity: [0, 1.5],
     tint: [0, 1],
+    hue: [-180, 180],
+    saturation: [0, 2],
+    brightness: [0.25, 3],
 };
 
 /** The project's gravity (y, m/s²) that gravityModifier multiplies: preview-settings.js PROJECT_GRAVITY. */
@@ -145,5 +160,62 @@ export function tuneText(t: Tune): string {
     if (t.gravityUp) parts.push(`gravity ${t.gravityUp > 0 ? "+" : ""}${t.gravityUp} m/s² up`);
     x("opacity", t.opacity);
     if (t.tint && t.tint.some((v) => v !== 1)) parts.push(`tint ${t.tint.map((v) => Math.round(v * 100) / 100).join("/")}`);
+    if (t.hue) parts.push(`hue ${t.hue > 0 ? "+" : ""}${Math.round(t.hue)}°`);
+    x("saturation", t.saturation);
+    x("brightness", t.brightness);
     return parts.join(", ");
+}
+
+/** True when the tune recolours the layer's shader output. */
+export function recolours(t: Tune | undefined): boolean {
+    return !!t && (!!t.hue || (t.saturation !== undefined && t.saturation !== 1) || (t.brightness !== undefined && t.brightness !== 1));
+}
+
+const glslFloat = (v: number) => (Number.isInteger(v) ? v.toFixed(1) : String(v));
+
+/**
+ * A fragment shader (GLSL ES 1.0, as the library and the edit write them) with the tune's recolour applied to what it
+ * outputs: its main becomes layerlib_main, and a new main runs it, then shifts the output's hue, multiplies its
+ * saturation and brightness in HSV. Additive and alpha-blended output both keep their alpha; black stays black.
+ */
+export function recolourFragment(fragment: string, t: Tune): string {
+    const main = /\bvoid\s+main\s*\(\s*(?:void)?\s*\)/g;
+    const found = fragment.match(main) ?? [];
+    if (found.length !== 1) throw new Error(`recolour: the fragment shader has ${found.length} main functions, expected 1`);
+    // The output is never read back: Babylon renames gl_FragColor for WebGL2 and only lets it be written. The original
+    // code writes a variable of its own, declared before its main; the new main writes the recoloured value once.
+    const output = /\bgl_FragData\s*\[\s*0\s*\]|\bgl_FragColor\b/g;
+    const writes = fragment.replace(output, "layerlib_out");
+    const at = writes.search(main);
+    const hue = glslFloat(((t.hue ?? 0) / 360) % 1);
+    const sat = glslFloat(t.saturation ?? 1);
+    const bright = glslFloat(t.brightness ?? 1);
+    return (
+        writes.slice(0, at) +
+        "vec4 layerlib_out = vec4(0.0);\n" +
+        writes.slice(at).replace(main, "void layerlib_main()") +
+        `
+// layerlib recolour (tune.ts recolourFragment): hue ${t.hue ?? 0}°, saturation ×${t.saturation ?? 1}, brightness ×${t.brightness ?? 1}
+vec3 layerlib_rgb2hsv(vec3 c) {
+    vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + 1.0e-10)), d / (q.x + 1.0e-10), q.x);
+}
+vec3 layerlib_hsv2rgb(vec3 c) {
+    vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+    return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
+void main() {
+    layerlib_main();
+    vec3 layerlib_h = layerlib_rgb2hsv(max(layerlib_out.rgb, vec3(0.0)));
+    layerlib_h.x = fract(layerlib_h.x + ${hue});
+    layerlib_h.y = clamp(layerlib_h.y * ${sat}, 0.0, 1.0);
+    layerlib_h.z = layerlib_h.z * ${bright};
+    gl_FragColor = vec4(layerlib_hsv2rgb(layerlib_h), layerlib_out.a);
+}
+`
+    );
 }

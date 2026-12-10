@@ -17,7 +17,8 @@ import { measurePack, measureTuned, readCards } from "./split";
 import { loadPackFile } from "./edit-turn";
 import { slug } from "./layers";
 import { emitMode, roleKnowledge, type Role } from "./roles";
-import { TUNE_LIMITS, checkTune, tuneText, type Tune } from "./tune";
+import { TUNE_LIMITS, checkTune, type Tune } from "./tune";
+import { layerColour, recolourTo } from "./colour";
 import { byRole, compare, differences, makeBlueprint, numbers, referenceRows, rowText, sources, tableLines, type Blueprint, type CompareAnswer, type CompareLayer, type Measured, type RoleRow } from "./expect";
 import type { AssembledRecipe, LayerCard } from "./types";
 
@@ -75,7 +76,7 @@ export function entry(c: LayerCard) {
     };
 }
 
-/** A conversation's current effect, for a follow-up request ("to hơn", "thêm khói"). */
+/** A conversation's current effect, for a follow-up request ("bigger", "add smoke"). */
 export interface Previous {
     requests: string[];
     layers: AssembledRecipe["layers"];
@@ -84,8 +85,14 @@ export interface Previous {
 }
 
 const TUNE_SCHEMA = "schemas/layerlib-tune.schema.json";
-/** A tune that changes nothing, all seven values (what compare answers for a layer taken as it is). */
-const NEUTRAL_TUNE: Required<Tune> = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1], gravityUp: 0 };
+/**
+ * A tune as the model answers it (tune and compare schemas): the particle-system values, and the colour the layer
+ * should show (recolorTo, "" keeps it) with a brightness; code works out the recolour (colour.ts recolourTo).
+ * hue / saturation ride along only when code passes a layer's earlier recolour back (keepThroughCompare).
+ */
+export type TuneAnswer = Required<Omit<Tune, "hue" | "saturation">> & { recolorTo: string } & Pick<Tune, "hue" | "saturation">;
+/** A tune that changes nothing (what compare answers for a layer taken as it is). */
+const NEUTRAL_TUNE: TuneAnswer = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1], gravityUp: 0, brightness: 1, recolorTo: "" };
 
 
 /** Sizes of a layer, in metres at scale 1: what is drawn (bounds) and one particle. */
@@ -99,30 +106,36 @@ function sizes(c: LayerCard) {
 function pickPrompt(request: string, cards: LayerCard[], bp: Blueprint, previous?: Previous): string {
     const lib = cards.map((c) => {
         const t = c.tags!;
-        return { id: c.id, source: `${c.sourceName} (${c.psId})`, role: t.role, style: t.style, colors: t.colors, shape: t.shape, motion: t.motion, description: t.description, loop: c.measure.loop, ...sizes(c) };
+        return { id: c.id, source: `${c.sourceName} (${c.psId})`, role: t.role, style: t.style, shape: t.shape, motion: t.motion, description: t.description, colorsNow: t.colors, loop: c.measure.loop, ...sizes(c) };
     });
     const src = sources(cards, bp).map(({ fillCount: _, ...s }) => s);
     return `Build a particle effect for the request below from a library of layers. Each layer is one particle system cut
 out of an effect the team likes. A layer is used exactly as it is (look, shader, material, particles); here you only
 choose layers and give each a scale (uniform: 2 = twice as big, particles and all). A later step may tune them.
 
+Colour does not decide the pick. A later step recolours any layer (hue, saturation and brightness of everything it
+draws, texture included) to the blueprint's colours, so a blue fire can be built from orange fire layers. Choose by
+kind, style, shape and motion; colorsNow is only what a layer shows before that step.
+
 The blueprint says what a good effect for this request is made of (from the knowledge base): its kind, style,
 colours, height and its slots, the layers it needs.
 
 1. Reference. Take the source effect of the library that best matches the request (kind: every layer loops for a
-   sustained effect; style; colours: they cannot be changed) and fills the most required slots ("Sources" below). It
-   is the expectation: the result should look like it, changed only where the request asks. Answer its psId.
+   sustained effect; style; shape and motion; not colour) and fills the most required slots ("Sources" below). It
+   is the expectation: the result should look like it, changed only where the request asks (its colours included).
+   Answer its psId.
 2. Fill every slot, required first. Take the reference's layers first: every reference layer whose role fills a slot
    (one slot may take two layers of the reference, as a back flame and a front flame both fill energy-core). Only
-   when the reference has nothing for a slot, take the best layer of another source with the same style and colours.
+   when the reference has nothing for a slot, take the best layer of another source with the same style, in any
+   colour.
 3. Scales. The reference's layers share one scale, chosen so the main part is about the blueprint's heightM tall
    (heightM, widthM and particleM are each layer's sizes at scale 1). A layer from another source gets the scale that
    fits it to the reference's layers.
 4. A required slot left empty goes in missing with why.
 
-Answer: name (short slug, a-z 0-9 -), summary (one sentence, Vietnamese, what the effect looks like; no sizes),
-reference (psId), referenceWhy (Vietnamese, short: why this source), layers (slot: the slot's role; layerId; scale;
-why: Vietnamese, short), missing (Vietnamese; "" if nothing).
+Answer: name (short slug, a-z 0-9 -), summary (one sentence, English, what the effect looks like; no sizes),
+reference (psId), referenceWhy (English, short: why this source), layers (slot: the slot's role; layerId; scale;
+why: English, short), missing (English; "" if nothing).
 
 ## Blueprint
 
@@ -169,7 +182,7 @@ interface Picked {
  * knowledge; the model changes only what the request asks to differ from the reference, or fits a layer from another
  * source to the reference's layers.
  */
-function tunePrompt(request: string, picked: Picked[], cards: LayerCard[], reference: { psId: string; name: string }, expected: RoleRow[]): string {
+function tunePrompt(request: string, picked: Picked[], cards: LayerCard[], reference: { psId: string; name: string }, expected: RoleRow[], colors: string[]): string {
     const knowledge = roleKnowledge(ROOT);
     const roles = [...new Set(picked.map((l) => cards.find((c) => c.id === l.layerId)!.tags!.role as Role))];
     const rows = picked.map((l) => {
@@ -183,6 +196,7 @@ function tunePrompt(request: string, picked: Picked[], cards: LayerCard[], refer
             emitMode: emitMode(c),
             blend: c.blend,
             colors: c.tags!.colors,
+            colorNow: layerColour(c.id)?.hex ?? "unknown",
             scale: l.scale,
             tune: l.tune ?? {},
             scaled: numbers(c.measure, l.scale),
@@ -221,8 +235,8 @@ ${roles.map((r) => `### ${r}\n\n${knowledge.get(r) ?? ""}`).join("\n\n")}
 1. Scales. Keep the reference's layers on one shared scale, with the main part about as tall as the request asks.
    Fit a layer from another source to them (its size next to the reference's layers of the same role, or as the
    knowledge's proportions say).
-2. Tune only what the request asks to differ from the reference ("khói dày hơn", "tàn lửa bay chậm", "lửa cao
-   hơn"…), and a layer from another source that does not fit. A reference layer the request says nothing about stays
+2. Tune only what the request asks to differ from the reference ("thicker smoke", "slower embers", "taller
+   flame"…), and a layer from another source that does not fit. A reference layer the request says nothing about stays
    as it is: every value 1, gravityUp 0, tint [1, 1, 1]. Tune multiplies the layer's own values:
    - lifetime ${lim("lifetime")} (× particle life; alive grows with it)
    - speed ${lim("speed")} (× start speed; travel ≈ speed × life)
@@ -232,21 +246,42 @@ ${roles.map((r) => `### ${r}\n\n${knowledge.get(r) ?? ""}`).join("\n\n")}
    - opacity ${lim("opacity")} (× particle opacity)
    - tint [r, g, b] each ${lim("tint")} (× particle colour: it filters; it cannot turn an orange texture blue)
    Steps stay between 0.5 and 2 on a reference layer (code holds them there).
+3. Recolour. Layers were picked for kind, shape and style, not colour. The effect's colours: ${colors.join(", ") || "as the reference"}.
+   colorNow is the colour each layer shows now (measured from its picture: texture, material and particle colour
+   together). For every layer whose colorNow is not what its part of the effect should show (a flame body in the
+   effect's main colour, a glow a lighter or softer shade of it, smoke grey or a dark shade, sparks and embers the
+   hot or bright end), give recolorTo: the colour it should show, as #RRGGBB. Code turns the layer to it (a hue shift
+   and saturation on what its shader draws, so an orange texture turns blue; a grey layer is tinted). "" keeps the
+   colour it has now (and a recolour it already has). Only colour: say how bright with brightness
+   ${lim("brightness")} (× brightness of what it draws; 1 as it is).
 
-Answer every layer (same layerIds, same order) with scale, tune (all seven values) and why: in Vietnamese, what you
+Answer every layer (same layerIds, same order) with scale, tune (every value: recolorTo, brightness and the seven above) and why: in English, what you
 changed and which words of the request or which knowledge entry it follows ("" if nothing changed). note: in
-Vietnamese, one or two sentences on what changed in the whole effect ("" if nothing).
+English, one or two sentences on what changed in the whole effect ("" if nothing).
 `;
 }
 
-/** The tune as the model answered it, without the values that mean "as it is", and checked. */
-function cleanTune(t: Required<Tune>): { tune?: Tune; problems: string[] } {
+/**
+ * The tune as the model answered it, without the values that mean "as it is", and checked. recolorTo becomes the
+ * recolour code works out from the colour the layer shows (colour.ts); "" keeps the recolour the layer had (`kept`).
+ */
+export function cleanTune(t: TuneAnswer, layerId: string, kept?: Tune): { tune?: Tune; problems: string[]; notes: string[] } {
     const out: Tune = {};
-    for (const k of ["lifetime", "speed", "size", "rate", "opacity"] as const) if (Math.abs(t[k] - 1) > 1e-3) out[k] = t[k];
+    const notes: string[] = [];
+    for (const k of ["lifetime", "speed", "size", "rate", "opacity", "brightness"] as const) if (t[k] !== undefined && Math.abs(t[k] - 1) > 1e-3) out[k] = t[k];
     if (Math.abs(t.gravityUp) > 1e-3) out.gravityUp = t.gravityUp;
     if (t.tint.some((v) => Math.abs(v - 1) > 1e-3)) out.tint = t.tint as [number, number, number];
+    if (t.recolorTo.trim()) {
+        const r = recolourTo(layerColour(layerId), t.recolorTo);
+        notes.push(...r.problems.map((p) => `${layerId}: ${p}`));
+        Object.assign(out, r.tune);
+    } else {
+        const was = { hue: t.hue ?? kept?.hue, saturation: t.saturation ?? kept?.saturation };
+        if (was.hue) out.hue = was.hue;
+        if (was.saturation !== undefined && was.saturation !== 1) out.saturation = was.saturation;
+    }
     const problems = checkTune(out);
-    return problems.length ? { problems } : { tune: Object.keys(out).length ? out : undefined, problems };
+    return problems.length ? { problems, notes } : { tune: Object.keys(out).length ? out : undefined, problems, notes };
 }
 
 /** A reference layer keeps its look: lifetime, speed, size and rate stay within ×0.5–2. */
@@ -345,7 +380,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
     for (const s of blueprint.slots.filter((x) => x.required)) {
         if (answer.layers.some((l) => cards.find((c) => c.id === l.layerId)!.tags!.role === s.role)) continue;
         const add = refCards.filter((c) => c.tags!.role === s.role);
-        for (const c of add) answer.layers.push({ slot: s.role, layerId: c.id, scale: refScale, why: `code thêm: khung cần ${s.role} (${s.job}), mẫu có lớp này` });
+        for (const c of add) answer.layers.push({ slot: s.role, layerId: c.id, scale: refScale, why: `added by code: the blueprint needs ${s.role} (${s.job}) and the reference has this layer` });
         if (add.length) problems.push(`pick bỏ trống ô ${s.role}; code thêm ${add.map((c) => c.objectName).join(", ")} từ mẫu`);
     }
     const unify = (layers: { layerId: string; scale: number }[], scale: number, step: string) => {
@@ -360,17 +395,18 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
     say("chỉnh …");
     const expectedAt = (scale: number) => referenceRows(cards, refId, scale);
     const picked: Picked[] = answer.layers.map((l) => ({ need: l.slot, layerId: l.layerId, scale: l.scale, tune: l.tune }));
-    const t = await callModel({ prompt: tunePrompt(o.request, picked, cards, reference, expectedAt(refScale)), schema: TUNE_SCHEMA, dir: join(o.dir, "tune"), model: VIBE_MODEL });
+    const t = await callModel({ prompt: tunePrompt(o.request, picked, cards, reference, expectedAt(refScale), blueprint.colors), schema: TUNE_SCHEMA, dir: join(o.dir, "tune"), model: VIBE_MODEL });
     ms += t.ms;
     if (t.error) throw new Error(`model (tune): ${t.error} (see ${o.dir})`);
-    const tv = t.value as { layers: { layerId: string; scale: number; tune: Required<Tune>; why: string }[]; note: string };
-    const applyTunes = (rows: { layerId: string; scale: number; tune: Required<Tune>; why: string }[], step: string) => {
+    const tv = t.value as { layers: { layerId: string; scale: number; tune: TuneAnswer; why: string }[]; note: string };
+    const applyTunes = (rows: { layerId: string; scale: number; tune: TuneAnswer; why: string }[], step: string) => {
         for (const l of answer.layers) {
             const r = rows.find((x) => x.layerId === l.layerId);
             if (!r) continue;
             if (r.scale > 0 && r.scale <= 20) l.scale = r.scale;
             else problems.push(`${step}: ${l.layerId} scale ${r.scale} ngoài 0–20, giữ ×${l.scale}`);
-            const c = cleanTune(r.tune);
+            const c = cleanTune(r.tune, l.layerId, l.tune);
+            for (const n of c.notes) problems.push(`${step}: ${n}`);
             if (c.problems.length) {
                 problems.push(`${step}: ${l.layerId} tune không dùng (${c.problems.join("; ")})`);
                 continue;
@@ -427,7 +463,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
             const c = cards.find((x) => x.id === l.layerId)!;
             // An edited layer differs from its library numbers on purpose: the user asked for it (not a fault).
             const why = l.edit ? `${l.why} · edited by the user on its own (asked for, not a fault): ${l.edit.summary}` : l.why;
-            return { layerId: l.layerId, ...(l.edit ? { edited: true } : {}), role: c.tags!.role, source: `${c.sourceName} (${c.psId})`, scale: l.scale ?? 1, tune: l.edit ? {} : l.tune ?? {}, why };
+            return { layerId: l.layerId, ...(l.edit ? { edited: true } : {}), role: c.tags!.role, source: `${c.sourceName} (${c.psId})`, scale: l.scale ?? 1, tune: l.edit ? {} : l.tune ?? {}, ...(l.edit ? {} : { colorNow: layerColour(l.layerId)?.hex ?? "unknown" }), why };
         });
     const runDir = join(RUNS, `vibe-${new Date().toISOString().replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 6)}`);
     const cmp = await compare({
@@ -456,9 +492,10 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
         if (revised.length) {
             answer.layers = revised.map((r) => {
                 const was = answer.layers.find((l) => l.layerId === r.layerId);
-                return { slot: was?.slot ?? cards.find((c) => c.id === r.layerId)!.tags!.role, layerId: r.layerId, scale: was?.scale ?? r.scale, why: was?.why ?? `thêm khi so với mẫu: ${r.why}` };
+                // Its tune goes along: a recolorTo of "" keeps the recolour the tune step gave it.
+                return { slot: was?.slot ?? cards.find((c) => c.id === r.layerId)!.tags!.role, layerId: r.layerId, scale: was?.scale ?? r.scale, tune: was?.tune, why: was?.why ?? `added by compare: ${r.why}` };
             });
-            applyTunes(revised.map((r) => ({ ...r, why: r.why ? `so mẫu: ${r.why}` : "" })), "compare");
+            applyTunes(revised.map((r) => ({ ...r, why: r.why ? `compare: ${r.why}` : "" })), "compare");
             placed = toLayers(answer.layers, cards);
             placed.layers = withEdits(placed.layers);
             m = await measureAll(placed.layers);
@@ -488,7 +525,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
  */
 export function keepThroughCompare(
     before: AssembledRecipe["layers"],
-    revised: { layerId: string; scale: number; tune: Required<Tune>; why: string }[],
+    revised: { layerId: string; scale: number; tune: TuneAnswer; why: string }[],
     slots: { role: string; job: string }[],
     roleOf: (layerId: string) => string
 ): string[] {
@@ -512,33 +549,22 @@ export function keepThroughCompare(
     return notes;
 }
 
-/** The Vibe chat's lines for a result: blueprint, reference, tunes, the comparison with its causes. */
+/**
+ * The Vibe chat's lines for a result: one sentence, then what is still left to change (or "Xong."). The full
+ * comparison, tunes and measures stay in the saved recipe (`compared`, `tuned`), not in the chat.
+ */
 export function vibeNotes(r: Awaited<ReturnType<typeof pickLayers>>): string[] {
     const c = r.compared;
+    const left = [
+        ...c.flagsAfter,
+        ...c.diffs.filter((d) => !d.fix).map((d) => `${d.aspect}: ${d.cause}`),
+        ...(r.answer.missing ? [`Chưa có: ${r.answer.missing}`] : []),
+    ];
     return [
         r.answer.summary,
-        `Khung (${r.blueprint.kind}, ${r.blueprint.style}): ${r.blueprint.slots.map((s) => `${s.role}${s.required ? "" : " (tuỳ)"}`).join(", ")}`,
-        `Mẫu kỳ vọng: ${c.reference.name} (${c.reference.psId}): ${c.reference.why}`,
-        ...r.layers.map((l) => `· ${l.layerId} ×${l.scale ?? 1}${l.edit ? ` (đã sửa r${l.edit.rev}, giữ nguyên)` : l.tune ? ` (${tuneText(l.tune)})` : ""}`),
-        ...(r.tuneNote ? [`Chỉnh: ${r.tuneNote}`] : []),
-        `So với mẫu (trước khi sửa): ${c.verdict === "close" ? "gần mẫu" : "lệch"}${c.pictures ? ", có so hình" : ", chỉ so số đo"}`,
-        ...c.diffs.map((d) => `· ${d.aspect}: mẫu ${d.expected}; ra ${d.got}. Vì ${d.cause}.${d.fix ? ` Sửa: ${d.fix}` : ""}`),
-        ...(c.note ? [`Sửa: ${c.note}`] : []),
-        `Số đo sau cùng (mẫu | kết quả):`,
-        ...c.after.map((x) => `· ${x}`),
-        ...(c.flagsAfter.length ? [`Còn lệch quá ×1.5: ${c.flagsAfter.join("; ")}`] : ["Không còn lệch quá ×1.5 so với mẫu."]),
-        ...r.tuned.map((x) => `· ${tunedLine(x)}`),
-        ...(r.answer.missing ? [`Chưa có: ${r.answer.missing}`] : []),
+        ...(left.length ? ["Có thể chỉnh:", ...left.map((x) => `· ${x}`)] : ["Xong."]),
         ...r.problems.map((x) => `! ${x}`),
     ];
-}
-
-/** A tuned layer in a line: the tune, then the numbers that changed (before → after, measured). */
-export function tunedLine(t: TunedLayer): string {
-    const keys: [keyof TunedLayer["before"], string][] = [["particleM", "m hạt"], ["speedMps", "m/s"], ["alive", "hạt"], ["opacity", "opacity"], ["heightM", "m cao"], ["topM", "m đỉnh"]];
-    const changed = keys.filter(([k]) => JSON.stringify(t.before[k]) !== JSON.stringify(t.after[k])).map(([k, unit]) => `${t.before[k]}→${t.after[k]} ${unit}`);
-    const life = JSON.stringify(t.before.lifetimeSec) !== JSON.stringify(t.after.lifetimeSec) ? [`sống ${t.before.lifetimeSec.join("–")}→${t.after.lifetimeSec.join("–")} s`] : [];
-    return `${t.layerId}: ${tuneText(t.tune)}${changed.length || life.length ? ` (đo lại: ${[...changed, ...life].join(", ")})` : ""}`;
 }
 
 /** The model's answer for a set of layers (assembly and refine schemas). */

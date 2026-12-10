@@ -4,9 +4,10 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "summary": { "type": "string", "description": "Vietnamese, 1-3 sentences: what changed in the layer and why, as the user will read it." },
+    "summary": { "type": "string", "description": "English, 1-3 sentences: what changed in the layer and why, as the user will read it." },
     "changed": { "type": "array", "items": { "type": "string" }, "description": "Workspace files created or changed (paths relative to the workspace)." },
-    "notes": { "type": "string", "description": "Vietnamese: what could not be done as asked, or what the user should check; empty if nothing." }
+    "notes": { "type": "string", "description": "English: what could not be done as asked, or what the user should check; empty if nothing." },
+    "imagePrompts": { "type": "array", "items": { "type": "string" }, "description": "Every prompt given to the image generation tool, word for word; empty if no image was made." }
   },
-  "required": ["summary", "changed", "notes"]
+  "required": ["summary", "changed", "notes", "imagePrompts"]
 }

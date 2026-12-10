@@ -14,6 +14,7 @@
 // Still mode, for pictures that repeat:  &t=<seconds>[&seed=n]  steps 1/60 s with Math.random seeded, draws the frame
 // at t, and stops; the camera is fitted to the particles at t. window.layerlib reports ready, errors and the frame.
 import { Engine } from "@babylonjs/core/Engines/engine";
+import { Logger } from "@babylonjs/core/Misc/logger";
 import { Scene } from "@babylonjs/core/scene";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -64,12 +65,13 @@ window.addEventListener("resize", () => engine.resize());
 const textures = texturesFor(lib);
 void BUILTIN;
 
-// Babylon reports a shader that does not compile through console.error ("Unable to compile effect", the GLSL log).
-const consoleError = console.error.bind(console);
-console.error = (...args: unknown[]) => {
-    const text = args.map(String).join(" ");
+// Babylon reports a shader that does not compile through its Logger ("Unable to compile effect", the GLSL log). The
+// Logger keeps the console.error it found when it loaded, so a console.error set here never sees it: listen to the
+// Logger's own entries (red = an error).
+Logger.OnNewCacheEntry = (entry: string) => {
+    if (!entry.includes("color:red")) return;
+    const text = entry.replace(/<[^>]+>/g, "").trim();
     if (/compile|shader|effect/i.test(text)) state.errors.push(text.slice(0, 600));
-    consoleError(...args);
 };
 
 async function json<T>(url: string): Promise<T> {

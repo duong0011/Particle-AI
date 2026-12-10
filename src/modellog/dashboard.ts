@@ -33,13 +33,24 @@ const events = (id: string): Ev[] =>
             }
         });
 
+const mtime = (f: string) => (existsSync(f) ? statSync(f).mtimeMs : 0);
+
 function summary(id: string) {
     const call = JSON.parse(read(join(MODEL_LOG, id, "call.json"))) as CallRecord;
-    const ev = call.status === "running" ? events(id) : [];
+    const running = call.status === "running";
+    const ev = running ? events(id) : [];
     const last = ev.at(-1);
+    // A call still marked running whose caller is gone will never finish: the caller was stopped or restarted before
+    // the codex process closed, so nothing is left to write its end. Its clock stops at the last sign of life (the last
+    // write to its log), which is when it was last known to be alive, not the exact moment it died.
+    const orphaned = running && !alive(call.pid);
+    const lastWrite = Math.max(mtime(join(MODEL_LOG, id, "events.jsonl")), mtime(join(MODEL_LOG, id, "stderr.log")));
     return {
         ...call,
-        orphaned: call.status === "running" && !alive(call.pid),
+        orphaned,
+        /** For an orphaned call: whether its codex process is still running with nobody reading it (null: not recorded). */
+        codexAlive: orphaned && call.codexPid != null ? alive(call.codexPid) : null,
+        lastSeenMs: orphaned ? Math.max(last?.t ?? 0, lastWrite - Date.parse(call.startedAt)) : null,
         last: last ? { t: last.t, type: last.e.item?.type ?? last.e.type } : null,
     };
 }
@@ -123,16 +134,20 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
 const sec = (ms) => ms == null ? "" : (ms / 1000).toFixed(1) + "s";
 let sel = location.hash.slice(1) || null, calls = [];
-const state = (c) => c.orphaned ? "orphaned" : c.status;
-const elapsed = (c) => c.status === "running" ? Date.now() - Date.parse(c.startedAt) : c.ms;
+const state = (c) => c.orphaned ? "đã chết" : c.status;
+const stCls = (c) => c.orphaned ? "orphaned" : c.status;
+const live = (c) => c.status === "running" && !c.orphaned;
+const elapsed = (c) => c.orphaned ? c.lastSeenMs : c.status === "running" ? Date.now() - Date.parse(c.startedAt) : c.ms;
+const codexText = (c) => c.codexAlive == null ? "" : c.codexAlive ? " · codex vẫn chạy (pid " + c.codexPid + ")" : " · codex đã tắt";
+const deadText = (c) => "tiến trình gọi (pid " + c.pid + ") đã tắt" + codexText(c) + (c.last ? " · event cuối: " + c.last.type + " lúc " + sec(c.last.t) : "");
 const usageText = (u) => u ? \`in \${u.input_tokens ?? "?"} (cached \${u.cached_input_tokens ?? 0}) · out \${u.output_tokens ?? "?"}\` : "";
 
 function renderList() {
   $("#count").textContent = calls.length + " calls";
   $("#rows").innerHTML = calls.map((c) => \`<div class="row \${c.id === sel ? "sel" : ""}" data-id="\${c.id}">
-    <div class="a"><span class="label" title="\${esc(c.label)}">\${esc(c.label)}</span><span class="st \${state(c)}">\${state(c)} \${sec(elapsed(c))}</span></div>
+    <div class="a"><span class="label" title="\${esc(c.label)}">\${esc(c.label)}</span><span class="st \${stCls(c)}">\${state(c)} \${sec(elapsed(c))}</span></div>
     <div class="dim">\${new Date(c.startedAt).toLocaleTimeString()} · \${esc(c.model)} (\${esc(c.reasoningEffort)}) · \${(c.promptChars/1000).toFixed(1)}k chars\${c.images.length ? " · " + c.images.length + " ảnh" : ""}</div>
-    <div class="dim">\${c.status === "running" && c.last ? "đang: " + esc(c.last.type) + " · im lặng " + sec(elapsed(c) - c.last.t) : esc(usageText(c.usage))}</div>
+    <div class="dim">\${c.orphaned ? esc(deadText(c)) : live(c) && c.last ? "đang: " + esc(c.last.type) + " · im lặng " + sec(elapsed(c) - c.last.t) : esc(usageText(c.usage))}</div>
   </div>\`).join("");
 }
 $("#rows").addEventListener("click", (e) => { const r = e.target.closest(".row"); if (r) { sel = r.dataset.id; location.hash = sel; renderList(); loadDetail(true); } });
@@ -164,7 +179,7 @@ function stats(d) {
     if (it.type === "reasoning" && x.e.type === "item.completed") reasoning++;
   }
   let longest = 0, prev = 0; for (const x of ev) { longest = Math.max(longest, x.t - prev); prev = x.t; }
-  if (c.status === "running") longest = Math.max(longest, elapsed(c) - prev);
+  if (live(c)) longest = Math.max(longest, elapsed(c) - prev);
   const s = [
     ["Trạng thái", state(c)], ["Tổng thời gian", sec(elapsed(c))], ["Tới item đầu tiên", first ? sec(first.t) : "—"],
     ["Khoảng im lặng dài nhất", sec(longest)], ["Lệnh shell", cmds + " (" + sec(cmdMs) + ")"], ["Reasoning items", reasoning],
@@ -180,19 +195,20 @@ async function loadDetail(force) {
   const r = await fetch("/api/calls/" + sel); if (!r.ok) { $("#detail").innerHTML = '<div class="empty">Không tìm thấy.</div>'; return; }
   const d = await r.json();
   const key = d.call.status + d.events.length + d.stderr.length;
-  if (!force && key === lastKey && d.call.status !== "running") return;
+  if (!force && key === lastKey && !live(d.call)) return;
   const keepScroll = !force && $("#detail").scrollTop;
   const openDetails = new Set([...document.querySelectorAll("#detail details[open]")].map((x) => x.dataset.k));
   lastKey = key;
   const c = d.call; let prev = 0;
   $("#detail").innerHTML = \`
     <div class="label" style="font-size:14px">\${esc(c.label)}</div>
-    <div class="dim">\${esc(c.id)} · pid \${c.pid} · \${esc(c.model)} · effort \${esc(c.reasoningEffort)} · sandbox \${esc(c.sandbox)} · bắt đầu \${new Date(c.startedAt).toLocaleString()}</div>
+    <div class="dim">\${esc(c.id)} · pid gọi \${c.pid}\${c.codexPid ? " · pid codex " + c.codexPid : ""} · \${esc(c.model)} · effort \${esc(c.reasoningEffort)} · sandbox \${esc(c.sandbox)} · bắt đầu \${new Date(c.startedAt).toLocaleString()}</div>
     \${stats(d)}
     <h2>Sự kiện (\${d.events.length})</h2>
     <div class="ev dim"><span class="t">lúc</span><span class="gap">chờ</span><span>loại</span><span>nội dung</span></div>
     \${d.events.filter((x) => x.e.type !== "item.updated").map((x) => { const h = evRow(x, prev); prev = x.t; return h; }).join("")}
-    \${c.status === "running" ? \`<div class="ev"><span class="t">\${sec(elapsed(c))}</span><span class="gap \${elapsed(c) - prev > 8000 ? "slow" : ""}">+\${sec(elapsed(c) - prev)}</span><span class="ty">…</span><span class="body dim">đang chờ model</span></div>\` : ""}
+    \${c.orphaned ? \`<div class="ev"><span class="t">\${sec(elapsed(c))}</span><span class="gap"></span><span class="ty" style="color:var(--bad)">đã chết</span><span class="body">\${esc(deadText(c))}. Lần gọi này sẽ không bao giờ trả lời: gửi lại prompt nếu cần kết quả. Thời gian dừng ở lần ghi log cuối, không phải lúc chết chính xác.</span></div>\` : ""}
+    \${live(c) ? \`<div class="ev"><span class="t">\${sec(elapsed(c))}</span><span class="gap \${elapsed(c) - prev > 8000 ? "slow" : ""}">+\${sec(elapsed(c) - prev)}</span><span class="ty">…</span><span class="body dim">đang chờ model</span></div>\` : ""}
     \${d.response ? "<h2>Câu trả lời</h2><pre>" + esc(d.response) + "</pre>" : ""}
     <h2>Prompt gửi đi (\${c.promptChars} chars)</h2><pre>\${esc(d.prompt)}</pre>
     \${c.images.length ? '<h2>Ảnh gửi kèm</h2><div class="imgs">' + c.images.map((p) => \`<a href="/api/image?p=\${encodeURIComponent(p)}" target="_blank" title="\${esc(p)}"><img src="/api/image?p=\${encodeURIComponent(p)}" alt="\${esc(p)}"></a>\`).join("") + "</div>" : ""}

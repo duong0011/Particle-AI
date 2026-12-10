@@ -13,7 +13,10 @@ export interface CallRecord {
     id: string;
     /** The caller's own log folder, relative to the repo: says which stage made the call. */
     label: string;
+    /** The process that made the call (the dev server or a harness run). */
     pid: number;
+    /** The `codex` child process, once it has started. */
+    codexPid?: number;
     startedAt: string;
     model: string | null;
     reasoningEffort: string | null;
@@ -65,6 +68,10 @@ export function execCodex(o: { argv: string[]; prompt: string; cwd: string; time
     return new Promise((done, failed) => {
         const started = Date.now();
         const child = spawn("codex", o.argv, { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"] });
+        if (child.pid != null) {
+            record.codexPid = child.pid;
+            save();
+        }
         let stdout = "", stderr = "", partial = "", timedOut = false;
         const timer = setTimeout(() => {
             timedOut = true;

@@ -64,6 +64,9 @@ export function editContext(o: EditContextInput): string {
         c?.tags?.description ? `Looks like: ${c.tags.description}` : "",
         `Placed: scale ${me.scale ?? 1}, offset ${JSON.stringify(me.offset ?? [0, 0, 0])} m, sortingOrder ${me.sortingOrder ?? 0}. Scale and offset stay as they are; layer.json is in the layer's own units.`,
         `As drawn now: ${drawn(measureOf(me, index), me.scale ?? 1, me.offset ?? [0, 0, 0])}.`,
+        me.tune && (me.tune.hue || me.tune.saturation !== undefined || me.tune.brightness !== undefined) && !me.edit
+            ? `Recoloured for this effect: hue ${me.tune.hue ?? 0}°, saturation ×${me.tune.saturation ?? 1}, brightness ×${me.tune.brightness ?? 1}, applied at the end of each fragment.glsl (the "layerlib recolour" main). The pictures show it. Keep it unless the request is about colour; to change colour, edit those values or replace the recolour.`
+            : "",
         me.edit ? `Edited before (${me.edit.rev} time${me.edit.rev > 1 ? "s" : ""}): ${me.edit.history.map((h) => `"${h.request}" → ${h.summary}`).join(" | ")}` : "",
         "",
         "# The other layers (locked: you cannot change them; fit this layer to them)",

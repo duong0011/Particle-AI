@@ -9,7 +9,7 @@
 // other's patch settings.
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.pure";
 import { extraFor, parseExtra } from "../renderers/babylon-unity/engine/src/effect/pp-luna-data.js";
-import { tuneDto, type Tune } from "./tune";
+import { recolourFragment, recolours, tuneDto, type Tune } from "./tune";
 import type { LayerMeasure, LunaBundle, LunaObject } from "./types";
 
 export interface LayerRef {
@@ -39,7 +39,7 @@ export interface LayerEdit {
     rev: number;
     /** URL of the pack (layer-pack.json), root-relative: /recipes/playground/<session>/edits/<key>/r<rev>/layer-pack.json. */
     pack: string;
-    /** The model's summary of the last edit (Vietnamese). */
+    /** The model's summary of the last edit (English). */
     summary: string;
     /** Every request on this layer so far, oldest first, with what was done. */
     history: { request: string; summary: string }[];
@@ -132,6 +132,24 @@ function dependencies(src: LunaBundle, o: LunaObject) {
     return { materials, programs, shaders, textures, meshes };
 }
 
+/**
+ * A layer's assets with its tune's recolour applied: each of its materials and their programs copied under keys of
+ * their own (prefix), the programs' fragment shaders wrapped by recolourFragment, and the object's renderer pointed at
+ * the copies, so another layer sharing the source material keeps the original. Without a recolour, unchanged.
+ */
+function recolourDeps(object: LunaObject, deps: ReturnType<typeof dependencies>, tune: Tune | undefined, prefix: string): ReturnType<typeof dependencies> {
+    if (!recolours(tune) || !object.renderer) return deps;
+    const materials: LunaBundle["materials"] = {}, programs: LunaBundle["programs"] = {};
+    for (const [k, m] of Object.entries(deps.materials)) {
+        const program = m.program ? deps.programs[m.program] : undefined;
+        if (!program) throw new Error(`${object.name}: material ${m.name} has no shader program to recolour`);
+        materials[prefix + k] = { ...m, program: prefix + m.program };
+        programs[prefix + m.program] = { ...program, fragment: recolourFragment(String(program.fragment ?? ""), tune!) };
+    }
+    object.renderer = { ...object.renderer, materials: (object.renderer.materials ?? []).map((k) => (k ? prefix + k : k)) };
+    return { ...deps, materials, programs };
+}
+
 /** The layer's object with its baked transform, made a root with no children, its path set to key. */
 function bakedObject(src: LunaBundle, objectId: string, key: string, world: Matrix | undefined): { object: LunaObject; extra: string } {
     const o = src.objects.find((x) => x.id === objectId);
@@ -180,7 +198,8 @@ export function packLayer(src: LunaBundle, placement: Placement, layerId: string
     if (placement.tune && Object.keys(placement.tune).length) {
         object.particleSystem = { ...object.particleSystem!, dto: tuneDto(schema as Parameters<typeof tuneDto>[0], object.particleSystem!.dto, placement.tune) };
     }
-    const deps = dependencies(src, object);
+    // A recolour is baked into the pack's shader copies, so an edit starts from the colours on screen.
+    const deps = recolourDeps(object, dependencies(src, object), placement.tune, "R:");
     return {
         format: "layerlib/layer-pack",
         version: 1,
@@ -266,7 +285,7 @@ export function composeLayers(name: string, parts: { src?: LunaBundle; pack?: La
                 if (!object.particleSystem) throw new Error(`${key}: tune on an object without a particle system`);
                 object.particleSystem = { ...object.particleSystem, dto: tuneDto(schema as Parameters<typeof tuneDto>[0], object.particleSystem.dto, placement.tune) };
             }
-            deps = dependencies(src, object);
+            deps = recolourDeps(object, dependencies(src, object), placement.tune, `R${i}:`);
             lineSource = String(src.patch?.freeform ?? "");
             out.warnings!.push(...(src.warnings ?? []).filter((w) => w.includes(object.name)));
         }

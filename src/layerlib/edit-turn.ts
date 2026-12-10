@@ -7,15 +7,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { prepareCheck, publishPack, checkWorkspace, writeWorkspace } from "./edit";
+import { measureRows, prepareCheck, publishPack, checkWorkspace, writeWorkspace } from "./edit";
 import { editContext } from "./edit-context";
 import { layerKeys, packLayer, slug, type LayerPack } from "./layers";
 import { Library } from "./library";
-import { callAgent } from "./model";
+import { callAgent, modelLabel } from "./model";
 import { API, ROOT } from "./paths";
 import { shotTime, takeShots } from "./shots";
 import { measurePack, measureTuned, readCards } from "./split";
-import type { AssembledLayers, LayerMeasure } from "./types";
+import type { AssembledLayers, LayerCard, LayerMeasure } from "./types";
 import type { Schema } from "./layer-doc";
 import { SETTINGS } from "../harness/run";
 
@@ -30,6 +30,8 @@ export interface EditReport {
     summary: string;
     changed: string[];
     notes: string;
+    /** Every prompt the agent gave its image tool, word for word. */
+    imagePrompts: string[];
 }
 
 /** A served path (/recipes/…) as a file of this repo's public folder. */
@@ -37,22 +39,6 @@ const publicFile = (url: string) => join(ROOT, "public", url.replace(/^\/+/, "")
 
 export function loadPackFile(url: string): LayerPack {
     return JSON.parse(readFileSync(publicFile(url), "utf8")) as LayerPack;
-}
-
-const r2 = (v: number) => Math.round(v * 100) / 100;
-
-/** Before → after of the numbers a person reads (scaled as the effect draws the layer). */
-function compareText(a: LayerMeasure | undefined, b: LayerMeasure | undefined, scale: number): string[] {
-    if (!a || !b) return [];
-    const row = (name: string, x: number, y: number, unit: string) => (r2(x) === r2(y) ? null : `${name} ${r2(x)} → ${r2(y)}${unit}`);
-    return [
-        row("cỡ hạt", a.meanSize * scale, b.meanSize * scale, " m"),
-        row("tốc độ", a.meanSpeed * scale, b.meanSpeed * scale, " m/s"),
-        row("sống tối đa", a.lifetimeSec[1], b.lifetimeSec[1], " s"),
-        row("số hạt (max)", a.maxAlive, b.maxAlive, ""),
-        row("cao", a.height * scale, b.height * scale, " m"),
-        a.hue !== b.hue ? `màu ${a.hue} → ${b.hue}` : null,
-    ].filter((x): x is string => !!x);
 }
 
 export async function editLayer(o: {
@@ -67,6 +53,8 @@ export async function editLayer(o: {
     requests: string[];
     layerKey: string;
     request: string;
+    /** Pictures the user attached (playground refs), and the line per picture that says what each is. */
+    references?: { pictures: string[]; listing: string };
     /** The dev server's address, for pictures and the shader compile; without it there are none. */
     previewBase?: string;
     /** Where this turn's effect is written (served path), before the pictures are taken. */
@@ -94,7 +82,7 @@ export async function editLayer(o: {
         if (!r.ok) throw new Error(`texture ${url}: HTTP ${r.status}`);
         return Buffer.from(await r.arrayBuffer());
     });
-    prepareCheck(ws, basePack, schema);
+    prepareCheck(ws, basePack, schema, placement.scale ?? 1);
     const check = `node --import "${TSX}" "${CLI}" edit-check .`;
     writeFileSync(join(ws, "CONTRACT.md"), readFileSync(join(ROOT, "src/layerlib/edit-contract.md"), "utf8").replace("{{CHECK}}", check));
     // Every other layer as drawn: an edited one from its pack, a tuned one measured with its tune (the card holds the
@@ -123,6 +111,7 @@ export async function editLayer(o: {
     };
     o.say("chụp hiệu ứng hiện tại");
     pictures.push(...(await shoot(o.baseFile, "")).files);
+    const refs = o.references?.pictures ?? [];
 
     const prompt = (problems: string[]) =>
         [
@@ -130,6 +119,18 @@ export async function editLayer(o: {
             "",
             "Your workspace is the current folder. Read CONTRACT.md first (the rules and the file formats), then context.md (the whole effect and this layer's place in it).",
             pictures.length ? "Attached: the whole effect now, then this layer alone (same moment, same camera kind)." : "",
+            refs.length
+                ? [
+                      `${pictures.length ? "After those, the" : "Attached: the"} user's references for this request (numbered here from the first reference picture):`,
+                      o.references!.listing,
+                      [
+                          "The reference says WHAT this layer should show, not how to draw it. Take from the part of it the request is about its subject, shape, motion and timing (the rest of the reference is context).",
+                          "Then redraw that subject as a particle of this effect, as if the artist of the other layers had drawn it: the effect's style and colours (context.md), the look of the attached effect picture (soft, glowing, painted, …) and this layer's blend.",
+                          "Do not copy how the reference is rendered (photo, product shot, flat or 3D render, line art, its lighting, background or colours) unless the user asks for exactly that.",
+                          "Say in your summary (in Vietnamese, like the whole report) what you took from the reference and how you restyled it.",
+                      ].join(" "),
+                  ].join("\n")
+                : "",
             problems.length
                 ? `\nYou already worked on this request; your changes are in the files. They have these problems, fix them and keep the rest of your work:\n${problems.map((p) => `- ${p}`).join("\n")}`
                 : "",
@@ -147,10 +148,18 @@ export async function editLayer(o: {
     const packUrl = "/" + join("recipes/playground", o.session, "edits", slug(o.layerKey), `t${String(o.n).padStart(2, "0")}`, "layer-pack.json");
     for (let round = 0; round <= FIX_ROUNDS; round++) {
         o.say(round ? `agent sửa lỗi (vòng ${round})` : "agent đang sửa lớp");
-        const r = await callAgent({ workspace: ws, prompt: prompt(problems), schema: SCHEMA, images: round ? [] : pictures, logDir: join(o.dir, round ? `agent-fix${round}` : "agent") });
+        const r = await callAgent({ workspace: ws, prompt: prompt(problems), schema: SCHEMA, images: round ? [] : [...pictures, ...refs], logDir: join(o.dir, round ? `agent-fix${round}` : "agent") });
         if (r.error) throw new Error(`agent: ${r.error}`);
         const answer = r.value as EditReport;
-        const done: EditReport = report && round ? { summary: answer.summary || report.summary, changed: [...new Set([...report.changed, ...answer.changed])], notes: answer.notes } : answer;
+        const done: EditReport =
+            report && round
+                ? {
+                      summary: answer.summary || report.summary,
+                      changed: [...new Set([...report.changed, ...answer.changed])],
+                      notes: answer.notes,
+                      imagePrompts: [...report.imagePrompts, ...answer.imagePrompts],
+                  }
+                : answer;
         report = done;
 
         o.say("kiểm tra file");
@@ -198,15 +207,16 @@ export async function editLayer(o: {
         break;
     }
     if (!recipe || !report) throw new Error(`the edit still has problems after ${FIX_ROUNDS} fixes: ${problems.join("; ")}`);
-    const changes = compareText(basePack.measure, measured, placement.scale ?? 1);
+    const changes = measureRows(basePack.measure, measured, placement.scale ?? 1);
     const notes = [
         `Lớp ${o.layerKey}: ${report.summary}`,
         report.notes ? `Lưu ý: ${report.notes}` : "",
         report.changed.length ? `File đã đổi: ${report.changed.join(", ")}` : "",
+        ...report.imagePrompts.map((p, i) => `Prompt ảnh ${i + 1}: ${p}`),
         changes.length ? `Số đo (như vẽ trong hiệu ứng): ${changes.join("; ")}` : "Số đo chuyển động không đổi.",
         o.previewBase ? "" : "Không có dev server: chưa chụp và chưa biên dịch thử shader trên trang.",
     ].filter(Boolean);
-    return { recipe, notes, ms: Date.now() - started, model: `${SETTINGS.model} (${SETTINGS.reasoningEffort}), agent` };
+    return { recipe, notes, ms: Date.now() - started, model: `${modelLabel(SETTINGS)}, agent` };
 }
 
 /** Takes a layer's edit back: the library layer (with its tune) returns. */
@@ -223,4 +233,45 @@ export function revertLayer(base: AssembledLayers, layerKey: string): AssembledL
             return rest;
         }),
     };
+}
+
+/** Draw order a layer of this role usually takes (assemble.ts RULES): smoke behind, sparks in front. */
+const ROLE_ORDER: Record<string, number> = { smoke: -2, glow: -1, sparks: 1, embers: 1, glints: 1 };
+
+/**
+ * Adds a library layer to an effect, after its other layers (their keys stay). Placed at its source position: scale as
+ * given, else the scale of a layer from the same source (they keep their proportions), else the effect's median scale;
+ * draw order by its role.
+ */
+export function addLayer(base: AssembledLayers, card: LayerCard, scale?: number): { recipe: AssembledLayers; key: string } {
+    if (!card.drawable || !card.tags) throw new Error(`layer ${card.id} is not drawable or not tagged yet`);
+    if (scale !== undefined && !(scale > 0 && scale <= 20)) throw new Error(`scale ${scale} out of 0–20`);
+    const scales = base.layers.map((l) => l.scale ?? 1).sort((a, b) => a - b);
+    const sameSource = base.layers.find((l) => l.psId === card.psId);
+    const s = scale ?? sameSource?.scale ?? scales[Math.floor(scales.length / 2)] ?? 1;
+    const order = ROLE_ORDER[card.tags.role];
+    const layer: AssembledLayers["layers"][number] = {
+        psId: card.psId,
+        objectId: card.objectId,
+        layerId: card.id,
+        scale: Math.round(s * 1000) / 1000,
+        offset: [0, 0, 0],
+        ...(order !== undefined ? { sortingOrder: order } : {}),
+        why: "Added by the user from the library.",
+    };
+    const layers = [...base.layers, layer];
+    return { recipe: { ...base, layers }, key: layerKeys(layers).at(-1)! };
+}
+
+/**
+ * Takes a layer out of an effect. The layers left keep their keys: one whose key would shift (a repeated layer, a#2
+ * becoming a) gets its key written down, so its chat and edits still follow it.
+ */
+export function removeLayer(base: AssembledLayers, layerKey: string): AssembledLayers {
+    const keys = layerKeys(base.layers);
+    const index = keys.indexOf(layerKey);
+    if (index < 0) throw new Error(`no layer ${layerKey} in this effect`);
+    if (base.layers.length < 2) throw new Error("an effect keeps at least one layer");
+    const layers = base.layers.flatMap((l, i) => (i === index ? [] : [keys[i] === l.layerId ? l : { ...l, key: keys[i] }]));
+    return { ...base, layers };
 }

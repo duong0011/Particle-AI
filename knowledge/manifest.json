@@ -4,7 +4,7 @@
   "totals": {
     "files": 9,
     "entries": 50,
-    "estTokens": 20920,
+    "estTokens": 20922,
     "kinds": {
       "engine": 9,
       "tested": 1,
@@ -276,8 +276,8 @@
         "smoke",
         "recipe-0.2.0"
       ],
-      "sha256": "f0b41dec7e486ab2cc6db78af35bda607d6532baa7c42a6157672b177131cd34",
-      "estTokens": 2058,
+      "sha256": "52a22800063277120a401863c166b3be49f161da284836a3b58d78353fca195c",
+      "estTokens": 2060,
       "entries": [
         {
           "id": "fire.sustained-vs-explosion",

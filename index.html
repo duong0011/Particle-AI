@@ -102,6 +102,7 @@
   #playground .pg-composer .pg-card-body { gap: 6px; padding: 8px 10px 10px; }
   #playground .pg-composer textarea { width: 100%; resize: vertical; min-height: 60px; }
   #playground .pg-composer textarea::placeholder { color: #a8a8a8; opacity: 1; }
+  #playground .pg-model .pg-model-select { flex: 1 1 auto; }
   #playground .pg-option { display: flex; gap: 6px; align-items: center; cursor: pointer; color: #ccc; }
   #playground .pg-context { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #playground .pg-status { color: #bbb; }
@@ -168,8 +169,27 @@
   #playground .pg-tab.close { padding: 2px 8px; }
   #playground .pg-layer-turn { align-self: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #1d2430 !important; border-color: #2c3a52 !important; color: #a9c4f5; border-radius: 10px; }
   #playground .pg-progress { white-space: pre-wrap; font: 11px/1.4 ui-monospace, Menlo, monospace; }
+  /* References (📎, paste, drop): picked ones above the composer's row, sent ones in the user's message. */
+  #playground .pg-attach { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #playground .pg-attach-item { position: relative; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid #36363c; background: #000; }
+  #playground .pg-attach-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #playground .pg-attach-label { position: absolute; left: 0; right: 0; bottom: 0; padding: 1px 4px; background: rgba(0,0,0,.65); color: #fff; font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #playground button.pg-attach-remove { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; border-radius: 50%; line-height: 16px; font-size: 12px; background: rgba(0,0,0,.7); border-color: transparent; color: #fff; }
+  #playground button.pg-attach-button { padding: 2px 8px; border-radius: 14px; font-size: 14px; }
+  #playground .pg-composer.pg-drop textarea { border-color: #59c37a; border-style: dashed; }
+  #playground .pg-composer.pg-drop { background: #17221b; }
+  #playground .pg-msg-refs { display: flex; flex-wrap: wrap; gap: 4px; }
+  #playground .pg-msg-ref { position: relative; display: flex; gap: 1px; border-radius: 8px; overflow: hidden; background: #000; }
+  #playground .pg-msg-ref img { display: block; height: 72px; max-width: 128px; object-fit: cover; }
+  #playground .pg-msg-ref.video img { height: 56px; width: 48px; }
   .pg-layers .pg-layer.focus { background: #1d2a40; outline: 1px solid #2f6fde; }
   .pg-layers .pg-layer-actions { display: flex; gap: 4px; flex: none; }
+  .pg-layers .pg-add { display: flex; flex-direction: column; gap: 4px; padding: 6px; margin-bottom: 4px; border: 1px solid #2c3a52; border-radius: 6px; background: #161b24; }
+  .pg-layers .pg-add-filters { display: flex; gap: 4px; align-items: center; }
+  .pg-layers .pg-add-filters input[type=text] { flex: 1; min-width: 0; }
+  .pg-layers .pg-add-filters select { max-width: 110px; }
+  .pg-layers .pg-add-scale { width: 64px; }
+  .pg-layers .pg-add-list { display: flex; flex-direction: column; gap: 1px; max-height: 24vh; overflow: auto; }
   .pg-layers button.on { background: #2f6fde; border-color: #2f6fde; color: #fff; }
   :is(#playground, #pg-layers-dock) button.pg-small.on { background: #2f6fde; border-color: #2f6fde; color: #fff; }
   /* Layer view (src/main.ts playLayers, `layer=`): the whole effect on the left, the layer being edited alone on the

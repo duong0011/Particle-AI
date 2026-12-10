@@ -80,13 +80,25 @@ async function main() {
         case "edit-check": {
             const ws = rest[0];
             if (!ws) throw new Error("usage: npm run layerlib -- edit-check <workspace>");
-            const { checkWorkspace } = await import("./edit");
+            const { checkWorkspace, measureWorkspace } = await import("./edit");
             const r = checkWorkspace(ws);
             for (const n of r.notes) say(`note: ${n}`);
             if (r.errors.length) {
                 for (const e of r.errors) say(`error: ${e}`);
                 process.exitCode = 1;
-            } else say("OK");
+                break;
+            }
+            // The measuring tool: the layer run in the engine, before → after, as the effect draws it.
+            try {
+                const m = measureWorkspace(ws, r.pack);
+                say(`measured (as drawn in the effect, scale ×${m.scale}; before → after):`);
+                for (const row of m.rows) say(`  ${row}`);
+            } catch (e) {
+                say(`error: the engine cannot run the layer: ${(e as Error).message}`);
+                process.exitCode = 1;
+                break;
+            }
+            say("OK");
             break;
         }
         default:

@@ -20,7 +20,7 @@ has F ≈ 1.2 m, a torch F ≈ 0.4–0.6 m, a candle F ≈ 0.1–0.15 m. The num
 ## fire.sustained-vs-explosion · style
 
 **Principle.** A request for fire that **burns** (campfire, torch, brazier, burning object, a flame that flickers,
-"ngọn lửa đang cháy") is a sustained effect, not an explosion:
+"a flame that keeps burning") is a sustained effect, not an explosion:
 - every layer has `loop: true`, and every layer whose particles live longer than one frame or two has
   `prewarm: true`, so the fire is already burning on the first frame;
 - the recipe's `durationSec` (4–6 s) is only the review window; each layer's own `durationSec` is its cycle;

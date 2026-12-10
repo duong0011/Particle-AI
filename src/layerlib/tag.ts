@@ -82,7 +82,7 @@ For each layer give:
 - shape: its silhouette in a few words (tall flickering tongue, round soft blob, thin streaks, rising column…).
 - motion: how it moves in a few words, with numbers from the measurements (rises 1–2 m/s, still, spins…).
 - keywords: 3–8 short search words someone might type to find this layer.
-- description: one sentence in Vietnamese saying what the layer looks like and what it adds to an effect.
+- description: one sentence in English saying what the layer looks like and what it adds to an effect.
 - standalone: strong (it can carry an effect as its main mass), support (it backs up a main mass) or detail (small accent).
 
 Judge from the knowledge, the measurements and the picture together; when they disagree, say so in evidence. Do not

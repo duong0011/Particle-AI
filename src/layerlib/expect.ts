@@ -17,6 +17,7 @@ import { OUT, ROOT } from "./paths";
 import { roleKnowledge, type Role } from "./roles";
 import { shotTime, takeShots } from "./shots";
 import { TUNE_LIMITS, type Tune } from "./tune";
+import type { TuneAnswer } from "./assemble";
 import { ASSEMBLED_FORMAT, ROLES, type AssembledRecipe, type LayerCard, type LayerMeasure } from "./types";
 
 const BLUEPRINT_SCHEMA = "schemas/layerlib-blueprint.schema.json";
@@ -68,11 +69,11 @@ below (this project's rules for good effects).
    part should be, in metres: the request's size, else a fire about 1.5–2 m tall; a torch or candle 0.5–1 m; a big
    fire or bonfire 3–4 m).
 3. slots: every layer a good effect of this kind needs, in draw order (back to front), from the stack entries: role
-   (one of the roles below), job (Vietnamese, what this layer does in the effect), required (true unless the entries'
+   (one of the roles below), job (English, what this layer does in the effect), required (true unless the entries'
    exceptions let it go for this request, or the request asks to leave it out; an optional slot is one that would
    improve it), why (the entry and words of the request it follows). Do not drop a layer only because the request does
-   not name it: "ngọn lửa" alone still needs what a good fire needs. Add any layer the request names.
-4. note (Vietnamese, one sentence): the effect in a few words and its layers.
+   not name it: "a flame" alone still needs what a good fire needs. Add any layer the request names.
+4. note (English, one sentence): the effect in a few words and its layers.
 
 ## Roles
 
@@ -207,22 +208,22 @@ export function differences(expected: RoleRow[], got: RoleRow[], wanted: string[
     for (const e of expected) {
         const g = got.find((x) => x.role === e.role);
         if (!g) {
-            out.push({ role: e.role, what: `thiếu: mẫu có ${e.layers} lớp ${e.role}` });
+            out.push({ role: e.role, what: `missing: the reference has ${e.layers} ${e.role} layer(s)` });
             continue;
         }
         const checks: [string, number, number, string][] = [
-            ["cỡ hạt", g.particleM, e.particleM, "m"],
-            ["tốc độ", g.speedMps, e.speedMps, "m/s"],
-            ["số hạt sống", g.alive, e.alive, ""],
-            ["chiều cao", g.topM - g.bottomM, e.topM - e.bottomM, "m"],
-            ["tuổi thọ", g.lifetimeSec[1], e.lifetimeSec[1], "s"],
+            ["particle size", g.particleM, e.particleM, "m"],
+            ["speed", g.speedMps, e.speedMps, "m/s"],
+            ["particles alive", g.alive, e.alive, ""],
+            ["height", g.topM - g.bottomM, e.topM - e.bottomM, "m"],
+            ["lifetime", g.lifetimeSec[1], e.lifetimeSec[1], "s"],
         ];
         for (const [what, a, b, unit] of checks) {
             const r = ratio(a, b);
-            if (r > 1.5 || r < 1 / 1.5) out.push({ role: e.role, what: `${what} ${round(a)}${unit} so với mẫu ${round(b)}${unit} (×${r === Infinity ? "∞" : round(r)})` });
+            if (r > 1.5 || r < 1 / 1.5) out.push({ role: e.role, what: `${what} ${round(a)}${unit} vs reference ${round(b)}${unit} (×${r === Infinity ? "∞" : round(r)})` });
         }
     }
-    for (const g of got) if (!expected.some((e) => e.role === g.role) && !wanted.includes(g.role)) out.push({ role: g.role, what: `thêm: mẫu không có lớp ${g.role}` });
+    for (const g of got) if (!expected.some((e) => e.role === g.role) && !wanted.includes(g.role)) out.push({ role: g.role, what: `extra: the reference has no ${g.role} layer` });
     return out;
 }
 
@@ -230,7 +231,7 @@ const round = (v: number) => Math.round(v * 100) / 100;
 
 /** A role row in a line. */
 export function rowText(r: RoleRow): string {
-    return `${r.layers} lớp, hạt ${r.particleM} m, ${r.speedMps} m/s, sống ${r.lifetimeSec.join("–")} s, ${r.alive} hạt, cao ${r.bottomM}→${r.topM} m`;
+    return `${r.layers} layer(s), particle ${r.particleM} m, ${r.speedMps} m/s, life ${r.lifetimeSec.join("–")} s, ${r.alive} alive, spans ${r.bottomM}→${r.topM} m`;
 }
 
 /** Expected (reference) and got (result) rows side by side, one line per role. */
@@ -239,7 +240,7 @@ export function tableLines(expected: RoleRow[], got: RoleRow[]): string[] {
     return roles.map((role) => {
         const e = expected.find((r) => r.role === role);
         const g = got.find((r) => r.role === role);
-        return `${role}: mẫu ${e ? rowText(e) : "—"} | kết quả ${g ? rowText(g) : "—"}`;
+        return `${role}: reference ${e ? rowText(e) : "—"} | result ${g ? rowText(g) : "—"}`;
     });
 }
 
@@ -262,7 +263,7 @@ async function pictures(o: { base: string; psId: string; result: AssembledRecipe
 
 function comparePrompt(o: { request: string; bp: Blueprint; reference: { psId: string; name: string }; layers: CompareLayer[]; table: string[]; diffs: Difference[]; pictured: boolean; library: LayerCard[] }): string {
     const lim = (k: keyof typeof TUNE_LIMITS) => TUNE_LIMITS[k].join("–");
-    const lib = o.library.map((c) => ({ id: c.id, source: c.sourceName, role: c.tags!.role, style: c.tags!.style, colors: c.tags!.colors, description: c.tags!.description, loop: c.measure.loop }));
+    const lib = o.library.map((c) => ({ id: c.id, source: c.sourceName, role: c.tags!.role, style: c.tags!.style, colorsNow: c.tags!.colors, description: c.tags!.description, loop: c.measure.loop }));
     return `A particle effect was assembled from library layers for a request. Its expectation is a reference effect from
 the same library: the result should look like it, changed only where the request asks. Find why the result differs
 from the expectation and fix it.
@@ -293,26 +294,33 @@ ${JSON.stringify(o.layers, null, 1)}
 
 ## Your job
 
-1. diffs: every real difference between the result and the reference (from the pictures, the numbers and the flags):
-   aspect (Vietnamese, what differs: a missing layer, a slower flame, a thinner body, wrong colour…), expected (what
-   the reference shows), got (what the result shows), cause (which layer and which setting makes it: a slot not
-   filled, a tune that crushed a layer's speed, a scale out of proportion, a layer from another source…), fix
-   (Vietnamese, what to change). A difference the request asked for ("bay chậm", "to hơn", another colour) is not a
-   fault: list it with cause "theo yêu cầu" and fix "".
-   The reference shows only the roles it has. A role of the blueprint that the reference lacks (${o.bp.slots.map((x) => x.role).filter((r) => !o.table.some((l) => l.startsWith(`${r}: mẫu `) && !l.startsWith(`${r}: mẫu —`))).join(", ") || "none here"}) is
+1. diffs: only the faults, the differences from the reference the request did not ask for (from the pictures, the
+   numbers and the flags); [] when there are none. Each field is terse English, at most about 12 words, no
+   restating of numbers: aspect (what differs: a missing layer, a slower flame, wrong colour…), expected (what the
+   reference shows), got (what the result shows), cause (which layer and setting makes it), fix (what to change; ""
+   when the available fields cannot fix it). A difference the request asked for ("slower", "bigger", another
+   colour) is not a fault: leave it out.
+   The reference is the expectation for kind, shape, motion, size and proportions, not for colour. The effect's
+   colours are the blueprint's (${o.bp.colors.join(", ") || "as the reference"}): a layer recoloured toward them
+   (its tune's hue and saturation) differs from the reference as requested: leave it out. A colour
+   that is off the blueprint's colours is a fault: fix it with that layer's recolorTo (below), never by swapping a
+   layer that fits in kind, shape and style, and never back toward the reference's colour.
+   The reference shows only the roles it has. A role of the blueprint that the reference lacks (${o.bp.slots.map((x) => x.role).filter((r) => !o.table.some((l) => l.startsWith(`${r}: reference `) && !l.startsWith(`${r}: reference —`))).join(", ") || "none here"}) is
    asked for: its layers are not a difference. Judge them only by whether they fit the effect (proportion, colour,
    place), and never drop them to look more like the reference.
 ${o.layers.some((l) => l.edited) ? `   A layer marked edited (${o.layers.filter((l) => l.edited).map((l) => l.layerId).join(", ")}) was changed by the user on its own: its colour,
-   texture, shader, motion and size are what the user asked for. Any difference it makes is cause "theo yêu cầu",
-   fix "". Keep it in layers as it is (same layerId); do not swap it, drop it or add another layer of its role to
+   texture, shader, motion and size are what the user asked for. Any difference it makes is not a fault: leave it
+   out. Keep it in layers as it is (same layerId); do not swap it, drop it or add another layer of its role to
    make up for it.
-` : ""}2. verdict: close when nothing but asked-for differences remain, else off.
+` : ""}2. verdict: close when diffs is empty, else off.
 3. layers: the revised effect, every layer (keep, drop or add library layers by id; for a layer of the reference,
-   prefer taking it as it is): layerId, scale (layers of the reference share one scale), tune (all seven values; 1,
-   0 and [1, 1, 1] mean as it is; lifetime ${lim("lifetime")}, speed ${lim("speed")}, size ${lim("size")}, rate
-   ${lim("rate")}, gravityUp ${lim("gravityUp")}, opacity ${lim("opacity")}, tint ${lim("tint")} each), why
-   (Vietnamese, short). Only change what a diff's fix names.
-4. note (Vietnamese, one or two sentences): the main cause and what the fix changes.
+   prefer taking it as it is): layerId, scale (layers of the reference share one scale), tune (every value; 1,
+   0, [1, 1, 1] and "" mean as it is; lifetime ${lim("lifetime")}, speed ${lim("speed")}, size ${lim("size")}, rate
+   ${lim("rate")}, gravityUp ${lim("gravityUp")}, opacity ${lim("opacity")}, tint ${lim("tint")} each; recolorTo: the colour the layer should show as #RRGGBB, code turns it there
+   from colorNow, the colour it shows in the library, texture included; "" keeps its colour and the recolour it has;
+   brightness ${lim("brightness")}), why
+   (English, a few words; "" when unchanged). Only change what a diff's fix names.
+4. note (English, one short sentence, "" when verdict is close): the main fix.
 
 ## Library (to add a layer)
 
@@ -329,13 +337,15 @@ export interface CompareLayer {
     source: string;
     scale: number;
     tune: Tune;
+    /** The colour the layer shows in the library, before any recolour (colour.ts; not for an edited layer). */
+    colorNow?: string;
     why: string;
 }
 
 export interface CompareAnswer {
     verdict: "close" | "off";
     diffs: { aspect: string; expected: string; got: string; cause: string; fix: string }[];
-    layers: { layerId: string; scale: number; tune: Required<Tune>; why: string }[];
+    layers: { layerId: string; scale: number; tune: TuneAnswer; why: string }[];
     note: string;
 }
 
