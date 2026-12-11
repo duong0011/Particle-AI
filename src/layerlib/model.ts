@@ -4,11 +4,11 @@
 // stderr.log and response.txt into dir, and returns the parsed answer.
 // The CLI: Claude Code (claude -p) by default, Codex (codex exec) with LAYERLIB_CLI=codex. A Codex model name (a
 // step's default, or one picked in the playground) runs on Claude as CLAUDE_MODEL, with its reasoning effort.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { SETTINGS } from "../harness/run";
-import { execCodex, execModel } from "../modellog/exec";
+import { execCodex, execModel, type OnEvent } from "../modellog/exec";
 import { ROOT } from "./paths";
 
 /** Which CLI runs the layer library's models. */
@@ -38,7 +38,7 @@ function picturesSection(images: string[]): string {
  * --strict-mcp-config), no saved session, the answer held to the schema (--json-schema), events streamed to the log.
  * tools: the built-in tools it may use ("" none). Returns the structured answer as execCodex's callers read theirs.
  */
-async function runClaude(o: { prompt: string; schema: string; images: string[]; cwd: string; tools: string; allowed: string[]; extra: string[]; model: ModelChoice; logDir: string }) {
+async function runClaude(o: { prompt: string; schema: string; images: string[]; cwd: string; tools: string; allowed: string[]; extra: string[]; model: ModelChoice; logDir: string; onEvent?: OnEvent }) {
     const c = claudeChoice(o.model);
     const tools = o.images.length && !o.tools.split(",").includes("Read") ? [o.tools, "Read"].filter(Boolean).join(",") : o.tools;
     const dirs = [...new Set(o.images.map((f) => dirname(resolve(f))))];
@@ -58,7 +58,7 @@ async function runClaude(o: { prompt: string; schema: string; images: string[]; 
         ...o.extra,
     ];
     const prompt = o.prompt + picturesSection(o.images);
-    const result = await execModel({ bin: "claude", argv, prompt, cwd: o.cwd, timeoutMs: SETTINGS.timeoutMs, logDir: o.logDir, meta: { model: c.model, reasoningEffort: c.effort, sandbox: tools || "no tools", images: o.images } });
+    const result = await execModel({ bin: "claude", argv, prompt, cwd: o.cwd, timeoutMs: SETTINGS.timeoutMs, logDir: o.logDir, meta: { model: c.model, reasoningEffort: c.effort, sandbox: tools || "no tools", images: o.images }, onEvent: o.onEvent });
     // The final event: { type: "result", is_error, structured_output, result }.
     let final: { is_error?: boolean; structured_output?: unknown; result?: string; subtype?: string } | null = null;
     for (const line of result.stdout.split("\n")) {
@@ -167,14 +167,53 @@ export async function callModel(o: { prompt: string; schema: string; images?: st
  * no user config, a structured final report. Tool calls are its job here, not a sign of trouble (unlike D2's calls).
  * Writes prompt.md, events.jsonl, stderr.log and response.txt into logDir.
  */
-export async function callAgent(o: { workspace: string; prompt: string; schema: string; images?: string[]; logDir: string; model?: ModelChoice }): Promise<{ value: unknown; ms: number; error: string | null }> {
-    const model = override ?? o.model ?? SETTINGS;
+export async function callAgent(o: {
+    workspace: string;
+    prompt: string;
+    schema: string;
+    images?: string[];
+    logDir: string;
+    model?: ModelChoice;
+    /**
+     * The CLI for this call, over LAYERLIB_CLI: codex when the agent must draw a texture (its image tool; Claude has
+     * none). A Claude model picked in the playground does not run on Codex: the harness's model (SETTINGS) does.
+     */
+    cli?: "claude" | "codex";
+    /** Progress lines while the agent works (agentProgress): what it says it is doing, and that it is still running. */
+    say?: (s: string) => void;
+}): Promise<{ value: unknown; ms: number; error: string | null }> {
+    const cli = o.cli ?? CLI;
+    const picked = override ?? o.model ?? SETTINGS;
+    const model = cli === "codex" && /^(claude-|sonnet|opus|haiku|fable)/.test(picked.model) ? SETTINGS : picked;
     const prompt = o.prompt + ENGLISH_ONLY;
     mkdirSync(o.logDir, { recursive: true });
     writeFileSync(join(o.logDir, "prompt.md"), prompt + (o.images?.length ? `\n\n<!-- images: ${o.images.join(", ")} -->\n` : ""));
     const responseFile = join(o.logDir, "response.txt");
     rmSync(responseFile, { force: true });
-    if (CLI === "claude") {
+    // events.jsonl fills as the agent works (it was written only at the end: s-20261211-145946-bcaf looked hung).
+    const eventsFile = join(o.logDir, "events.jsonl");
+    writeFileSync(eventsFile, "");
+    const progress = agentProgress(o.say ?? (() => {}));
+    const onEvent: OnEvent = (e, t) => {
+        appendFileSync(eventsFile, JSON.stringify(e) + "\n");
+        progress.event(e, t);
+    };
+    try {
+        return await runAgent(o, cli, model, prompt, responseFile, onEvent);
+    } finally {
+        progress.stop();
+    }
+}
+
+async function runAgent(
+    o: { workspace: string; schema: string; images?: string[]; logDir: string },
+    cli: "claude" | "codex",
+    model: ModelChoice,
+    prompt: string,
+    responseFile: string,
+    onEvent: OnEvent
+): Promise<{ value: unknown; ms: number; error: string | null }> {
+    if (cli === "claude") {
         // Its files in the workspace, and the commands its prompt gives it (node … edit-check). Claude has no image
         // generation tool: a request for a new texture is reported back, not drawn.
         const started = Date.now();
@@ -188,6 +227,7 @@ export async function callAgent(o: { workspace: string; prompt: string; schema: 
             extra: ["--permission-mode", "acceptEdits"],
             model,
             logDir: o.logDir,
+            onEvent,
         });
         return saveClaude(o.logDir, r, Date.now() - started);
     }
@@ -208,7 +248,7 @@ export async function callAgent(o: { workspace: string; prompt: string; schema: 
         "-",
     ];
     const started = Date.now();
-    const result = await execCodex({ argv, prompt, cwd: o.workspace, timeoutMs: SETTINGS.timeoutMs, logDir: o.logDir });
+    const result = await execCodex({ argv, prompt, cwd: o.workspace, timeoutMs: SETTINGS.timeoutMs, logDir: o.logDir, onEvent });
     writeFileSync(join(o.logDir, "events.jsonl"), result.stdout);
     writeFileSync(join(o.logDir, "stderr.log"), result.stderr);
     const ms = Date.now() - started;
@@ -226,6 +266,50 @@ export async function callAgent(o: { workspace: string; prompt: string; schema: 
 }
 
 /** A Claude run's logs and answer, written as the Codex path writes them (events.jsonl, stderr.log, response.txt). */
+/** How long the agent may be quiet before a "still working" line. */
+const QUIET_MS = 60_000;
+
+/**
+ * Progress lines from an agent's events: what it says it will do (Codex agent_message, Claude assistant text; not its
+ * final JSON report), and after QUIET_MS without a line, that it is still working, how long and how many commands it
+ * has run (image generation and long thinking send no events).
+ */
+export function agentProgress(say: (s: string) => void) {
+    const started = Date.now();
+    let commands = 0;
+    let lastSaid = started;
+    const line = (s: string) => {
+        lastSaid = Date.now();
+        say(s);
+    };
+    const clock = (ms: number) => `${Math.floor(ms / 60_000)}m ${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")}s`;
+    const timer = setInterval(() => {
+        if (Date.now() - lastSaid < QUIET_MS) return;
+        line(`agent still working (${clock(Date.now() - started)}, ${commands} command${commands === 1 ? "" : "s"} run)`);
+    }, 5_000);
+    timer.unref();
+    const text = (s: string) => {
+        const t = s.trim().replace(/\s+/g, " ");
+        if (!t || t.startsWith("{")) return;
+        line(`agent: ${t.length > 160 ? t.slice(0, 157) + "…" : t}`);
+    };
+    return {
+        event(e: unknown, _t: number) {
+            const ev = e as { type?: string; item?: { type?: string; text?: string }; message?: { content?: { type?: string; text?: string }[] } };
+            if (ev.type === "item.completed" && ev.item?.type === "agent_message") text(ev.item.text ?? "");
+            else if (ev.type === "item.completed" && ev.item?.type === "command_execution") commands++;
+            else if (ev.type === "assistant")
+                for (const c of ev.message?.content ?? []) {
+                    if (c.type === "text") text(c.text ?? "");
+                    else if (c.type === "tool_use") commands++;
+                }
+        },
+        stop() {
+            clearInterval(timer);
+        },
+    };
+}
+
 function saveClaude(dir: string, r: Awaited<ReturnType<typeof runClaude>>, ms: number): { value: unknown; ms: number; error: string | null } {
     writeFileSync(join(dir, "events.jsonl"), r.result.stdout);
     writeFileSync(join(dir, "stderr.log"), r.result.stderr);

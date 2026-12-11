@@ -102,6 +102,30 @@ it.
   10 OneMinusSrcAlpha), `zWrite` 0, `zTest` 4, `cull` 0. Keep `keywords`, `queue`, `grabTextures` as they are.
 - Library shaders are long (Unity's includes): change only the part you need.
 
+## Building a new layer
+
+When the prompt says the effect needs a layer the library does not have, this layer is a stand-in: the library layer
+that emits and moves most like it. Build the layer the prompt describes; nothing of the stand-in's look has to stay.
+
+- **Texture first**: generate the particle's shape (a petal, a leaf, a raindrop…) as in "textures/" above. For variety
+  (petals of a few shapes or angles) make a sheet of 2 × 2 or 4 × 4 frames and turn on `textureSheetAnimation` with a
+  random start frame (`startFrame` twoConstants 0 … frames, `frameOverTime` constant 0) instead of an animation.
+- **Material and shader**: point slot 0 at the new texture. Keep the stand-in's shader when its blend suits the look
+  (a soft glow: additive; a solid shape that must read on a light background: alpha blended); else start a new folder
+  from `templates/`.
+- **Motion from the description**, not from the stand-in. Every module exists on every layer (`"enabled": 0` is off):
+  turn on what the motion needs. Falling over an area: `shape` box (`shapeType` 5, its size in `scale`) or rectangle wide and
+  above the effect (`position`), low `startSpeed`, `main.gravityModifier` small and positive; swaying: `noise` (low frequency, strength about the sway
+  width) or `velocityOverLifetime` with curves; tumbling: `main.startRotationZ` twoConstants 0–2π and `rotationOverLifetime.z`;
+  fade in and out: `colorOverLifetime` alpha keys; a sustained effect: `main.loop` 1, `main.prewarm` 1, emission by
+  `emission.rateOverTime`.
+- **Size and place**: context.md gives this layer's scale and the other layers' numbers; size the particles and the
+  emitter so that, once scaled, they sit with the others as the prompt says.
+- **Measure**: run the check and read speed, lifetime, alive, height and width against the description (a gentle fall
+  of about 1 m/s, a curtain 3 m wide…); adjust until they match.
+
+Say in `summary` what the new layer draws and how it moves, with the measured numbers.
+
 ## Before you finish
 
 Run the check and fix everything it reports until it prints `OK`:

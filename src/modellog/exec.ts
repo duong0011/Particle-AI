@@ -45,7 +45,10 @@ function newId(): string {
 
 type ExecResult = { code: number | null; stdout: string; stderr: string; ms: number };
 
-export function execCodex(o: { argv: string[]; prompt: string; cwd: string; timeoutMs: number; logDir: string }): Promise<ExecResult> {
+/** Called with each CLI event as it arrives (a line that is not JSON comes as { type: "raw", text }), t ms after the start. */
+export type OnEvent = (e: unknown, t: number) => void;
+
+export function execCodex(o: { argv: string[]; prompt: string; cwd: string; timeoutMs: number; logDir: string; onEvent?: OnEvent }): Promise<ExecResult> {
     const effort = flag(o.argv, "-c")?.match(/model_reasoning_effort="?([^"]+)"?/)?.[1] ?? null;
     return execModel({
         ...o,
@@ -57,7 +60,8 @@ export function execCodex(o: { argv: string[]; prompt: string; cwd: string; time
 
 /**
  * A model CLI (codex or claude) run with the prompt on stdin, logged as execCodex says. meta is what call.json shows;
- * responseFile, when the CLI writes its answer to a file, is copied to the log as response.txt.
+ * responseFile, when the CLI writes its answer to a file, is copied to the log as response.txt. onEvent sees each event
+ * live (a caller's progress lines); an exception it throws is the caller's bug and is not caught here.
  */
 export function execModel(o: {
     bin: "codex" | "claude";
@@ -68,6 +72,7 @@ export function execModel(o: {
     logDir: string;
     meta: Pick<CallRecord, "model" | "reasoningEffort" | "sandbox" | "images">;
     responseFile?: string | null;
+    onEvent?: OnEvent;
 }): Promise<ExecResult> {
     const id = newId();
     const dir = join(MODEL_LOG, id);
@@ -114,6 +119,7 @@ export function execModel(o: {
                     // Codex reports usage on turn.completed, Claude on its final result event.
                     const type = (e as { type?: string }).type;
                     if (type === "turn.completed" || type === "result") record.usage = (e as { usage?: unknown }).usage;
+                    o.onEvent?.(e, t);
                     return JSON.stringify({ t, e }) + "\n";
                 })
                 .join("");

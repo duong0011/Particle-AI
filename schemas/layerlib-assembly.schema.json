@@ -52,12 +52,54 @@
     },
     "missing": {
       "type": "string"
+    },
+    "generate": {
+      "description": "Slots no library layer can draw (a shape or motion the library lacks): the layer picked for that slot is the frame a later step (missing.ts) rebuilds into the layer this slot needs.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "slot": {
+            "type": "string",
+            "enum": [
+              "flash",
+              "energy-core",
+              "gas-puffs",
+              "smoke",
+              "sparks",
+              "embers",
+              "debris",
+              "shockwave",
+              "glints",
+              "glow",
+              "other"
+            ]
+          },
+          "layerId": {
+            "type": "string"
+          },
+          "look": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "layerId",
+          "look",
+          "why"
+        ]
+      }
     }
   },
   "required": [
     "name",
     "summary",
     "layers",
-    "missing"
+    "missing",
+    "generate"
   ]
 }

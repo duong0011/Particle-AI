@@ -83,6 +83,34 @@ async function main() {
             }
             break;
         }
+        case "direction": {
+            // Where each layer's particles travel (measure.flow): from cards.json, or measured now with --live.
+            // --write (with --live) stores only measure.flow on each card, so a library split before flow existed gets
+            // it without a new split (which would drop what later steps measured, such as visible).
+            const { readCards, writeCards, measureTuned } = await import("./split");
+            const { flowWords } = await import("./expect");
+            const only = arg("only")?.split(",");
+            const role = arg("role");
+            const all = readCards();
+            const cards = all.filter((c) => (!only || only.includes(c.id)) && (!role || c.tags?.role === role));
+            if (!cards.length) throw new Error("usage: npm run layerlib -- direction [--only id,id] [--role sparks] [--live [--write]]: no layer matches");
+            const lib = rest.includes("--live") ? new Library(API) : null;
+            const schema = lib ? await lib.schema() : null;
+            let unmeasured = 0;
+            for (const c of cards) {
+                const m = lib ? measureTuned(await lib.bundle(c.psId), schema, c.objectId, {}) : c.measure;
+                const f = m.flow;
+                if (!f) unmeasured++;
+                if (lib && f && rest.includes("--write")) c.measure.flow = f;
+                say(`${c.id.padEnd(44)} ${(c.tags?.role ?? "?").padEnd(12)} ${f ? `${flowWords(f)} dir [${f.dir.join(", ")}]` : "not measured (split again or --live)"}  speed ${m.meanSpeed} m/s`);
+            }
+            if (unmeasured) say(`${unmeasured} of ${cards.length} layers have no flow: add --live (and --write to keep it)`);
+            if (lib && rest.includes("--write")) {
+                writeCards(all);
+                say(`flow written to ${cards.length} cards`);
+            }
+            break;
+        }
         case "edit-check": {
             const ws = rest[0];
             if (!ws) throw new Error("usage: npm run layerlib -- edit-check <workspace>");

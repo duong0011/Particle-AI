@@ -15,8 +15,20 @@ export interface ScreenColour {
     saturation: number;
 }
 
-/** Below this saturation a colour is grey or white: it has no hue to shift. */
+/** Below this saturation a layer shows grey or white: it has no hue to shift, so it is tinted instead. */
 const GREY = 0.15;
+/**
+ * Below this saturation a target colour is grey or white and takes the colour out. A pale tint is not: pastel pink
+ * #ffd9e4 (0.15) and #ffe4ee (0.11) are colours. With GREY as the limit both became saturation 0, and the pale pink
+ * specks of s-20261211-065303-be1a's cherry blossom rain showed white and grey.
+ */
+const NEUTRAL = 0.04;
+/**
+ * How far a recolour may scale what a layer draws to reach the target's lightness. A dark layer turned to a pastel
+ * needs it: s-20261211-065303-be1a's glow (#5a6d6f, value 0.44) asked for #ffd6e4 showed #6f5d63, a muddy mauve, with
+ * hue and saturation alone. Capped below tune's 3 so an additive glow is not blown out by its colour alone.
+ */
+const BRIGHT: [number, number] = [0.25, 2];
 
 /** RGB pixels of an 8-bit, non-interlaced PNG (RGB or RGBA, as the headless browser writes them). */
 export function decodePng(png: Buffer): { width: number; height: number; channels: number; data: Uint8Array } {
@@ -116,12 +128,12 @@ function rgbOf(h: number, s: number, v: number): [number, number, number] {
  * The colour a layer shows once its tune's recolour is applied (hue shift, saturation factor, then tint), as hex: what
  * the compare step sees as the layer's colour in the result. The library colour when the tune has no recolour.
  */
-export function shownColour(now: ScreenColour | null, tune?: Pick<Tune, "hue" | "saturation" | "tint">): string | null {
+export function shownColour(now: ScreenColour | null, tune?: Pick<Tune, "hue" | "saturation" | "tint" | "brightness">): string | null {
     if (!now) return null;
     const rgb = hexToRgb(now.hex)!;
     const c = hsv(...rgb);
     const h = (((c.h + (tune?.hue ?? 0)) % 360) + 360) % 360;
-    const shown = rgbOf(h, Math.min(1, c.s * (tune?.saturation ?? 1)), c.v);
+    const shown = rgbOf(h, Math.min(1, c.s * (tune?.saturation ?? 1)), Math.min(1, c.v * (tune?.brightness ?? 1)));
     const tint = tune?.tint ?? [1, 1, 1];
     return toHex(shown.map((v, i) => v * tint[i]));
 }
@@ -139,21 +151,26 @@ export function layerColour(layerId: string): ScreenColour | null {
 
 /**
  * The recolour that turns a layer showing `now` into `target` (hex): a hue shift and a saturation factor on what its
- * shader draws. A grey target takes the colour out (saturation 0). A grey layer has no hue to turn: it is tinted
+ * shader draws. A grey or white target takes the colour out (saturation 0); a pale one (pastel pink) keeps its hue at
+ * its low saturation. A grey layer has no hue to turn: it is tinted
  * instead (particle colour × the target, brightest channel 1), which colours a white or grey texture. Problems say what
  * could not be done.
  */
-export function recolourTo(now: ScreenColour | null, target: string): { tune: Pick<Tune, "hue" | "saturation" | "tint">; problems: string[] } {
+export function recolourTo(now: ScreenColour | null, target: string): { tune: Pick<Tune, "hue" | "saturation" | "tint" | "brightness">; problems: string[] } {
     const rgb = hexToRgb(target);
     if (!rgb) return { tune: {}, problems: [`recolorTo "${target}" is not a #RRGGBB colour`] };
     const t = hsv(...rgb);
-    if (t.s < GREY) return { tune: { saturation: 0 }, problems: [] };
-    if (!now) return { tune: {}, problems: ["no picture of the layer, so its colour is unknown: not recoloured"] };
+    if (!now) return { tune: t.s < NEUTRAL ? { saturation: 0 } : {}, problems: t.s < NEUTRAL ? [] : ["no picture of the layer, so its colour is unknown: not recoloured"] };
+    // Lightness: what the layer draws × the target's value over the value it shows now, within BRIGHT.
+    const v = hsv(...hexToRgb(now.hex)!).v;
+    const ratio = v > 1e-3 ? Math.min(BRIGHT[1], Math.max(BRIGHT[0], t.v / v)) : 1;
+    const brightness = Math.abs(ratio - 1) > 0.05 ? { brightness: Math.round(ratio * 100) / 100 } : {};
+    if (t.s < NEUTRAL) return { tune: { saturation: 0, ...brightness }, problems: [] };
     if (now.saturation < GREY) {
         const max = Math.max(...rgb);
-        return { tune: { tint: rgb.map((v) => Math.round((v / max) * 100) / 100) as [number, number, number] }, problems: [] };
+        return { tune: { tint: rgb.map((v) => Math.round((v / max) * 100) / 100) as [number, number, number], ...brightness }, problems: [] };
     }
     const shift = ((((t.h - now.hue) % 360) + 540) % 360) - 180;
     const saturation = Math.round(Math.min(1.5, Math.max(0, t.s / now.saturation)) * 100) / 100;
-    return { tune: { ...(Math.abs(shift) >= 1 ? { hue: Math.round(shift) } : {}), ...(Math.abs(saturation - 1) > 0.02 ? { saturation } : {}) }, problems: [] };
+    return { tune: { ...(Math.abs(shift) >= 1 ? { hue: Math.round(shift) } : {}), ...(Math.abs(saturation - 1) > 0.02 ? { saturation } : {}), ...brightness }, problems: [] };
 }

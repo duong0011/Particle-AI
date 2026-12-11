@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deflateSync } from "node:zlib";
-import { cleanTune, echoesLibraryColour, holdLook, keepThroughCompare } from "../layerlib/assemble";
-import { pictureColour, recolourTo, shownColour } from "../layerlib/colour";
+import { MAX_GENERATE, cleanTune, echoesLibraryColour, holdLook, keepThroughCompare, takeGenerate } from "../layerlib/assemble";
+import { hexToRgb, pictureColour, recolourTo, shownColour } from "../layerlib/colour";
 import { byRole, resultLines, slotFlags, type Blueprint, type Measured } from "../layerlib/expect";
 import type { LayerMeasure } from "../layerlib/types";
 
@@ -78,22 +78,59 @@ test("compare swapping an edited layer: the edited one comes back and the stand-
     assert.ok(notes[0].includes("replace edited layer mine with grey"));
 });
 
+/** Hue (degrees) and value (0–1) of a hex colour. */
+function hsvOf(hex: string) {
+    const [r, g, b] = hexToRgb(hex)!;
+    const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+    const h = d === 0 ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return { h: h * 60, v: max };
+}
+
 test("recolour: code works out the hue shift from the colour the layer shows; grey layers are tinted", () => {
     // A gold flame (42°) to pink (#ff4fb4, about 326°): −76°, never the long way round.
     const gold = { hex: "#fec52f", hue: 42, saturation: 0.82 };
     assert.deepEqual(recolourTo(gold, "#ff4fb4").tune.hue, -76);
     // Cyan (187°) to pink: +139°.
     assert.equal(recolourTo({ hex: "#5a6d6f", hue: 187, saturation: 0.5 }, "#ff4fb4").tune.hue, 139);
-    // A grey target takes the colour out; a grey layer gets the target as a tint.
-    assert.deepEqual(recolourTo(gold, "#808080").tune, { saturation: 0 });
-    assert.deepEqual(recolourTo({ hex: "#808080", hue: 0, saturation: 0.05 }, "#3366ff").tune, { tint: [0.2, 0.4, 1] });
+    // A grey target takes the colour out, at its lightness (mid grey: half the bright gold); a grey layer gets the
+    // target as a tint, lifted to the target's lightness.
+    assert.deepEqual(recolourTo(gold, "#808080").tune, { saturation: 0, brightness: 0.5 });
+    assert.deepEqual(recolourTo({ hex: "#808080", hue: 0, saturation: 0.05 }, "#3366ff").tune, { tint: [0.2, 0.4, 1], brightness: 1.99 }); // 1 / (128 / 255)
+    // A dark glow to a pastel: lifted, within ×2 (s-20261211-065303-be1a's glow showed a muddy #6f5d63 without it).
+    const glow = { hex: "#5a6d6f", hue: 187, saturation: 0.19 };
+    const lit = recolourTo(glow, "#ffd6e4").tune;
+    assert.equal(lit.brightness, 2);
+    const glowShown = hsvOf(shownColour(glow, lit)!);
+    assert.ok(glowShown.v > 0.8 && glowShown.h > 300, `light pink, got ${shownColour(glow, lit)}`);
+    // The model's brightness goes on top of the recolour's.
+    const neutralTune = { lifetime: 1, duration: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" as const };
+    assert.equal(cleanTune({ ...neutralTune, recolorTo: "#808080", brightness: 1.2 }, "no-such-layer").tune?.brightness, 1.2);
     assert.ok(recolourTo(gold, "pink").problems.length);
+    // A pale target is a colour, not grey: gold to pastel pink #ffd9e4 turns the hue and lowers saturation, and the
+    // layer shows a pale pink (s-20261211-065303-be1a's specks showed white with saturation 0).
+    const pale = recolourTo(gold, "#ffd9e4").tune;
+    assert.equal(pale.hue, -59); // 343° (#ffd9e4) − 42°
+    assert.ok(pale.saturation! > 0.1 && pale.saturation! < 0.3, `saturation ${pale.saturation}`);
+    const shown = hexToRgb(shownColour(gold, pale)!)!;
+    assert.ok(shown[0] > shown[2] && shown[2] > shown[1], `pale pink, got ${shownColour(gold, pale)}`);
+    assert.deepEqual(recolourTo(gold, "#ffffff").tune, { saturation: 0 });
     // "" keeps the recolour the layer already had.
     const neutral = { lifetime: 1, duration: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" as const };
     assert.deepEqual(cleanTune(neutral, "no-such-layer", { hue: -76, saturation: 0.84 }).tune, { hue: -76, saturation: 0.84 });
     assert.equal(cleanTune(neutral, "no-such-layer").tune, undefined);
     // A recolorTo that is no colour keeps the recolour too.
     assert.deepEqual(cleanTune({ ...neutral, recolorTo: "#" }, "no-such-layer", { saturation: 0 }).tune, { saturation: 0 });
+});
+
+test("cleanTune in compare: neutral values keep the tune the layer has (s-20261211-065303-be1a snowflakes)", () => {
+    const neutral = { lifetime: 1, duration: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" as const };
+    const kept = { lifetime: 2, speed: 0.5, size: 1.3, opacity: 1.2, loop: true, tint: [1, 0.74, 0.81] as [number, number, number] };
+    // Compare answered every value neutral for a layer it only rescaled: the layer keeps its tune and its pink tint.
+    assert.deepEqual(cleanTune(neutral, "no-such-layer", kept, true).tune, kept);
+    // A value compare does change replaces that one only.
+    assert.deepEqual(cleanTune({ ...neutral, speed: 0.8 }, "no-such-layer", kept, true).tune, { ...kept, speed: 0.8 });
+    // The tune step still reads 1 as ×1.
+    assert.deepEqual(cleanTune(neutral, "no-such-layer", kept).tune, { loop: true });
 });
 
 test("pictureColour: hue of what differs from the grey background", () => {
@@ -358,4 +395,13 @@ test("a blast drawn all round its source places and judges its layers on its cen
     assert.ok(Math.abs(moves.find((m) => m.layerId === "s")!.offsetY) < 0.05);
     assert.match(placeWords(0.47).where, /centre/);
     assert.match(placeWords(null).where, /foot/);
+});
+
+test("takeGenerate: only picked frames, each once, at most MAX_GENERATE (missing.ts builds them)", () => {
+    const picked = [{ layerId: "a" }, { layerId: "b" }, { layerId: "c" }];
+    const g = (slot: string, layerId: string) => ({ slot, layerId, look: "", why: "" });
+    const r = takeGenerate([g("other", "a"), g("debris", "zz"), g("glints", "a"), g("embers", "b"), g("glow", "c")], picked);
+    assert.deepEqual(r.generate.map((x) => x.layerId), ["a", "b"].slice(0, MAX_GENERATE));
+    assert.equal(r.problems.length, 3);
+    assert.deepEqual(takeGenerate(undefined, picked), { generate: [], problems: [] });
 });

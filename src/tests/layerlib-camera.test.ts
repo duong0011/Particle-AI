@@ -29,5 +29,6 @@ test("camera: the ac80 explosion is framed by what shows, from closer than its q
         });
         return cameraFor(placedBox(items)!, (40 * Math.PI) / 180, 1248 / 1536).radius;
     };
-    assert.ok(radius(false) > 24 && radius(true) < 17, `${radius(false)} → ${radius(true)}`);
+    // Quads framed it from 24 m while flat rings counted as tall squares; measured flat (split.ts, 2026-12-11) about 20 m.
+    assert.ok(radius(false) > 19 && radius(true) < 17, `${radius(false)} → ${radius(true)}`);
 });

@@ -3,18 +3,19 @@
 // engine (seeded, fixed dt). Writes only cards.json: per layer a pointer { psId, objectId }, what it is made of
 // (blend, shader, textures, emission, shape) and the measurements. No effect data is saved.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.pure";
 import { lunaBundleSystems } from "../renderers/babylon-unity/engine/src/effect/pp-luna-data.js";
 import { PROJECT_GRAVITY } from "../renderers/babylon-unity/engine/src/effect/preview-settings.js";
 import { UnityParticleRandomReset, UnityParticleSimulation } from "../renderers/babylon-unity/engine/src/unity/unityParticleSimulation";
 import type { IUnityMinMaxCurve, IUnityParticleSystemData } from "../renderers/babylon-unity/engine/src/unity/unityParticleSystemData";
+import { UNITY_INSTANCE_FLOATS } from "../renderers/babylon-unity/engine/src/unity/unityStreams";
 import { withSeededMathRandom } from "../inspector/capture/random";
 import { layerIds, bakedMatrices, type LayerPack } from "./layers";
 import { tuneDto, type Tune } from "./tune";
 import type { Library } from "./library";
-import { CARDS_FILE } from "./paths";
-import type { LayerCard, LayerMeasure, LunaBundle, LunaObject } from "./types";
+import { CARDS_FILE, ROOT } from "./paths";
+import type { FlowLabel, LayerCard, LayerFlow, LayerMeasure, LunaBundle, LunaObject } from "./types";
 
 const SEED = 7;
 const DT = 1 / 30;
@@ -79,14 +80,51 @@ function emissionText(d: IUnityParticleSystemData): string {
     return parts.join(", ") || "no emission";
 }
 
+/** A mesh's box: [minX, minY, minZ, maxX, maxY, maxZ]. */
+function meshBox(pos: ArrayLike<number>): number[] {
+    const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let i = 0; i + 2 < pos.length; i += 3) for (let a = 0; a < 3; a++) {
+        b[a] = Math.min(b[a], pos[i + a]);
+        b[a + 3] = Math.max(b[a + 3], pos[i + a]);
+    }
+    return b;
+}
+
 const pct = (a: number[], p: number) => {
     if (!a.length) return 0;
     const s = [...a].sort((x, y) => x - y);
     return s[Math.min(s.length - 1, Math.max(0, Math.round((s.length - 1) * p)))];
 };
 
-/** Runs one layer alone (seeded, fixed dt) and measures what it draws. */
-function measure(data: IUnityParticleSystemData, world: Matrix, tint: number[]): LayerMeasure {
+/** Unity's built-in meshes as Luna draws them (Quad 1 × 1 in XY, Sphere d 1, …): xyz per vertex. */
+let primitives: Record<string, { positions: number[] }> | null = null;
+
+/**
+ * The vertices (xyz) of the mesh a Mesh-mode renderer draws each particle with: a built-in (Quad, Sphere…) or the
+ * bundle's own geometry; null for other modes or a mesh the bundle lacks (the engine draws nothing then).
+ */
+export function particleMeshPositions(bundle: Pick<LunaBundle, "meshes">, object: LunaObject): number[] | null {
+    if (object.renderer?.renderMode !== 4) return null;
+    const key = object.renderer.meshes?.[0];
+    const g = key ? (bundle.meshes?.[key] as { builtin?: string; vertices?: unknown[] } | undefined) : undefined;
+    if (g?.builtin) {
+        primitives ??= JSON.parse(readFileSync(resolve(ROOT, "src/renderers/babylon-unity/engine/src/effect/luna-primitives.json"), "utf8"));
+        return primitives![g.builtin]?.positions ?? null;
+    }
+    if (!g?.vertices?.length) return null;
+    return g.vertices.flatMap((v) => (typeof v === "number" ? [v] : Array.isArray(v) ? v.slice(0, 3) : [(v as V3o).x, (v as V3o).y, (v as V3o).z]));
+}
+type V3o = { x: number; y: number; z: number };
+
+/**
+ * Runs one layer alone (seeded, fixed dt) and measures what it draws, by its render mode as the engine draws it
+ * (unityParticleSimulation fillInstances): a billboard or vertical billboard is a square of its size facing the
+ * camera; a horizontal billboard lies flat (XZ); a stretched particle is a streak of its size wide, lengthScale ×
+ * size + velocityScale × speed long, trailing behind it along its velocity; a mesh particle is its mesh, scaled by its
+ * 3D size and turned by its rotation. meanSize is each particle's longest drawn side. Until 2026-12-11 every mode was
+ * measured as a billboard: a flat ring 5 m wide counted 5 m tall, a 2 m streak counted as its 0.1 m width.
+ */
+export function measure(data: IUnityParticleSystemData, world: Matrix, tint: number[], mesh: ArrayLike<number> | null = null): LayerMeasure {
     const scaling = new Vector3(), rotation = new Quaternion(), position = new Vector3();
     world.decompose(scaling, rotation, position);
     const node = { getWorldMatrix: () => world, computeWorldMatrix: () => world, scaling, parent: null };
@@ -106,20 +144,39 @@ function measure(data: IUnityParticleSystemData, world: Matrix, tint: number[]):
         // with pivot y 0.4 draws 0.4 of its size above its particle (Blue Fire's BackgroundFire: 0.42 m).
         const r = data.renderer;
         const pivot = r && r.renderMode !== 1 && r.pivot?.some((v) => v) ? r.pivot : null;
+        const mode = r?.renderMode ?? 0;
+        // The mesh's box (local), for Mesh mode; the engine draws nothing without one, nor in mode None.
+        const box = mode === 4 && mesh && mesh.length >= 3 ? meshBox(mesh) : null;
+        let inst = new Float32Array(0);
+        const q = new Quaternion(), corner = new Vector3(), tail = new Vector3();
         const steps = Math.ceil(window / DT);
+        // Each particle's first and last world position (by birth id), for flow: the centre, before the pivot.
+        const travel = new Map<number, [number, number, number, number, number, number]>();
         for (let k = 1; k <= steps; k++) {
             sim.update(DT, k);
             const t = k * DT;
+            for (let u = 0; u < sim.count; u++) {
+                sim.particleWorldPosition(u, p);
+                const id = sim.born[u];
+                const tr = travel.get(id);
+                if (tr) { tr[3] = p.x; tr[4] = p.y; tr[5] = p.z; }
+                else travel.set(id, [p.x, p.y, p.z, p.x, p.y, p.z]);
+            }
             if (sim.count > maxAlive) { maxAlive = sim.count; peakSec = t; }
             if (t >= 1) { steadySum += sim.count; steadyN++; if (!sim.count) emptyN++; }
             if (sim.count) seen = true;
             if (seen && !sim.isActive && endSec === null) endSec = r3(t);
             if (k % 2) continue;
+            // What the engine hands the shader per particle: the stretched length, the mesh's rotation.
+            if (mode === 1 || box) {
+                if (inst.length < sim.count * UNITY_INSTANCE_FLOATS) inst = new Float32Array(sim.count * UNITY_INSTANCE_FLOATS * 2);
+                sim.fillInstances(null, inst);
+            }
             for (let u = 0; u < sim.count; u++) {
                 sim.particleWorldPosition(u, p);
                 const sys = sim.systemScale;
                 const sx = sim.size[3 * u] * Math.abs(sys.x), sy = sim.size[3 * u + 1] * Math.abs(sys.y);
-                const s = Math.max(sx, sy);
+                let s = Math.max(sx, sy);
                 if (pivot) {
                     // Turned by the particle's own rotation about the view axis (billboards; z for a mesh as well).
                     const a = -sim.rotation[3 * u + 2], c = Math.cos(a), n = Math.sin(a);
@@ -127,10 +184,47 @@ function measure(data: IUnityParticleSystemData, world: Matrix, tint: number[]):
                     if (r!.renderMode === 2) p.addInPlaceFromFloats(px * c - py * n, pivot[2] * s, px * n + py * c);
                     else p.addInPlaceFromFloats(px * c - py * n, px * n + py * c, 0);
                 }
-                left.push(p.x - s / 2); right.push(p.x + s / 2); bottom.push(p.y - s / 2); top.push(p.y + s / 2); back.push(p.z - s / 2); front.push(p.z + s / 2);
-                sizes.push(s);
                 const vx = sim.totalVelocity[3 * u], vy = sim.totalVelocity[3 * u + 1], vz = sim.totalVelocity[3 * u + 2];
                 const sp = Math.hypot(vx, vy, vz);
+                let lo = [p.x - s / 2, p.y - s / 2, p.z - s / 2], hi = [p.x + s / 2, p.y + s / 2, p.z + s / 2];
+                if (mode === 1) {
+                    // A streak sx wide from the particle back along its velocity (STRETCH_POSITIONS: y −1…0).
+                    const len = inst[u * UNITY_INSTANCE_FLOATS + 8] * Math.abs(sys.y);
+                    tail.set(vx, vy, vz);
+                    if (data.main.simulationSpace !== 1) tail.applyRotationQuaternionInPlace(sim.worldRotation);
+                    if (sp > 1e-6) tail.scaleInPlace(-len / sp).addInPlace(p);
+                    else tail.copyFrom(p);
+                    lo = [Math.min(p.x, tail.x) - sx / 2, Math.min(p.y, tail.y) - sx / 2, Math.min(p.z, tail.z) - sx / 2];
+                    hi = [Math.max(p.x, tail.x) + sx / 2, Math.max(p.y, tail.y) + sx / 2, Math.max(p.z, tail.z) + sx / 2];
+                    s = Math.max(sx, len);
+                } else if (mode === 2) {
+                    // Flat on the ground: as wide and deep as its size, no height.
+                    lo = [p.x - sx / 2, p.y, p.z - sy / 2];
+                    hi = [p.x + sx / 2, p.y, p.z + sy / 2];
+                } else if (box) {
+                    // The ellipsoid inside the mesh's box (exact for a sphere; a ring or halo drawn on a quad fills about
+                    // its inscribed disc, not its corners, which a turned square would push out by up to √2), scaled by
+                    // the 3D size, turned by the instance rotation (and the system's, simulated locally).
+                    const b = u * UNITY_INSTANCE_FLOATS;
+                    q.set(inst[b + 3], inst[b + 4], inst[b + 5], inst[b + 6]);
+                    if (data.main.simulationSpace !== 1) sim.worldRotation.multiplyToRef(q, q);
+                    const k3 = [inst[b + 7] * Math.abs(sys.x), inst[b + 8] * Math.abs(sys.y), inst[b + 9] * Math.abs(sys.z)];
+                    const half = [0, 1, 2].map((a) => ((box[a + 3] - box[a]) / 2) * k3[a]);
+                    corner.set(((box[0] + box[3]) / 2) * k3[0], ((box[1] + box[4]) / 2) * k3[1], ((box[2] + box[5]) / 2) * k3[2]).applyRotationQuaternionInPlace(q).addInPlace(p);
+                    const reach = [0, 0, 0];
+                    for (let a = 0; a < 3; a++) {
+                        tail.set(a === 0 ? half[0] : 0, a === 1 ? half[1] : 0, a === 2 ? half[2] : 0).applyRotationQuaternionInPlace(q);
+                        reach[0] += tail.x * tail.x;
+                        reach[1] += tail.y * tail.y;
+                        reach[2] += tail.z * tail.z;
+                    }
+                    const [ex, ey, ez] = reach.map(Math.sqrt);
+                    lo = [corner.x - ex, corner.y - ey, corner.z - ez];
+                    hi = [corner.x + ex, corner.y + ey, corner.z + ez];
+                    s = 2 * Math.max(...half);
+                }
+                left.push(lo[0]); right.push(hi[0]); bottom.push(lo[1]); top.push(hi[1]); back.push(lo[2]); front.push(hi[2]);
+                sizes.push(s);
                 speeds.push(sp);
                 if (sp > 1e-6) {
                     v.set(vx / sp, vy / sp, vz / sp);
@@ -167,10 +261,61 @@ function measure(data: IUnityParticleSystemData, world: Matrix, tint: number[]):
             meanSize: r3(sizes.length ? sizes.reduce((a, b) => a + b, 0) / sizes.length : 0),
             meanSpeed: r3(speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : 0),
             meanDirection: len > 1e-6 ? [r3(dir.x / len), r3(dir.y / len), r3(dir.z / len)] : [0, 0, 0],
+            flow: flowOf([...travel.values()].map((v) => [v[3] - v[0], v[4] - v[1], v[5] - v[2]]), sizes.length ? sizes.reduce((a, b) => a + b, 0) / sizes.length : 0),
             meanColor: tinted.map(r3) as [number, number, number, number],
             hue: hueName(tinted),
         };
     });
+}
+
+/** Below this share of particles a direction is not "most of them". */
+const FLOW_MOST = 0.6;
+/**
+ * Below this many particle sizes of travel a layer is still. 0.5 called still flames that plainly rise (48fe8bfcc535
+ * fireblue: 0.44 m up, coherence 0.995; da6e78d9beb1 lingering-haze) on the 2026-12-11 library.
+ */
+const FLOW_STILL = 0.2;
+/** Below this coherence the particles go every way (a burst, a fountain spreading out). */
+const FLOW_SPREAD = 0.4;
+
+/**
+ * The flow label from flowOf's numbers: still when they move less than FLOW_STILL of their size (or 2 cm), then falls / rises when most
+ * go down / up, spreads when they go every way, sideways when most go one level way, else mixed.
+ */
+export function flowLabel(f: Omit<LayerFlow, "label">, meanSize: number): FlowLabel {
+    if (f.travelM < FLOW_STILL * meanSize || f.travelM < 0.02) return "still";
+    if (f.down >= FLOW_MOST) return "falls";
+    if (f.up >= FLOW_MOST) return "rises";
+    if (f.coherence < FLOW_SPREAD) return "spreads";
+    if (f.level >= FLOW_MOST && f.coherence >= FLOW_MOST) return "sideways";
+    return "mixed";
+}
+
+/** Where particles travel, from each one's net displacement (m, world, Y up). */
+export function flowOf(moves: [number, number, number][], meanSize: number): LayerFlow {
+    const sum = [0, 0, 0];
+    let down = 0, up = 0, n = 0;
+    const lengths: number[] = [];
+    for (const d of moves) {
+        const l = Math.hypot(d[0], d[1], d[2]);
+        lengths.push(l);
+        if (l < 1e-6) continue;
+        n++;
+        for (let a = 0; a < 3; a++) sum[a] += d[a] / l;
+        if (d[1] / l < -0.5) down++;
+        else if (d[1] / l > 0.5) up++;
+    }
+    const s = Math.hypot(sum[0], sum[1], sum[2]);
+    const travelM = lengths.length ? [...lengths].sort((a, b) => a - b)[Math.floor(lengths.length / 2)] : 0;
+    const f = {
+        dir: (s > 1e-6 ? sum.map((v) => r3(v / s)) : [0, 0, 0]) as [number, number, number],
+        coherence: r3(n ? s / n : 0),
+        down: r3(n ? down / n : 0),
+        up: r3(n ? up / n : 0),
+        level: r3(n ? (n - down - up) / n : 0),
+        travelM: r3(travelM),
+    };
+    return { label: flowLabel(f, meanSize), ...f };
 }
 
 /** A texture's file name; a gradient the material bakes (name "_Prop{json}") reads as "gradient". */
@@ -225,7 +370,7 @@ export async function cardsOf(lib: Library, psId: string): Promise<LayerCard[]> 
             shape: d.shape?.enabled ? `${SHAPES[d.shape.shapeType] ?? `shape ${d.shape.shapeType}`}${d.shape.angle ? ` ${r3(d.shape.angle)}°` : ""} r ${r3(d.shape.radius)}` : "point",
             drawable: !!program && !rendererOff && blend !== "distortion" && o.renderer?.renderMode !== 5,
             notes,
-            measure: measure(d, worlds.get(o.id) ?? Matrix.Identity(), tintOf(src, matKey)),
+            measure: measure(d, worlds.get(o.id) ?? Matrix.Identity(), tintOf(src, matKey), particleMeshPositions(src, o)),
         };
         if (!card.measure.maxAlive) {
             notes.push("emits nothing on its own");
@@ -237,9 +382,12 @@ export async function cardsOf(lib: Library, psId: string): Promise<LayerCard[]> 
 
 /**
  * Measures one layer of a source with a tune applied (same run as split: seeded, fixed dt), so a tuned layer's
- * numbers can be told rather than guessed.
+ * numbers can be told rather than guessed. With a scale, it runs where composeLayers puts the layer (its baked
+ * transform scaled about the origin) and gives the numbers back per unit of scale, so numbers(m, scale) is what the
+ * preview shows: gravity is not scaled with the layer (m/s²), so a falling or rising layer's travel and speed do not
+ * grow with its scale (at ×2: 1.4–1.9× as tall, 1.5–1.8× as fast; scale-check 2026-12-11), and m × scale was wrong.
  */
-export function measureTuned(src: LunaBundle, schema: unknown, objectId: string, tune: Tune): LayerMeasure {
+export function measureTuned(src: LunaBundle, schema: unknown, objectId: string, tune: Tune, scale = 1): LayerMeasure {
     const o = src.objects.find((x) => x.id === objectId);
     if (!o?.particleSystem) throw new Error(`${src.psId}: no ParticleSystem object ${objectId}`);
     const tuned: LunaBundle = {
@@ -248,7 +396,25 @@ export function measureTuned(src: LunaBundle, schema: unknown, objectId: string,
     };
     const systems = lunaBundleSystems(tuned, schema) as { object: LunaObject; data: IUnityParticleSystemData }[];
     const s = systems.find((x) => x.object.id === objectId)!;
-    return measure(s.data, bakedMatrices(src, schema).get(objectId) ?? Matrix.Identity(), tintOf(src, o.renderer?.materials?.[0] ?? null));
+    const baked = bakedMatrices(src, schema).get(objectId) ?? Matrix.Identity();
+    const world = Math.abs(scale - 1) > 1e-6 ? baked.multiply(Matrix.Scaling(scale, scale, scale)) : baked;
+    const m = measure(s.data, world, tintOf(src, o.renderer?.materials?.[0] ?? null), particleMeshPositions(src, o));
+    return Math.abs(scale - 1) > 1e-6 ? perUnitScale(m, scale) : m;
+}
+
+/** A measure taken at a scale, given per unit of it (lengths and speeds ÷ scale), as numbers(m, scale) reads it. */
+export function perUnitScale(m: LayerMeasure, scale: number): LayerMeasure {
+    const k = (v: number) => r3(v / scale);
+    const b = m.bounds;
+    return {
+        ...m,
+        bounds: { x: [k(b.x[0]), k(b.x[1])], y: [k(b.y[0]), k(b.y[1])], z: [k(b.z[0]), k(b.z[1])] },
+        width: k(m.width),
+        height: k(m.height),
+        meanSize: k(m.meanSize),
+        meanSpeed: k(m.meanSpeed),
+        ...(m.flow ? { flow: { ...m.flow, travelM: k(m.flow.travelM) } } : {}),
+    };
 }
 
 /** Measures a layer pack (an edited layer) alone, where its baked transform puts it, as split measures a library layer. */
@@ -272,7 +438,7 @@ export function measurePack(pack: LayerPack, schema: unknown): LayerMeasure {
     const s = systems.find((x) => x.object.id === object.id);
     if (!s) throw new Error(`${pack.layerId}: the engine found no particle system in the pack`);
     const world = Matrix.Compose(new Vector3(...object.scale), new Quaternion(...object.rotation), new Vector3(...object.position));
-    return measure(s.data, world, tintOf(bundle, object.renderer?.materials?.[0] ?? null));
+    return measure(s.data, world, tintOf(bundle, object.renderer?.materials?.[0] ?? null), particleMeshPositions(bundle, object));
 }
 
 export function readCards(): LayerCard[] {

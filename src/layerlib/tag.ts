@@ -46,7 +46,8 @@ export function cardBrief(c: LayerCard) {
         boundsM: m.bounds,
         sizeM: { width: m.width, height: m.height, meanParticle: m.meanSize },
         meanSpeedMps: m.meanSpeed,
-        meanDirection: m.meanDirection,
+        // Where its particles travel (each one's net displacement), not the mean of their headings.
+        ...(m.flow ? { flow: m.flow } : { meanDirection: m.meanDirection }),
         particleColour: { rgba: m.meanColor, hue: m.hue, note: "particle colour × material tint; the texture's own colour is not counted" },
         notes: c.notes,
         codeReads: c.roleHint,

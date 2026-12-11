@@ -84,11 +84,40 @@ export interface LayerMeasure {
     /** Mean particle size (m) and speed (m/s). */
     meanSize: number;
     meanSpeed: number;
-    /** Mean velocity direction (unit), where particles mostly go. */
+    /**
+     * Mean of every sampled particle's unit velocity, normalised: the instantaneous heading, not where particles end up,
+     * and with its agreement thrown away (a near-even burst with a slight lean reads as that lean). Use flow for where
+     * a layer's particles travel.
+     */
     meanDirection: [number, number, number];
+    /** Where the particles travel, from each one's net displacement (flowOf). Absent on cards measured before it. */
+    flow?: LayerFlow;
     /** Mean particle colour × material tint, rgba 0–1, and its hue name. */
     meanColor: [number, number, number, number];
     hue: string;
+}
+
+export const FLOWS = ["falls", "rises", "spreads", "sideways", "still", "mixed"] as const;
+export type FlowLabel = (typeof FLOWS)[number];
+
+/**
+ * Where a layer's particles travel, world space (Y up): each particle's net displacement d, from where it was first
+ * seen to where it was last seen in the run.
+ */
+export interface LayerFlow {
+    /** falls / rises: most go down / up; spreads: they go every way (a burst); sideways: most go one level way;
+     * still: they barely move next to their size; mixed: none of these. */
+    label: FlowLabel;
+    /** The direction they share (unit, normalised Σ d̂); [0, 0, 0] when none. */
+    dir: [number, number, number];
+    /** |Σ d̂| / N: 1 when every particle goes the same way, near 0 when they go every way. */
+    coherence: number;
+    /** Shares of particles whose d̂.y < −0.5 (more than 30° below level), > 0.5, and the rest. */
+    down: number;
+    up: number;
+    level: number;
+    /** Median |d| (m). */
+    travelM: number;
 }
 
 export interface LayerCard {

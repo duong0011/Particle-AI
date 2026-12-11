@@ -101,7 +101,7 @@ async function assembleTurn(session: string, t: PlaygroundTurn): Promise<number>
             ? { requests: effectRequests(earlier, base.n), layers: prev.layers, blueprint: prev.blueprint }
             : undefined;
     // The dev server's address (playground-plugin.ts): the compare step pictures the result beside its reference.
-    const r = await pickLayers({ request: withReference(t.request, t.refNote), previous, dir, base: process.env.LAYERLIB_BASE, say });
+    const r = await pickLayers({ request: withReference(t.request, t.refNote), previous, dir, base: process.env.LAYERLIB_BASE, turn: { session, n: t.n }, say });
     const { answer, layers, problems, ms, tuneNote, tuned, blueprint, compared } = r;
     const recipe: AssembledLayers = { format: ASSEMBLED_FORMAT, name: answer.name, request: t.request, summary: answer.summary, layers, missing: answer.missing, problems, tuneNote, tuned, blueprint, compared };
     writeFileSync(join(dir, "assembled.json"), JSON.stringify(recipe, null, 2) + "\n");

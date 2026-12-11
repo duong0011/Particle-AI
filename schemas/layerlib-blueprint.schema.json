@@ -54,6 +54,16 @@
           "look": {
             "type": "string"
           },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "down",
+              "up",
+              "outward",
+              "sideways",
+              "any"
+            ]
+          },
           "required": {
             "type": "boolean"
           },
@@ -65,6 +75,7 @@
           "role",
           "job",
           "look",
+          "direction",
           "required",
           "why"
         ]

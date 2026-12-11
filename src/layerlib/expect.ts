@@ -19,7 +19,7 @@ import { shotTime, takeShots } from "./shots";
 import { visibleMeasure } from "./visible";
 import { TUNE_LIMITS, type Tune } from "./tune";
 import type { TuneAnswer } from "./assemble";
-import { ASSEMBLED_FORMAT, ROLES, type AssembledRecipe, type LayerCard, type LayerMeasure } from "./types";
+import { ASSEMBLED_FORMAT, ROLES, type AssembledRecipe, type FlowLabel, type LayerCard, type LayerFlow, type LayerMeasure } from "./types";
 
 const BLUEPRINT_SCHEMA = "schemas/layerlib-blueprint.schema.json";
 const COMPARE_SCHEMA = "schemas/layerlib-compare.schema.json";
@@ -38,8 +38,57 @@ export interface Slot {
      * saved before it existed lack it.
      */
     look?: string;
+    /**
+     * Where this layer's particles must travel in this effect (rain: down; flames, smoke: up; a burst: outward): a
+     * layer whose measured flow goes another way never fills the slot (directionFits). Blueprints saved before it
+     * existed lack it (any).
+     */
+    direction?: SlotDirection;
     required: boolean;
     why: string;
+}
+
+export const SLOT_DIRECTIONS = ["down", "up", "outward", "sideways", "any"] as const;
+export type SlotDirection = (typeof SLOT_DIRECTIONS)[number];
+
+/** The flow labels (types.ts LayerFlow) that serve each slot direction. */
+const DIRECTION_FLOWS: Record<SlotDirection, readonly FlowLabel[] | null> = {
+    down: ["falls"],
+    up: ["rises"],
+    outward: ["spreads", "mixed"],
+    sideways: ["sideways"],
+    any: null,
+};
+
+/**
+ * Whether a layer's measured flow serves the direction a slot wants: rain that rises is not rain, whatever it draws.
+ * A slot without a direction (or any) takes every layer. A still layer is let through: its particles stay put and its
+ * texture may draw the motion (most flame sprites of the library: 0 m of travel), so it goes no wrong way. So is a
+ * layer measured before flow existed, so a library not measured since still assembles.
+ */
+export function directionFits(want: SlotDirection | undefined, flow: LayerFlow | undefined): boolean {
+    const ok = want ? DIRECTION_FLOWS[want] : null;
+    return !ok || !flow || flow.label === "still" || ok.includes(flow.label);
+}
+
+/** A flow in a few words for a prompt: "falls 1.8 m (coherence 0.92; 95% down)". */
+export function flowWords(flow: LayerFlow | undefined): string | undefined {
+    if (!flow) return undefined;
+    const pc = (v: number) => `${Math.round(v * 100)}%`;
+    return `${flow.label} ${flow.travelM} m (coherence ${flow.coherence}; ${pc(flow.down)} down, ${pc(flow.up)} up, ${pc(flow.level)} level)`;
+}
+
+/**
+ * Layers whose flow goes against their slot's direction (after tune: a negative gravityUp can make rain rise).
+ * layers: each layer's slot and its flow as measured at its scale and tune.
+ */
+export function directionFlags(bp: Blueprint, layers: { layerId: string; slot: string; flow?: LayerFlow }[]): Difference[] {
+    const out: Difference[] = [];
+    for (const l of layers) {
+        const want = bp.slots.find((s) => s.role === l.slot)?.direction;
+        if (!directionFits(want, l.flow)) out.push({ role: l.slot, what: `direction: ${l.layerId} ${l.flow!.label} (${flowWords(l.flow)}), the slot wants ${want}` });
+    }
+    return out;
 }
 
 export interface Blueprint {
@@ -97,7 +146,10 @@ below (this project's rules for good effects).
    (one of the roles below), job (English, what this layer does in the effect), look (English, one sentence: what
    this layer should look like in this effect: its shape, how it moves, its size next to the main flame, how dense
    or faint; from the request's words and the effect's character, else from the knowledge entries for its role; this
-   is what its library layer is chosen by), required (true unless the entries'
+   is what its library layer is chosen by), direction (where its particles travel in this effect: down for rain,
+   snow, falling leaves or petals, debris that lands; up for flames, smoke, rising embers and sparks; outward for a
+   burst, a shockwave, sparks flying out of a hit, a splash or anything thrown up that falls back; sideways for wind-blown streaks; any when it does not matter (a
+   glow, a flash, a halo); a layer that travels another way is never picked for it), required (true unless the entries'
    exceptions let it go for this request, or the request asks to leave it out; an optional slot is one that would
    improve it), why (the entry and words of the request it follows). Do not drop a layer only because the request does
    not name it: "a flame" alone still needs what a good fire needs. Add any layer the request names.
@@ -233,6 +285,7 @@ export function mainFlames(cards: LayerCard[]) {
                 look: main.tags!.description,
                 shape: main.tags!.shape,
                 motion: main.tags!.motion,
+                flow: flowWords(main.measure.flow),
                 silhouette: `${silhouette} (${r2(m.height)} m tall, ${r2(m.width)} m wide at scale 1)`,
                 particles: `${r2(m.meanAlive)} alive, ${r2(m.meanSize)} m, ${r2(m.meanSpeed)} m/s, life ${r2(m.lifetimeSec[0])}–${r2(m.lifetimeSec[1])} s`,
                 ...(cores.length > 1 ? { alsoCore: cores.slice(1).map((c) => `${c.id}: ${c.tags!.shape}`) } : {}),
@@ -699,7 +752,8 @@ ${o.layers.some((l) => l.edited) ? `   A layer marked edited (${o.layers.filter(
    an effect only once every layer has ended;
    recolorTo: the colour the layer should show as #RRGGBB (code turns it there from colorNow, the colour it shows in
    the library, texture included); colorShown is the colour it shows in the result now, after its recolour; "" keeps
-   that colour: answer "" for every layer whose colour is not a fault, never colorNow back; brightness ${lim("brightness")}), why
+   that colour: answer "" for every layer whose colour is not a fault, never colorNow back; a recolorTo sets the
+   lightness too, so give it as light or dark as the layer should look; brightness ${lim("brightness")}, × on top of it), why
    (English, a few words; "" when unchanged). Only change what a diff's fix names.
 4. note (English, one short sentence, "" when verdict is close): the main fix.
 

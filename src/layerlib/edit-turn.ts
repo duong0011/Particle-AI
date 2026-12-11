@@ -59,6 +59,11 @@ export async function editLayer(o: {
     previewBase?: string;
     /** Where this turn's effect is written (served path), before the pictures are taken. */
     outFile: string;
+    /**
+     * The AI builds a layer the library lacks (missing.ts): the slot it is for. The request then describes that layer,
+     * and this layer is only the frame it starts from (picked for how it emits and moves).
+     */
+    generatedFor?: string;
     say: (s: string) => void;
 }): Promise<{ recipe: AssembledLayers; notes: string[]; ms: number; model: string }> {
     const started = Date.now();
@@ -115,7 +120,13 @@ export async function editLayer(o: {
 
     const prompt = (problems: string[]) =>
         [
-            `The user asks, for this one layer: "${o.request}"`,
+            o.generatedFor
+                ? [
+                      `This effect needs a layer the layer library does not have (slot ${o.generatedFor}). Build it: ${o.request}`,
+                      "",
+                      "This layer is a stand-in from the library, picked because it emits and moves closest to that layer; none of its look has to stay. Follow the section \"Building a new layer\" of CONTRACT.md.",
+                  ].join("\n")
+                : `The user asks, for this one layer: "${o.request}"`,
             "",
             "Your workspace is the current folder. Read CONTRACT.md first (the rules and the file formats), then context.md (the whole effect and this layer's place in it).",
             pictures.length ? "Attached: the whole effect now, then this layer alone (same moment, same camera kind)." : "",
@@ -148,7 +159,8 @@ export async function editLayer(o: {
     const packUrl = "/" + join("recipes/playground", o.session, "edits", slug(o.layerKey), `t${String(o.n).padStart(2, "0")}`, "layer-pack.json");
     for (let round = 0; round <= FIX_ROUNDS; round++) {
         o.say(round ? `agent fixing problems (round ${round})` : "agent editing the layer");
-        const r = await callAgent({ workspace: ws, prompt: prompt(problems), schema: SCHEMA, images: round ? [] : [...pictures, ...refs], logDir: join(o.dir, round ? `agent-fix${round}` : "agent") });
+        // A layer to build needs a texture drawn: Codex, whose image tool Claude lacks.
+        const r = await callAgent({ workspace: ws, prompt: prompt(problems), schema: SCHEMA, images: round ? [] : [...pictures, ...refs], logDir: join(o.dir, round ? `agent-fix${round}` : "agent"), say: o.say, ...(o.generatedFor ? { cli: "codex" as const } : {}) });
         if (r.error) throw new Error(`agent: ${r.error}`);
         const answer = r.value as EditReport;
         const done: EditReport =
@@ -161,6 +173,9 @@ export async function editLayer(o: {
                   }
                 : answer;
         report = done;
+        // A layer to build that comes back as the stand-in is not built (s-20261211-070323-e20f: the agent ran on Claude,
+        // had no image tool and changed nothing, yet the layer was marked as built).
+        if (o.generatedFor && !done.changed.length) throw new Error(`the agent changed nothing: ${done.notes || done.summary}`);
 
         o.say("checking files");
         const read = checkWorkspace(ws);
@@ -183,7 +198,13 @@ export async function editLayer(o: {
                       ...l,
                       key: keys[index],
                       // tune stays: the pack has it baked in (compose skips it), and taking the edit back restores it.
-                      edit: { rev: pack.rev, pack: packUrl, summary: done.summary, history: [...(l.edit?.history ?? []), { request: o.request, summary: done.summary }] },
+                      edit: {
+                          rev: pack.rev,
+                          pack: packUrl,
+                          summary: done.summary,
+                          history: [...(l.edit?.history ?? []), { request: o.request, summary: done.summary }],
+                          ...(o.generatedFor ?? l.edit?.generatedFor ? { generatedFor: o.generatedFor ?? l.edit!.generatedFor } : {}),
+                      },
                   }
                 : l
         );

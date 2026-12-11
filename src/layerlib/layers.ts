@@ -43,6 +43,11 @@ export interface LayerEdit {
     summary: string;
     /** Every request on this layer so far, oldest first, with what was done. */
     history: { request: string; summary: string }[];
+    /**
+     * Set when the AI built this layer because the library had none for a slot (missing.ts): the slot. The pack is
+     * then the AI's, not a person's edit; the library layer under it was only the frame it started from.
+     */
+    generatedFor?: string;
 }
 
 /**

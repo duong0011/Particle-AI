@@ -16,14 +16,15 @@ import { shotTime, takeShots } from "./shots";
 import { Library } from "./library";
 import { measurePack, measureTuned, readCards } from "./split";
 import { loadPackFile } from "./edit-turn";
-import { composeLayers, loopingLayers, slug } from "./layers";
+import { composeLayers, loopingLayers, slug, type LayerEdit } from "./layers";
 import { emitMode, relaysCycle, roleKnowledge, type Role } from "./roles";
 import { TUNE_LIMITS, checkTune, type Tune } from "./tune";
 import { hexToRgb, layerColour, recolourTo, shownColour } from "./colour";
 import { visibleMeasure } from "./visible";
 import { WHITE_LIMIT, calmStep, pictureWhite, wantsWhite } from "./light";
-import { blastCentre, byRole, compare, layoutFlags, longTailFlags, mainFlames, placeLayers, placeWords, makeBlueprint, numbers, resultLines, seededOrder, slotFlags, styleFits, type Blueprint, type CompareAnswer, type CompareLayer, type Measured, type RoleRow } from "./expect";
-import type { AssembledRecipe, LayerCard } from "./types";
+import { generateLayers, type Generate } from "./missing";
+import { blastCentre, byRole, compare, directionFits, directionFlags, flowWords, layoutFlags, longTailFlags, looks, mainFlames, placeLayers, placeWords, makeBlueprint, numbers, resultLines, seededOrder, slotFlags, styleFits, type Blueprint, type CompareAnswer, type CompareLayer, type Measured, type RoleRow } from "./expect";
+import { ASSEMBLED_FORMAT, type AssembledLayers, type AssembledRecipe, type LayerCard, type LayerMeasure } from "./types";
 
 const SCHEMA = "schemas/layerlib-assembly.schema.json";
 
@@ -115,17 +116,33 @@ function sizes(c: LayerCard) {
  */
 export function pickPrompt(request: string, cards: LayerCard[], bp: Blueprint, previous?: Previous): string {
     const all = mainFlames(cards);
-    const shown = new Set(all.map((s) => s.psId));
+    // One colour variant of each look, from every source: one without a flame (a confetti burst) is a candidate too.
+    const shown = new Set(looks(cards).map((v) => v[0][0].psId));
+    const wantsFlame = bp.slots.some((s) => s.role === "energy-core");
     // Candidates in a style that clashes with the blueprint's are left out (kept when none fits), and every list is
     // in the request's own order (seededOrder): the model leans to the first of close candidates.
     const fitting = <T extends { style: string }>(l: T[]) => (l.some((x) => styleFits(bp.style, x.style)) ? l.filter((x) => styleFits(bp.style, x.style)) : l);
-    const flames = seededOrder(fitting(all), request);
-    const byRoleAll: Record<string, { style: string }[]> = {};
+    // A slot's own role list holds only layers that travel the way the slot wants (directionFits), kept whole when none
+    // does; layers of other roles stay (a close role may serve a slot) with their flow, and the pick is checked after.
+    const wants = (role: string) => bp.slots.find((s) => s.role === role)?.direction;
+    const flowById = new Map(cards.map((c) => [c.id, c.measure.flow]));
+    const heading = <T extends { id?: string; layer?: string }>(role: string, l: T[]) => {
+        const ok = l.filter((x) => directionFits(wants(role), flowById.get((x.id ?? x.layer)!)));
+        return ok.length ? ok : l;
+    };
+    const flames = seededOrder(heading("energy-core", fitting(all)), request);
+    const byRoleAll: Record<string, { id: string; style: string }[]> = {};
     for (const c of cards.filter((x) => shown.has(x.psId))) {
         const t = c.tags!;
-        (byRoleAll[t.role] ??= []).push({ id: c.id, source: c.sourceName, style: t.style, shape: t.shape, motion: t.motion, description: t.description, colorsNow: t.colors, loop: c.measure.loop, ...sizes(c) } as { style: string });
+        (byRoleAll[t.role] ??= []).push({ id: c.id, source: c.sourceName, style: t.style, shape: t.shape, motion: t.motion, flow: flowWords(c.measure.flow), description: t.description, colorsNow: t.colors, loop: c.measure.loop, ...sizes(c) } as { id: string; style: string });
     }
-    const byRoleLib = Object.fromEntries(Object.entries(byRoleAll).map(([role, l]) => [role, seededOrder(fitting(l), `${request}|${role}`)]));
+    const byRoleLib = Object.fromEntries(Object.entries(byRoleAll).map(([role, l]) => [role, seededOrder(heading(role, fitting(l)), `${request}|${role}`)]));
+    // Per slot with a direction: the library layers (any role) that travel that way, or none.
+    const directed = bp.slots.filter((s) => s.direction && s.direction !== "any");
+    const directionLines = directed.map((s) => {
+        const ids = Object.values(byRoleLib).flat().filter((x) => { const f = flowById.get(x.id); return f && f.label !== "still" && directionFits(s.direction, f); }).map((x) => x.id);
+        return `- ${s.role} wants ${s.direction}: ${ids.length ? ids.join(", ") : "no layer of the library travels that way: pick the closest by everything else and list the slot in generate (its why: the direction)"}`;
+    });
     const libCount = Object.values(byRoleLib).reduce((n, l) => n + l.length, 0);
     return `Build a particle effect for the request below by putting library layers together. Each layer is one particle
 system cut out of an effect the team likes, used exactly as it is (look, shader, material, particles); here you only
@@ -138,12 +155,20 @@ one effect. Where a layer comes from does not matter, and no source is a templat
 
 Colour does not decide the pick. A later step recolours any layer (hue, saturation and brightness of everything it
 draws, texture included) to the blueprint's colours, so a blue fire can be built from orange fire layers; colorsNow
-is only what a layer shows before that step. Nor does a source's name: read shape, motion and description. Nor
+is only what a layer shows before that step. Nor does a source's name: read shape, motion and description.
+
+Direction does decide it. Each layer's flow is measured, not written: where its particles travel (falls, rises,
+spreads every way, sideways, still), how far, and how many go each way. A slot with a direction (the blueprint's
+direction, and "Direction" below) takes only a layer whose flow goes that way: rain that rises is not rain, however
+much its drops look like rain. A still layer goes no way (its texture may draw the motion, as most flame sprites do),
+so it may serve a slot whose motion it draws. No step after this one can turn a layer round. Nor
 does a shared word: tags are a few words written for each layer on its own, so a candidate is not closer because its
 tags happen to use the blueprint's word (curl, hooked, wisps); picture what each one draws and how it moves, and
 compare that. The lists are in no particular order, and hold only layers whose style can sit with the blueprint's.
 
-1. Main flame (energy-core). Take the flame ("Main flames" below) that looks most like the blueprint's look and the
+${wantsFlame ? "" : `0. This effect has no flame: the blueprint has no energy-core slot. Skip step 1; the main part is the slot the
+   blueprint's look describes, chosen as in step 2.
+`}1. Main flame (energy-core). Take the flame ("Main flames" below) that looks most like the blueprint's look and the
    energy-core slot's look: first its silhouette, the shape of its tongues and its motion, then its style, then kind
    (it loops for a sustained effect). The request's character words (elegant, calm, powerful, wild, natural…) weigh
    here as much as the blueprint's wording. Its layer, and its alsoCore layer when the look wants a back and a front
@@ -159,9 +184,19 @@ compare that. The lists are in no particular order, and hold only layers whose s
    to the main flame as its slot's look says: its particles next to the flame's (smoke and glow larger, embers and
    sparks small) and its height within the effect.
 4. A required slot left empty goes in missing with why.
+5. Layers the library lacks (generate). When no candidate draws what a slot's look asks, by its shape (petals,
+   leaves, hearts, raindrops, coins…) or its motion (drifting down and swaying, orbiting…), do not settle for a
+   stand-in quietly: still pick, in layers, the candidate that emits and moves most like the slot (rate or burst,
+   direction, speed, spread, how many alive), and list that slot in generate: slot, layerId (that layer: the frame a
+   later step rebuilds), look (English, for the artist who builds it: what one particle draws, how it moves, its
+   size next to the others, density, colours), why (what no candidate has). The later step makes a new texture,
+   shader and material for it and sets its particle settings. Colour is never a reason (recolour does that), nor a
+   look a candidate already has. At most ${MAX_GENERATE}, the slots that matter most to the request first; [] when the library
+   has what the effect needs.
 
 Answer: name (short slug, a-z 0-9 -), summary (one sentence, English, what the effect looks like; no sizes),
-layers (slot: the slot's role; layerId; scale; why: English, short), missing (English; "" if nothing).
+layers (slot: the slot's role; layerId; scale; why: English, short), missing (English; "" if nothing),
+generate (as in step 5; [] if nothing).
 
 ## Blueprint
 
@@ -176,7 +211,11 @@ ${JSON.stringify(flames, null, 1)}
 ${Object.entries(byRoleLib)
     .map(([role, l]) => `### ${role}\n\n${JSON.stringify(l)}`)
     .join("\n\n")}
+${directionLines.length ? `
+## Direction (layers that travel the way each slot wants, by their measured flow)
 
+${directionLines.join("\n")}
+` : ""}
 ${previous ? `## Conversation so far
 
 Earlier requests, oldest first:
@@ -210,7 +249,7 @@ interface Picked {
  * model fits the layers to each other and to the request (scale, a few multipliers, colour). Each layer was picked
  * for its look, so code holds its lifetime, speed, size and rate within ×0.5–2.
  */
-function tunePrompt(request: string, picked: Picked[], cards: LayerCard[], bp: Blueprint): string {
+function tunePrompt(request: string, picked: Picked[], cards: LayerCard[], bp: Blueprint, atScale: Map<string, LayerMeasure> = new Map()): string {
     const knowledge = roleKnowledge(ROOT);
     const roles = [...new Set(picked.map((l) => cards.find((c) => c.id === l.layerId)!.tags!.role as Role))];
     const rows = picked.map((l) => {
@@ -229,7 +268,7 @@ function tunePrompt(request: string, picked: Picked[], cards: LayerCard[], bp: B
             scale: l.scale,
             offsetY: l.offsetY ?? 0,
             tune: l.tune ?? {},
-            scaled: numbers(visibleMeasure(c.measure, c), l.scale),
+            scaled: numbers(visibleMeasure(atScale.get(l.layerId) ?? c.measure, c), l.scale),
         };
     });
     const colors = bp.colors;
@@ -304,10 +343,11 @@ ${roles.map((r) => `### ${r}\n\n${knowledge.get(r) ?? ""}`).join("\n\n")}
    colorNow is the colour each layer shows now (measured from its picture: texture, material and particle colour
    together). For every layer whose colorNow is not what its part of the effect should show (a flame body in the
    effect's main colour, a glow a lighter or softer shade of it, smoke grey or a dark shade, sparks and embers the
-   hot or bright end), give recolorTo: the colour it should show, as #RRGGBB. Code turns the layer to it (a hue shift
-   and saturation on what its shader draws, so an orange texture turns blue; a grey layer is tinted). "" keeps the
-   colour it has now (and a recolour it already has). Only colour: say how bright with brightness
-   ${lim("brightness")} (× brightness of what it draws; 1 as it is).
+   hot or bright end), give recolorTo: the colour it should show, as #RRGGBB, light or dark as it should look. Code
+   turns the layer to it (a hue shift, saturation and lightness on what its shader draws, so an orange texture turns
+   blue and a dark glow turns pale pink; a grey layer is tinted). "" keeps the colour it has now (and a recolour it
+   already has). brightness ${lim("brightness")} is × on top of that: 1 shows the recolorTo colour as given (or the
+   layer as it is), above 1 brighter, below dimmer.
 
 Answer every layer (same layerIds, same order) with scale, offsetY, tune (every value: recolorTo, brightness and the
 nine above) and why: in English, what you changed and which words of the request, slot look or knowledge entry it
@@ -325,12 +365,23 @@ export function echoesLibraryColour(recolorTo: string, own: string | undefined, 
  * The tune as the model answered it, without the values that mean "as it is", and checked. recolorTo becomes the
  * recolour code works out from the colour the layer shows (colour.ts); "" keeps the recolour the layer had (`kept`).
  */
-export function cleanTune(t: TuneAnswer, layerId: string, kept?: Tune): { tune?: Tune; problems: string[]; notes: string[] } {
+export function cleanTune(t: TuneAnswer, layerId: string, kept?: Tune, neutralKeeps = false): { tune?: Tune; problems: string[]; notes: string[] } {
     const out: Tune = {};
     const notes: string[] = [];
-    for (const k of ["lifetime", "duration", "speed", "size", "rate", "opacity", "brightness"] as const) if (t[k] !== undefined && Math.abs(t[k] - 1) > 1e-3) out[k] = t[k];
+    // neutralKeeps (compare): 1, 0 and [1, 1, 1] mean "as it is now", so the value the layer already has stays. Without
+    // it, compare's untouched layers lost their tune: s-20261211-065303-be1a's snowflakes went from ×2 life, ×0.5 speed,
+    // ×1.3 size and a pink tint back to the library's white flakes.
+    const keep = <K extends keyof Tune>(k: K) => {
+        if (neutralKeeps && kept?.[k] !== undefined) out[k] = kept[k];
+    };
+    for (const k of ["lifetime", "duration", "speed", "size", "rate", "opacity", "brightness"] as const) {
+        if (t[k] !== undefined && Math.abs(t[k] - 1) > 1e-3) out[k] = t[k];
+        else keep(k);
+    }
     if (Math.abs(t.gravityUp) > 1e-3) out.gravityUp = t.gravityUp;
+    else keep("gravityUp");
     if (t.tint.some((v) => Math.abs(v - 1) > 1e-3)) out.tint = t.tint as [number, number, number];
+    else if (!t.recolorTo.trim()) keep("tint");
     // keep (or an answer without loop) keeps the cycle the layer has now, an earlier answer's included.
     const loop = t.loop === "once" ? false : t.loop === "loop" ? true : kept?.loop;
     if (loop !== undefined) out.loop = loop;
@@ -345,7 +396,13 @@ export function cleanTune(t: TuneAnswer, layerId: string, kept?: Tune): { tune?:
     if (t.recolorTo.trim() && !echo && !bad) {
         const r = recolourTo(layerColour(layerId), t.recolorTo);
         notes.push(...r.problems.map((p) => `${layerId}: ${p}`));
-        Object.assign(out, r.tune);
+        // recolorTo brings its own lightness (colour.ts): the model's brightness is a change on top of that colour.
+        const { brightness: lift, ...colour } = r.tune;
+        Object.assign(out, colour);
+        const b = (lift ?? 1) * (Math.abs(t.brightness - 1) > 1e-3 ? t.brightness : 1);
+        const [lo, hi] = TUNE_LIMITS.brightness;
+        if (Math.abs(b - 1) > 1e-3) out.brightness = Math.round(Math.min(hi, Math.max(lo, b)) * 100) / 100;
+        else delete out.brightness;
     } else {
         const was = { hue: t.hue ?? kept?.hue, saturation: t.saturation ?? kept?.saturation };
         if (was.hue) out.hue = was.hue;
@@ -401,7 +458,22 @@ export interface CompareResult {
     pictures: string[] | null;
 }
 
-type PickAnswer = { name: string; summary: string; layers: { slot: string; layerId: string; scale: number; offset?: number[]; why: string; tune?: Tune }[]; missing: string };
+type PickAnswer = { name: string; summary: string; layers: { slot: string; layerId: string; scale: number; offset?: number[]; why: string; tune?: Tune }[]; missing: string; generate?: Generate[] };
+/** Slots rebuilt per turn: each is a coding agent's 2–6 minutes (missing.ts runs them side by side). */
+export const MAX_GENERATE = 2;
+
+/** The pick's generate list as code takes it: frames it picked, at most MAX_GENERATE, one per layer. */
+export function takeGenerate(list: Generate[] | undefined, picked: { layerId: string }[]): { generate: Generate[]; problems: string[] } {
+    const problems: string[] = [];
+    const generate: Generate[] = [];
+    for (const g of list ?? []) {
+        if (!picked.some((l) => l.layerId === g.layerId)) problems.push(`pick: generate ${g.slot} names ${g.layerId}, not a picked layer`);
+        else if (generate.some((x) => x.layerId === g.layerId)) problems.push(`pick: generate names ${g.layerId} twice`);
+        else if (generate.length >= MAX_GENERATE) problems.push(`pick: generate ${g.slot} left out (at most ${MAX_GENERATE} per turn)`);
+        else generate.push(g);
+    }
+    return { generate, problems };
+}
 
 /** What layers of one source and one role share: how they move, live, size, rise and their recolour. */
 export const SHARED_TUNE: (keyof Tune)[] = ["lifetime", "duration", "speed", "size", "rate", "gravityUp", "hue", "saturation"];
@@ -497,7 +569,19 @@ const MAX_OFFSET_Y = 10;
  *                          and measures again
  * Code measures every tuned layer again, so what changed is told in numbers.
  */
-export async function pickLayers(o: { request: string; previous?: Previous; dir: string; lib?: Library; base?: string; say?: (s: string) => void }) {
+export async function pickLayers(o: {
+    request: string;
+    previous?: Previous;
+    dir: string;
+    lib?: Library;
+    base?: string;
+    /**
+     * The playground turn, where the missing step (missing.ts) publishes the layers it builds. Without it a slot the
+     * library lacks keeps its stand-in (refine and the CLI assemble).
+     */
+    turn?: { session: string; n: number };
+    say?: (s: string) => void;
+}) {
     const say = o.say ?? (() => {});
     const cards = readCards().filter((c) => c.drawable && c.tags);
     if (!cards.length) throw new Error("no tagged layers: run split, shots and tag first");
@@ -525,10 +609,32 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
         return ok;
     });
     if (!answer.layers.length) throw new Error(`model (pick): no usable layer (see ${o.dir})`);
+    // Slots the library cannot draw: built after the first compare (missing.ts), on the stand-ins picked for them.
+    const gen = takeGenerate(answer.generate, answer.layers);
+    problems.push(...gen.problems);
+    if (gen.generate.length && !o.turn) problems.push(`pick: no layer for ${gen.generate.map((g) => g.slot).join(", ")} in the library; the stand-in stays (the missing step runs in the playground only)`);
+    const toBuild = o.turn ? gen.generate : [];
+    /** Layers the missing step built, by layerId: their packs replace the stand-ins from then on. */
+    const built = new Map<string, LayerEdit>();
+    const missingNotes: string[] = [];
     for (const s of blueprint.slots.filter((x) => x.required))
         if (!answer.layers.some((l) => l.slot === s.role || card(l.layerId).tags!.role === s.role)) problems.push(`pick left slot ${s.role} empty (${s.job})`);
     for (const l of answer.layers)
         if (!styleFits(blueprint.style, card(l.layerId).tags!.style)) problems.push(`pick: ${l.layerId} style ${card(l.layerId).tags!.style}, off the blueprint's style ${blueprint.style}`);
+    // A layer that travels against its slot's direction: the missing step rebuilds it (it can turn the shape, set
+    // gravity and velocity), when generate has room; else it stays, flagged, and compare sees the flag.
+    for (const l of answer.layers) {
+        const want = blueprint.slots.find((s) => s.role === l.slot)?.direction;
+        const flow = card(l.layerId).measure.flow;
+        if (directionFits(want, flow)) continue;
+        const line = `${l.layerId} ${flowWords(flow)}, slot ${l.slot} wants ${want}`;
+        if (gen.generate.some((g) => g.layerId === l.layerId)) problems.push(`pick: ${line} (it is rebuilt: generate)`);
+        else if (gen.generate.length < MAX_GENERATE) {
+            const s = blueprint.slots.find((x) => x.role === l.slot)!;
+            gen.generate.push({ slot: l.slot, layerId: l.layerId, look: `${s.look ?? s.job}; its particles travel ${want} (this stand-in's ${flow!.label})`, why: `no library layer for ${l.slot} travels ${want}` });
+            problems.push(`pick: ${line}; added to generate`);
+        } else problems.push(`pick: ${line}; generate is full, it stays`);
+    }
     // The main flame: the first layer picked for energy-core (else the first layer). Layers cut from its source keep
     // the proportions they were made with: one scale, the main flame's.
     const mainOf = () => answer.layers.find((l) => l.slot === "energy-core") ?? answer.layers.find((l) => card(l.layerId).tags!.role === "energy-core") ?? answer.layers[0];
@@ -552,7 +658,14 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
 
     say("assembling and tuning …");
     const picked: Picked[] = answer.layers.map((l) => ({ need: l.slot, layerId: l.layerId, scale: l.scale, offsetY: l.offset?.[1], tune: l.tune }));
-    const t = await callModel({ prompt: tunePrompt(o.request, picked, cards, blueprint), schema: TUNE_SCHEMA, dir: join(o.dir, "tune"), model: VIBE_MODEL });
+    // Each layer's numbers at its scale and tune, run (measureTuned): × scale would leave out that gravity does not scale.
+    const schema = await lib.schema();
+    const atScale = new Map<string, LayerMeasure>();
+    for (const l of picked) {
+        const c = cards.find((x) => x.id === l.layerId)!;
+        if (Math.abs(l.scale - 1) > 1e-3 || l.tune) atScale.set(l.layerId, measureTuned(await lib.bundle(c.psId), schema, c.objectId, l.tune ?? {}, l.scale));
+    }
+    const t = await callModel({ prompt: tunePrompt(o.request, picked, cards, blueprint, atScale), schema: TUNE_SCHEMA, dir: join(o.dir, "tune"), model: VIBE_MODEL });
     ms += t.ms;
     if (t.error) throw new Error(`model (tune): ${t.error} (see ${o.dir})`);
     const tv = t.value as { layers: { layerId: string; scale: number; offsetY: number; tune: TuneAnswer; why: string }[]; note: string };
@@ -566,7 +679,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
                 if (Math.abs(r.offsetY) <= MAX_OFFSET_Y) l.offset = Math.abs(r.offsetY) > 1e-3 ? [0, Math.round(r.offsetY * 1000) / 1000, 0] : undefined;
                 else problems.push(`${step}: ${l.layerId} offsetY ${r.offsetY} outside ±${MAX_OFFSET_Y} m, keeping its place`);
             }
-            const c = cleanTune(r.tune, l.layerId, l.tune);
+            const c = cleanTune(r.tune, l.layerId, l.tune, step !== "tune");
             for (const n of c.notes) problems.push(`${step}: ${n}`);
             if (c.problems.length) {
                 problems.push(`${step}: ${l.layerId} tune not used (${c.problems.join("; ")})`);
@@ -583,7 +696,6 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
     const tuneNote = tv.note;
 
     // Measure: every tuned layer again (the numbers come from the engine, not from the multipliers).
-    const schema = await lib.schema();
     const measureAll = async (layers: AssembledRecipe["layers"]) => {
         const out: Measured[] = [];
         const tuned: TunedLayer[] = [];
@@ -595,8 +707,11 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
                 out.push({ layerId: l.layerId, role: c.tags!.role, measure: pack.measure ?? measurePack(pack, schema), scale: l.scale ?? 1, offset: l.offset ?? [0, 0, 0] });
                 continue;
             }
-            const m = l.tune ? measureTuned(await lib.bundle(c.psId), schema, c.objectId, l.tune) : c.measure;
-            if (l.tune) tuned.push({ layerId: l.layerId, tune: l.tune, before: numbers(c.measure, l.scale ?? 1), after: numbers(m, l.scale ?? 1) });
+            // Run at its scale (measureTuned): gravity does not grow with a layer, so its numbers × scale would not be
+            // what the preview shows.
+            const sc = l.scale ?? 1, scaled = Math.abs(sc - 1) > 1e-3;
+            const m = l.tune || scaled ? measureTuned(await lib.bundle(c.psId), schema, c.objectId, l.tune ?? {}, sc) : c.measure;
+            if (l.tune) tuned.push({ layerId: l.layerId, tune: l.tune, before: numbers(scaled ? measureTuned(await lib.bundle(c.psId), schema, c.objectId, {}, sc) : c.measure, sc), after: numbers(m, sc) });
             if (l.tune && c.measure.loop && m.loop && m.emptySec) {
                 const sourceEmpty = c.measure.emptySec ?? measureTuned(await lib.bundle(c.psId), schema, c.objectId, {}).emptySec ?? 0;
                 gaps.push({ layerId: l.layerId, loop: true, sourceEmpty, tunedEmpty: m.emptySec });
@@ -612,6 +727,8 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
     const withEdits = (layers: AssembledRecipe["layers"]) => {
         const used = new Set<number>();
         return layers.map((l) => {
+            const b = built.get(l.layerId);
+            if (b) return { ...l, edit: b };
             const i = o.previous?.layers.findIndex((p, k) => !used.has(k) && p.layerId === l.layerId && p.edit) ?? -1;
             if (i < 0) return l;
             used.add(i);
@@ -651,7 +768,11 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
         list.map((l) => {
             const c = card(l.layerId);
             // An edited layer differs from its library numbers on purpose: the user asked for it (not a fault).
-            const why = l.edit ? `${l.why} · edited by the user on its own (asked for, not a fault): ${l.edit.summary}` : l.why;
+            const why = l.edit?.generatedFor
+                ? `${l.why} · built for slot ${l.edit.generatedFor} because the library had no such layer (its look is new; the library numbers no longer describe it, not a fault): ${l.edit.summary}`
+                : l.edit
+                  ? `${l.why} · edited by the user on its own (asked for, not a fault): ${l.edit.summary}`
+                  : l.why;
             const slot = answer.layers.find((a) => a.layerId === l.layerId)?.slot ?? c.tags!.role;
             const emits = l.edit ? {} : { emitMode: emitMode(c, l.tune?.loop) };
             const colours = l.edit ? {} : { colorNow: layerColour(l.layerId)?.hex ?? "unknown", colorShown: shownColour(layerColour(l.layerId), l.tune) ?? "unknown" };
@@ -664,7 +785,10 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
             what: `${id} loops in a one-shot (${emitMode(card(id), placed.layers.find((l) => l.layerId === id)?.tune?.loop)}): the effect never ends, so the preview shows its burst once, on load, and never replays it`,
         }));
     // Timing flags of a one-shot: a layer that never ends (loop), or one that goes on long after the blast.
-    const timingFlags = () => [...endlessFlags(m.endless), ...(oneShot ? longTailFlags(m.measured) : [])];
+    // A layer whose flow, at its scale and tune, goes against its slot's direction (a negative gravityUp can make rain rise).
+    const slotOf = (id: string) => answer.layers.find((a) => a.layerId === id)?.slot ?? card(id).tags!.role;
+    const flowFlags = () => directionFlags(blueprint, m.measured.map((x) => ({ layerId: x.layerId, slot: slotOf(x.layerId), flow: x.measure.flow })));
+    const timingFlags = () => [...endlessFlags(m.endless), ...(oneShot ? longTailFlags(m.measured) : []), ...flowFlags()];
     const flagsOf = (got: RoleRow[]) => [...slotFlags(blueprint, answer.layers.map((l) => ({ role: card(l.layerId).tags!.role, slot: l.slot }))), ...layoutFlags(got, blueprint.kind), ...timingFlags()];
     // Compare, then again while code still flags the result (a layer that swamps the flame or sits apart), up to
     // COMPARE_ROUNDS: a model that looks at the picture may call it close when the numbers say otherwise.
@@ -707,8 +831,25 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
                 autoPlace(`place layers after ${step}`);
             }
         }
-        if (!flagsOf(byRole(m.measured)).length) break;
-        if (round < COMPARE_ROUNDS) say(`layout still off, checking again (round ${round + 1}) …`);
+        // The missing step, once, on the effect as the first compare left it: the agents see it placed and pictured.
+        let builtNow = false;
+        if (round === 1 && toBuild.length) {
+            say(`building ${toBuild.length} layer(s) the library lacks: ${toBuild.map((g) => g.slot).join(", ")} …`);
+            const effect: AssembledLayers = { format: ASSEMBLED_FORMAT, name: answer.name, request: o.request, summary: answer.summary, layers: placed.layers, missing: answer.missing, problems: [], blueprint };
+            const r = await generateLayers({ list: toBuild, effect, blueprint, card, session: o.turn!.session, n: o.turn!.n, dir: o.dir, previewBase: o.base, requests: [...(o.previous?.requests ?? []), o.request], say });
+            ms += r.ms;
+            problems.push(...r.problems);
+            missingNotes.push(...r.notes);
+            for (const [id, e] of r.edits) built.set(id, e);
+            if (r.edits.size) {
+                builtNow = true;
+                placed.layers = withEdits(placed.layers);
+                m = await measureAll(placed.layers);
+            }
+        }
+        // A layer just built is checked with the others once more, whatever the flags say.
+        if (!flagsOf(byRole(m.measured)).length && !builtNow) break;
+        if (round < COMPARE_ROUNDS) say(builtNow ? "checking the effect with the new layers (round 2) …" : `layout still off, checking again (round ${round + 1}) …`);
     }
     // A blown-out core (light.ts): pictured, and calmed in steps while its white share is over the limit, unless the
     // request asks for white.
@@ -751,11 +892,20 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
         pictures: last.pictures,
         white,
     };
-    const final = { name: answer.name, summary: answer.summary, missing: answer.missing };
+    // Once a layer is built, what pick and the first compare said of its stand-in (no petal in the library, the
+    // confetti's shape) is no longer so: the chat lists the faults of the rounds after the build, and missing names
+    // only the slots left as stand-ins.
+    const notBuilt = toBuild.filter((g) => !built.has(g.layerId));
+    const final = {
+        name: answer.name,
+        summary: answer.summary,
+        missing: built.size ? notBuilt.map((g) => `${g.slot}: ${g.why}`).join(" ") : answer.missing,
+    };
+    const openDiffs = (built.size ? rounds.slice(1) : rounds).flatMap((r) => r.answer.diffs);
     // The effect as the preview plays it: a one-shot must end, or it is replayed never (play.ts syncRestart).
     const endless = (oneShot ? await endlessLayers(lib, placed.layers, schema) : []).map((id) => `one-shot: ${id} still loops, so the effect never ends and the preview plays it only once, on open`);
     const long = (oneShot ? longTailFlags(m.measured) : []).map((d) => `one-shot runs long: ${d.what}`);
-    return { answer: final, ms, blueprint, compared, tuneNote, tuned: m.tuned, layers: placed.layers, problems: [...problems, ...loopGaps(m.gaps), ...endless, ...long, ...placed.problems] };
+    return { answer: final, ms, blueprint, compared, tuneNote, tuned: m.tuned, layers: placed.layers, missingNotes, openDiffs, problems: [...problems, ...loopGaps(m.gaps), ...endless, ...long, ...placed.problems] };
 }
 
 /**
@@ -797,11 +947,12 @@ export function vibeNotes(r: Awaited<ReturnType<typeof pickLayers>>): string[] {
     const c = r.compared;
     const left = [
         ...c.flagsAfter,
-        ...c.diffs.filter((d) => !d.fix).map((d) => `${d.aspect}: ${d.cause}`),
+        ...r.openDiffs.filter((d) => !d.fix).map((d) => `${d.aspect}: ${d.cause}`),
         ...(r.answer.missing ? [`Not available: ${r.answer.missing}`] : []),
     ];
     return [
         r.answer.summary,
+        ...r.missingNotes,
         ...(left.length ? ["Could still be adjusted:", ...left.map((x) => `· ${x}`)] : ["Done."]),
         ...r.problems.map((x) => `! ${x}`),
     ];

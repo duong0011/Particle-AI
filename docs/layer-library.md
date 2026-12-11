@@ -35,6 +35,7 @@ npm run layerlib -- assemble "blue cartoon-style flame, with smoke"
 npm run layerlib -- shots --assembled <name>
 npm run layerlib -- refine <name> [--rounds 3] [--target 8]
 npm run layerlib -- assemble "<request>" --rounds 3     # assemble, then refine
+npm run layerlib -- direction [--only a,b] [--role sparks] [--live [--write]]   # where each layer's particles travel
 ```
 
 1. **split** (code): every ParticleSystem of each effect becomes a layer (`src/layerlib/layers.ts` `cutLayer`): its
@@ -43,9 +44,25 @@ npm run layerlib -- assemble "<request>" --rounds 3     # assemble, then refine
    and its `patch.extra` line re-keyed to the layer. Each layer runs alone in the engine headless (seeded, `dt` 1/30 s)
    and is measured: bounds, live count, lifetime, speed, direction (world), colour, loop, peak time (`cards.json`).
    Bounds count each quad as the engine draws it: size times the system scale (a scaled parent), moved by the
-   renderer's pivot (Blue Fire's flame sprite, pivot y 0.4, draws 0.42 m above its particle).
+   renderer's pivot (Blue Fire's flame sprite, pivot y 0.4, draws 0.42 m above its particle), by its render mode:
+   a billboard is a square facing the camera, a horizontal billboard lies flat, a stretched particle is a streak
+   (lengthScale × size + velocityScale × speed) behind it along its velocity, a mesh particle is the ellipsoid in its
+   mesh's box, scaled by its 3D size and turned as the engine turns it. Particle size (meanSize) is the longest drawn
+   side. Until 2026-12-11 every mode counted as a billboard: flat rings 8–37 m "tall", streaks counted by their width;
+   re-pictured, 32 of the 36 changed layers now hold what their pictures show (the 4 others: radial sparks whose
+   pictures, at the burst's peak, reach past the 5–95 % box, as before).
    Layers that draw nothing in the source (renderer off, no material, grab-pass distortion) are kept but marked
    `drawable: false`.
+   **Direction (flow)** (code, `split.ts` `flowOf`): in the same run, each particle's net displacement (first to last
+   world position, by birth id) gives `measure.flow`: `dir` (the direction they share), `coherence` (|Σ d̂| / N: 1 all one
+   way, near 0 every way), the shares going `down` / `up` / `level` (d̂.y below −0.5, above 0.5, between), `travelM`
+   (median |d|) and a `label`: `still` (travel under 0.2 × particle size, or 2 cm), `falls` / `rises` (60 % or more go
+   down / up), `spreads` (coherence under 0.4), `sideways` (60 % level and coherence 0.6 or more), else `mixed`.
+   `meanDirection` (the mean unit velocity) stays, but is not where a layer goes: a near-even burst read as its slight
+   lean (c4e2cfe824cf firecurve: "down", flow: spreads). On the 2026-12-11 library (224 layers): flames, smoke and
+   embers mostly rise, sparks spread, ice debris and confetti fall, the flamethrower goes sideways; most flame sprites,
+   glows, flashes and shockwaves are still (their texture draws the motion). `direction --live --write` adds flow to
+   cards measured before it, without a new split (which would drop `visible`).
 2. **shots** (code): one still per drawable layer in the viewer (`layerlib.html?layer=<id>&t=<s>`), framed to its
    measured bounds.
    **visible** (code, `src/layerlib/visible.ts`): three stills per layer (a steady loop at 1.0, 1.9 and 2.8 s; a burst, a
@@ -69,8 +86,18 @@ npm run layerlib -- assemble "<request>" --rounds 3     # assemble, then refine
    once scaled, checks the scales and tunes each layer's particle system where it is off for its role or the request
    (`src/layerlib/tune.ts`: × lifetime, speed, particle size, rate, opacity, tint; + gravity up; texture, material and
    shader stay). Code refuses values out of range, measures every tuned layer again in the same headless run as split
-   (`split.ts` `measureTuned`) and writes `assembled/<name>.json` (pointers, placements and tunes). `layers.ts`
+   (`split.ts` `measureTuned`, at the layer's scale: gravity does not grow with a layer, so a falling or rising
+   layer's numbers × scale were up to 2–7× off, e.g. dirt clods at ×0.4) and writes `assembled/<name>.json` (pointers, placements and tunes). `layers.ts`
    `composeLayers` applies the tunes to copies of the DTOs when it builds the effect.
+   **Direction.** The blueprint gives each slot a `direction` (down: rain, snow, leaves, landing debris; up: flames,
+   smoke, rising embers; outward: a burst, a hit's sparks, a splash; sideways: wind-blown streaks; any). No step can
+   turn a layer round (placement is scale, offset and draw order; tune's speed is never negative), so the pick keeps a
+   layer that travels another way out of a slot (`expect.ts` `directionFits`): the slot's own role list holds only layers
+   whose flow fits (whole when none does), every candidate shows its flow, and a "Direction" section lists the layers
+   that travel each slot's way. A `still` layer fits any direction (it goes no wrong way). A pick that still goes against
+   its slot is moved to generate (the missing step rebuilds it, and can turn its shape and set its gravity and
+   velocity) while generate has room, else noted; after tune, compare gets a `direction:` flag for a layer whose flow at
+   its scale and tune goes against its slot (a negative gravityUp can make rain rise).
 
 5. **refine** (model + code): a self-correcting loop. Each round the model sees the effect's two pictures, the recipe
    with where each layer draws once placed (metres) and the library; it scores the effect against the request (1–10),
@@ -83,7 +110,7 @@ npm run layerlib -- assemble "<request>" --rounds 3     # assemble, then refine
 
 The prompt panel of the preview page (`/?recipe=…`) only assembles (the modes where the model wrote a recipe were
 removed): a request becomes a playground turn of kind `assemble` (`src/harness/playground.ts` `assembleTurn`) running
-`assemble.ts` `pickLayers`, four model calls (about 1.5–2 minutes):
+`assemble.ts` `pickLayers`, four model calls (about 1.5–2 minutes; 5–8 when a layer must be built, step 5):
 
 1. **Blueprint** (`expect.ts`): the model reads the request with the knowledge's layer stacks
    (`fire.sustained-vs-explosion`, `fire.sustained-stack`, `fire.layer-stack`, `quality.style-consistency`) into
@@ -117,7 +144,12 @@ removed): a request becomes a playground turn of kind `assemble` (`src/harness/p
    a glow off the flame's width or with its middle outside 0.1–0.5 H; embers starting outside −0.1–0.4 H or not rising
    past 1 H; set on 16 fires a Codex review scored). Code also places glow, smoke, embers and sparks that are off
    (`placeLayers`: glow's middle to 0.25 H at about 1 W, smoke from 0.7 H within 1.3 W and 1.5 H, embers from the
-   foot), after tune and after each compare: on those 16 fires the compare model left 9 with layout flags. After compare, with a dev
+   foot), after tune and after each compare: on those 16 fires the compare model left 9 with layout flags. A one-shot
+   whose flame is drawn all round its source (`blastCentre`: the source at 0.3–0.75 H, an explosion or a nova) has no
+   foot: its bottom edge is the ball's. Its layers are judged and placed on that centre instead (`BLAST`: glow's middle
+   within 0.15 H of it, smoke and rising sparks or embers starting there, a burst of sparks with its source on it),
+   and the tune and compare prompts say so (`placeWords`). On s-20261211-041933-5d1c the foot rule had moved rising
+   sparks 1.9 m down to the ball's bottom edge. After compare, with a dev
    server, code pictures the result and measures its white share (`src/layerlib/light.ts`: lit pixels near white;
    over 10 % matched 7 of the 8 cores a Codex review called blown out): while over, unless the request asks for white,
    it dims the additive glow, then dims the core a little and tints it toward the flame's colour (a recolour cannot
@@ -131,6 +163,17 @@ removed): a request becomes a playground turn of kind `assemble` (`src/harness/p
    again, and runs a second compare while code still flags the result. Its `colorShown` is each layer's colour after
    its recolour; a `recolorTo` that copies the library colour back onto a recoloured layer, or is no colour at all, keeps the colour the layer has. If compare leaves a slot of the blueprint empty, code
    puts back the layers it had (`assemble.ts keepThroughCompare`), as it does for a layer the user edited.
+5. **Missing** (`src/layerlib/missing.ts`): a slot no library layer can draw, by its shape (petals, leaves,
+   raindrops…) or its motion, is built by the AI. Pick still takes, for that slot, the layer that emits and moves most
+   like it, and lists it in `generate` (slot, the frame's layerId, the look to build, why; at most 2, `MAX_GENERATE`;
+   a colour is never a reason, recolour does that). After the first compare, the layer-edit agent (`editLayer` with
+   `generatedFor`, contract section "Building a new layer") rebuilds each frame, side by side, into the layer its slot
+   needs: a texture made with its image tool, a material and shader if the look needs them, and every particle
+   setting, measured with `edit-check`. The layer then carries the pack as `edit` (`generatedFor`: the slot): tune
+   leaves it, compare keeps it and judges the others against it in a second round. An agent that still fails after
+   its fix rounds leaves the stand-in, with a problem in the chat. Outside the playground (refine, CLI assemble) the
+   stand-in stays and a problem says which slots lacked a layer. A blueprint without an energy-core slot (an effect
+   that is no fire) has no main flame to pick, and every source's layers are candidates, not only a flame's.
 
 The chat shows the result, what still needs changing and the problems code found; the saved recipe keeps the
 blueprint, the layers and tunes, each fault with its cause and fix, and the numbers per role before and after. A
@@ -203,6 +246,10 @@ role wins over every later `tag` or `resolve` run. `tags.role` always carries th
 use it. The filter on the page shows the layers the AI settled and those a person fixed.
 
 ## Known limits
+
+- The missing step builds a layer from a frame of the library: every module exists on each library layer (checked
+  2026-12-11 on 207 layers), but sub emitters and meshes cannot be added. A built layer is new work of the AI, not
+  measured against a reference: its look is judged by compare's picture only.
 
 - When assembling, a layer's look cannot change: tint only filters the particle colour (it darkens or takes colour out;
   an orange texture does not turn blue). A request for a colour the library lacks gets the closest layer; a layer edit
