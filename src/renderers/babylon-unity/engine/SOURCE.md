@@ -1,18 +1,18 @@
-# Nguồn của engine render
+# Source of the render engine
 
-Thư mục này là bản chép nguyên (chưa sửa) của gói `babylon-unity-particles`:
+This folder is an unmodified copy of the `babylon-unity-particles` package:
 
-- Từ: `/Volumes/Volumes/UnityProject/Supercent/babylon-PS-test/dist/babylon-unity-particles/` (`src/`, `assets/`)
-- Ngày chép: 2026-12-08
-- Bản build: xem `BUILD.txt` (babylon-PS-test `b62ed97` + 2 file sửa chưa commit)
-- Tài liệu cơ chế: `babylon-PS-test/demo/RENDER_PS.md`
-- Cần `@babylonjs/core` **9.38.0**
+- From: `/Volumes/Volumes/UnityProject/Supercent/babylon-PS-test/dist/babylon-unity-particles/` (`src/`, `assets/`)
+- Copied on: 2026-12-08
+- Build: see `BUILD.txt` (babylon-PS-test `b62ed97` + 2 uncommitted file changes)
+- How it works: `babylon-PS-test/demo/RENDER_PS.md`
+- Requires `@babylonjs/core` **9.38.0**
 
-Engine mô phỏng và vẽ ParticleSystem kiểu Unity (Luna 7.2 + Supercent Luna Particle Patch 1.7.1) bằng Babylon.js.
-Particle AI chỉ dùng `UnityParticleSystem` trực tiếp (qua `../adapter.ts`), không dùng bundle xuất từ library.
+The engine simulates and draws Unity-style ParticleSystems (Luna 7.2 + Supercent Luna Particle Patch 1.7.1) with Babylon.js.
+Particle AI uses `UnityParticleSystem` directly (through `../adapter.ts`), not the bundle exported from the library.
 
-Khi sửa file trong đây, ghi lại thay đổi ở cuối file này để còn đối chiếu với bản gốc.
+When you change a file in here, record the change at the end of this file so it can still be compared with the original.
 
-## Thay đổi so với bản gốc
+## Changes from the original
 
-(chưa có)
+(none yet)

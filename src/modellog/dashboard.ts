@@ -128,26 +128,26 @@ pre { background:var(--panel); border:1px solid var(--line); border-radius:6px; 
 .empty { color:var(--dim); padding:40px; }
 </style></head><body>
 <div id="list"><h1><span>Model calls</span><span class="dim" id="count"></span></h1><div id="rows"></div></div>
-<div id="detail"><div class="empty">Chọn một lần gọi model bên trái. Danh sách tự cập nhật mỗi giây.</div></div>
+<div id="detail"><div class="empty">Pick a model call on the left. The list updates every second.</div></div>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
 const sec = (ms) => ms == null ? "" : (ms / 1000).toFixed(1) + "s";
 let sel = location.hash.slice(1) || null, calls = [];
-const state = (c) => c.orphaned ? "đã chết" : c.status;
+const state = (c) => c.orphaned ? "dead" : c.status;
 const stCls = (c) => c.orphaned ? "orphaned" : c.status;
 const live = (c) => c.status === "running" && !c.orphaned;
 const elapsed = (c) => c.orphaned ? c.lastSeenMs : c.status === "running" ? Date.now() - Date.parse(c.startedAt) : c.ms;
-const codexText = (c) => c.codexAlive == null ? "" : c.codexAlive ? " · codex vẫn chạy (pid " + c.codexPid + ")" : " · codex đã tắt";
-const deadText = (c) => "tiến trình gọi (pid " + c.pid + ") đã tắt" + codexText(c) + (c.last ? " · event cuối: " + c.last.type + " lúc " + sec(c.last.t) : "");
+const codexText = (c) => c.codexAlive == null ? "" : c.codexAlive ? " · codex still running (pid " + c.codexPid + ")" : " · codex has exited";
+const deadText = (c) => "calling process (pid " + c.pid + ") has exited" + codexText(c) + (c.last ? " · last event: " + c.last.type + " at " + sec(c.last.t) : "");
 const usageText = (u) => u ? \`in \${u.input_tokens ?? "?"} (cached \${u.cached_input_tokens ?? 0}) · out \${u.output_tokens ?? "?"}\` : "";
 
 function renderList() {
   $("#count").textContent = calls.length + " calls";
   $("#rows").innerHTML = calls.map((c) => \`<div class="row \${c.id === sel ? "sel" : ""}" data-id="\${c.id}">
     <div class="a"><span class="label" title="\${esc(c.label)}">\${esc(c.label)}</span><span class="st \${stCls(c)}">\${state(c)} \${sec(elapsed(c))}</span></div>
-    <div class="dim">\${new Date(c.startedAt).toLocaleTimeString()} · \${esc(c.model)} (\${esc(c.reasoningEffort)}) · \${(c.promptChars/1000).toFixed(1)}k chars\${c.images.length ? " · " + c.images.length + " ảnh" : ""}</div>
-    <div class="dim">\${c.orphaned ? esc(deadText(c)) : live(c) && c.last ? "đang: " + esc(c.last.type) + " · im lặng " + sec(elapsed(c) - c.last.t) : esc(usageText(c.usage))}</div>
+    <div class="dim">\${new Date(c.startedAt).toLocaleTimeString()} · \${esc(c.model)} (\${esc(c.reasoningEffort)}) · \${(c.promptChars/1000).toFixed(1)}k chars\${c.images.length ? " · " + c.images.length + " images" : ""}</div>
+    <div class="dim">\${c.orphaned ? esc(deadText(c)) : live(c) && c.last ? "now: " + esc(c.last.type) + " · silent " + sec(elapsed(c) - c.last.t) : esc(usageText(c.usage))}</div>
   </div>\`).join("");
 }
 $("#rows").addEventListener("click", (e) => { const r = e.target.closest(".row"); if (r) { sel = r.dataset.id; location.hash = sel; renderList(); loadDetail(true); } });
@@ -181,9 +181,9 @@ function stats(d) {
   let longest = 0, prev = 0; for (const x of ev) { longest = Math.max(longest, x.t - prev); prev = x.t; }
   if (live(c)) longest = Math.max(longest, elapsed(c) - prev);
   const s = [
-    ["Trạng thái", state(c)], ["Tổng thời gian", sec(elapsed(c))], ["Tới item đầu tiên", first ? sec(first.t) : "—"],
-    ["Khoảng im lặng dài nhất", sec(longest)], ["Lệnh shell", cmds + " (" + sec(cmdMs) + ")"], ["Reasoning items", reasoning],
-    ["Prompt", c.promptChars.toLocaleString() + " chars ≈ " + Math.round(c.promptChars/4).toLocaleString() + " tok"], ["Ảnh gửi kèm", c.images.length],
+    ["Status", state(c)], ["Total time", sec(elapsed(c))], ["To first item", first ? sec(first.t) : "—"],
+    ["Longest silence", sec(longest)], ["Shell commands", cmds + " (" + sec(cmdMs) + ")"], ["Reasoning items", reasoning],
+    ["Prompt", c.promptChars.toLocaleString() + " chars ≈ " + Math.round(c.promptChars/4).toLocaleString() + " tok"], ["Attached images", c.images.length],
     ["Tokens", usageText(c.usage) || "—"],
   ];
   return '<div class="stats">' + s.map(([k, v]) => \`<div class="stat"><span class="dim">\${k}</span><b>\${esc(v)}</b></div>\`).join("") + "</div>";
@@ -192,7 +192,7 @@ function stats(d) {
 let lastKey = "";
 async function loadDetail(force) {
   if (!sel) return;
-  const r = await fetch("/api/calls/" + sel); if (!r.ok) { $("#detail").innerHTML = '<div class="empty">Không tìm thấy.</div>'; return; }
+  const r = await fetch("/api/calls/" + sel); if (!r.ok) { $("#detail").innerHTML = '<div class="empty">Not found.</div>'; return; }
   const d = await r.json();
   const key = d.call.status + d.events.length + d.stderr.length;
   if (!force && key === lastKey && !live(d.call)) return;
@@ -202,18 +202,18 @@ async function loadDetail(force) {
   const c = d.call; let prev = 0;
   $("#detail").innerHTML = \`
     <div class="label" style="font-size:14px">\${esc(c.label)}</div>
-    <div class="dim">\${esc(c.id)} · pid gọi \${c.pid}\${c.codexPid ? " · pid codex " + c.codexPid : ""} · \${esc(c.model)} · effort \${esc(c.reasoningEffort)} · sandbox \${esc(c.sandbox)} · bắt đầu \${new Date(c.startedAt).toLocaleString()}</div>
+    <div class="dim">\${esc(c.id)} · caller pid \${c.pid}\${c.codexPid ? " · codex pid " + c.codexPid : ""} · \${esc(c.model)} · effort \${esc(c.reasoningEffort)} · sandbox \${esc(c.sandbox)} · started \${new Date(c.startedAt).toLocaleString()}</div>
     \${stats(d)}
-    <h2>Sự kiện (\${d.events.length})</h2>
-    <div class="ev dim"><span class="t">lúc</span><span class="gap">chờ</span><span>loại</span><span>nội dung</span></div>
+    <h2>Events (\${d.events.length})</h2>
+    <div class="ev dim"><span class="t">at</span><span class="gap">wait</span><span>type</span><span>content</span></div>
     \${d.events.filter((x) => x.e.type !== "item.updated").map((x) => { const h = evRow(x, prev); prev = x.t; return h; }).join("")}
-    \${c.orphaned ? \`<div class="ev"><span class="t">\${sec(elapsed(c))}</span><span class="gap"></span><span class="ty" style="color:var(--bad)">đã chết</span><span class="body">\${esc(deadText(c))}. Lần gọi này sẽ không bao giờ trả lời: gửi lại prompt nếu cần kết quả. Thời gian dừng ở lần ghi log cuối, không phải lúc chết chính xác.</span></div>\` : ""}
-    \${live(c) ? \`<div class="ev"><span class="t">\${sec(elapsed(c))}</span><span class="gap \${elapsed(c) - prev > 8000 ? "slow" : ""}">+\${sec(elapsed(c) - prev)}</span><span class="ty">…</span><span class="body dim">đang chờ model</span></div>\` : ""}
-    \${d.response ? "<h2>Câu trả lời</h2><pre>" + esc(d.response) + "</pre>" : ""}
-    <h2>Prompt gửi đi (\${c.promptChars} chars)</h2><pre>\${esc(d.prompt)}</pre>
-    \${c.images.length ? '<h2>Ảnh gửi kèm</h2><div class="imgs">' + c.images.map((p) => \`<a href="/api/image?p=\${encodeURIComponent(p)}" target="_blank" title="\${esc(p)}"><img src="/api/image?p=\${encodeURIComponent(p)}" alt="\${esc(p)}"></a>\`).join("") + "</div>" : ""}
+    \${c.orphaned ? \`<div class="ev"><span class="t">\${sec(elapsed(c))}</span><span class="gap"></span><span class="ty" style="color:var(--bad)">dead</span><span class="body">\${esc(deadText(c))}. This call will never answer: send the prompt again if you need the result. The time stops at the last log write, not at the exact moment it died.</span></div>\` : ""}
+    \${live(c) ? \`<div class="ev"><span class="t">\${sec(elapsed(c))}</span><span class="gap \${elapsed(c) - prev > 8000 ? "slow" : ""}">+\${sec(elapsed(c) - prev)}</span><span class="ty">…</span><span class="body dim">waiting for the model</span></div>\` : ""}
+    \${d.response ? "<h2>Answer</h2><pre>" + esc(d.response) + "</pre>" : ""}
+    <h2>Prompt sent (\${c.promptChars} chars)</h2><pre>\${esc(d.prompt)}</pre>
+    \${c.images.length ? '<h2>Attached images</h2><div class="imgs">' + c.images.map((p) => \`<a href="/api/image?p=\${encodeURIComponent(p)}" target="_blank" title="\${esc(p)}"><img src="/api/image?p=\${encodeURIComponent(p)}" alt="\${esc(p)}"></a>\`).join("") + "</div>" : ""}
     \${d.stderr.trim() ? "<h2>stderr</h2><pre>" + esc(d.stderr) + "</pre>" : ""}
-    <h2>Lệnh</h2><pre>codex \${esc(c.argv.join(" "))}</pre>\`;
+    <h2>Command</h2><pre>codex \${esc(c.argv.join(" "))}</pre>\`;
   document.querySelectorAll("#detail details").forEach((x, i) => { x.dataset.k = i; if (openDetails.has(String(i))) x.open = true; });
   if (keepScroll) $("#detail").scrollTop = keepScroll;
 }

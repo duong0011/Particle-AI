@@ -1,4 +1,4 @@
-// A person's review of layer roles (/layerlib.html "Duyệt"): approve the role or choose another; it wins over the
+// A person's review of layer roles (/layerlib.html, "✓ Correct" and the role menu): approve the role or choose another; it wins over the
 // role the AI settled (resolve.ts). The review
 // goes on the card and on every copy of the same layer (roles.ts sameLayerKey), tags.role carries it (so assemble and
 // tune read it like any role) and the model's answer stays in review.modelRole. A later tag run keeps it (tag.ts).

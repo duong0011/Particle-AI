@@ -31,7 +31,7 @@ does not list them.
 npm run layerlib -- split [--ids a,b,c]          # default: the app's favourites; keeps tags/reviews, other effects stay
 npm run layerlib -- shots --base http://localhost:5173
 npm run layerlib -- tag
-npm run layerlib -- assemble "ngọn lửa xanh dương kiểu cartoon, có khói"
+npm run layerlib -- assemble "blue cartoon-style flame, with smoke"
 npm run layerlib -- shots --assembled <name>
 npm run layerlib -- refine <name> [--rounds 3] [--target 8]
 npm run layerlib -- assemble "<request>" --rounds 3     # assemble, then refine
@@ -134,15 +134,15 @@ removed): a request becomes a playground turn of kind `assemble` (`src/harness/p
 
 The chat shows the result, what still needs changing and the problems code found; the saved recipe keeps the
 blueprint, the layers and tunes, each fault with its cause and fix, and the numbers per role before and after. A
-follow-up keeps the blueprint and the tunes of the layers it keeps. With "Nhớ lịch sử" on, the conversation's
-current assembled effect goes along, so "khói dày hơn", "to gấp đôi" change it. The turn writes `turns/<nn>/assembled.json` and
+follow-up keeps the blueprint and the tunes of the layers it keeps. With "Remember history" on, the conversation's
+current assembled effect goes along, so "thicker smoke", "twice as big" change it. The turn writes `turns/<nn>/assembled.json` and
 `public/recipes/playground/<session>/t<nn>.json` (format `layerlib/assembled`: pointers, placements, blueprint and
 comparison); the page plays the layers from the library in its own scene (`src/layerlib/play.ts`). The dev server
 passes its address to the turn (`LAYERLIB_BASE`) for the pictures; without it the comparison uses numbers only.
 
 ### Editing one layer
 
-The panel's layer card lists the effect's layers. **Sửa** opens that layer's own chat (a tab above the messages) and
+The panel's layer card lists the effect's layers. **Edit** opens that layer's own chat (a tab above the messages) and
 the layer view: the whole effect on the left, the layer alone on the right, replayed together (`src/main.ts`,
 `layer=<key>`). A request there is a `layer-edit` turn (`src/layerlib/edit-turn.ts`), about 2–6 minutes:
 
@@ -160,15 +160,15 @@ the layer view: the whole effect on the left, the layer alone on the right, repl
    publishes the pack, writes the effect with only this layer changed (the others compared for equality) and pictures
    it, which compiles the shaders; an error goes back to the agent, at most twice.
 
-The chat shows what changed, the files and the numbers before → after. **Trước / Sau** plays the effect before the
-edit in both views; **Hoàn tác** (`layer-revert`) takes the layer back to the library layer with its tune; **Ẩn** takes
-a layer out of the whole view. **+ Thêm lớp** (`layer-add`, code only, `edit-turn.ts addLayer`) opens a picker of
+The chat shows what changed, the files and the numbers before → after. **Before / After** plays the effect before the
+edit in both views; **Undo** (`layer-revert`) takes the layer back to the library layer with its tune; **Hide** takes
+a layer out of the whole view. **+ Add layer** (`layer-add`, code only, `edit-turn.ts addLayer`) opens a picker of
 the library's drawable, tagged layers (search, role, optional scale) and adds the one picked after the others, at its
 source position: scale as typed, else that of a layer from the same source, else the effect's median; draw order by
-role (smoke −2, glow −1, sparks/embers/glints 1). The turn goes to the new layer's chat, so Trước / Sau shows the
-effect with and without it, and Sửa works on it like any other layer. **Xoá** (`layer-remove`, code only,
+role (smoke −2, glow −1, sparks/embers/glints 1). The turn goes to the new layer's chat, so Before / After shows the
+effect with and without it, and Edit works on it like any other layer. **Remove** (`layer-remove`, code only,
 `edit-turn.ts removeLayer`) takes a layer out (an effect keeps at least one); the layers left keep their keys (a
-repeated layer's key is written down so it does not shift), and the turn stays in the effect's chat, where Trước / Sau
+repeated layer's key is written down so it does not shift), and the turn stays in the effect's chat, where Before / After
 shows the effect with and without the layer. A later request for the whole effect keeps the edited layer unless it asks to replace it:
 pick is told so, tune does not touch it, and if compare drops it code puts it back (with a note in the chat).
 
@@ -187,7 +187,7 @@ the video itself is not uploaded, so a format the browser cannot play cannot be 
 - One layer (`layer-edit`): the agent gets the reference pictures after the two pictures of the effect, with a line per
   picture (still, or a video frame and its time), and is told to match the part the request is about.
 
-A request with references and no words becomes "Làm hiệu ứng giống tham chiếu đính kèm." (or the layer's version).
+A request with references and no words becomes "Make an effect like the attached reference." (or the layer's version).
 
 Viewer: `/layerlib.html` lists sources, layers (with tags) and assembled effects; `?ps=`, `?layer=`, `?assembled=`,
 `?file=/recipes/playground/<s>/t<nn>.json` (a playground turn, edited layers included) and `&only=<key>`.
@@ -197,7 +197,7 @@ Opening a layer shows its role, the model's evidence and what code read from the
 code reads a role from the numbers alone. Where the two disagree, the resolve step (`src/layerlib/resolve.ts`, run at
 the end of `tag` or alone with `npm run layerlib -- resolve`) gives the AI both arguments, the picture and the
 knowledge entries of both roles, has it compare the numbers with each entry and settle the role (`review.by: "ai"`,
-with its reason in `review.note`). A person can still override on the page: "✓ Đúng" confirms, the role menu fixes,
+with its reason in `review.note`). A person can still override on the page: "✓ Correct" confirms, the role menu fixes,
 ↺ takes the fix back and the AI's role returns (`src/layerlib/review.ts`, `POST /layerlib-api/review`). A person's
 role wins over every later `tag` or `resolve` run. `tags.role` always carries the settled role, so assemble and tune
 use it. The filter on the page shows the layers the AI settled and those a person fixed.

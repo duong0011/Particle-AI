@@ -50,11 +50,11 @@ test("compare may not drop an edited layer or empty a blueprint slot; other drop
     const roles: Record<string, string> = { core: "energy-core", smoke: "smoke", glow: "glow", spark: "sparks" };
     const before = [
         { psId: "a", objectId: "1", layerId: "core", why: "", scale: 2 },
-        { psId: "b", objectId: "2", layerId: "smoke", why: "", scale: 1, edit: { rev: 1, pack: "/p.json", summary: "tím", history: [] } },
+        { psId: "b", objectId: "2", layerId: "smoke", why: "", scale: 1, edit: { rev: 1, pack: "/p.json", summary: "purple", history: [] } },
         { psId: "b", objectId: "3", layerId: "glow", why: "", scale: 0.5, tune: { size: 0.7 } },
         { psId: "c", objectId: "4", layerId: "spark", why: "", scale: 1 },
     ];
-    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" as const };
+    const neutral = { lifetime: 1, duration: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" as const };
     const revised = [{ layerId: "core", scale: 2, offsetY: 0, tune: neutral, why: "" }];
     const slots = ["energy-core", "smoke", "glow"].map((role) => ({ role, job: "" }));
     const notes = keepThroughCompare(before, revised, slots, (id) => roles[id]);
@@ -62,20 +62,20 @@ test("compare may not drop an edited layer or empty a blueprint slot; other drop
     assert.equal(revised[2].scale, 0.5);
     assert.equal(revised[2].tune.size, 0.7);
     assert.equal(notes.length, 2);
-    assert.ok(notes[0].includes("đã sửa smoke"));
+    assert.ok(notes[0].includes("edited layer smoke"));
 });
 
 test("compare swapping an edited layer: the edited one comes back and the stand-in goes", () => {
     const roles: Record<string, string> = { core: "energy-core", mine: "smoke", grey: "smoke" };
     const before = [
         { psId: "a", objectId: "1", layerId: "core", why: "" },
-        { psId: "b", objectId: "2", layerId: "mine", why: "", edit: { rev: 1, pack: "/p.json", summary: "tím", history: [] } },
+        { psId: "b", objectId: "2", layerId: "mine", why: "", edit: { rev: 1, pack: "/p.json", summary: "purple", history: [] } },
     ];
-    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" as const };
+    const neutral = { lifetime: 1, duration: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" as const };
     const revised = [{ layerId: "core", scale: 1, offsetY: 0, tune: neutral, why: "" }, { layerId: "grey", scale: 2, offsetY: 0, tune: neutral, why: "" }];
     const notes = keepThroughCompare(before, revised, [{ role: "smoke", job: "" }], (id) => roles[id]);
     assert.deepEqual(revised.map((r) => r.layerId), ["core", "mine"]);
-    assert.ok(notes[0].includes("thay lớp đã sửa mine bằng grey"));
+    assert.ok(notes[0].includes("replace edited layer mine with grey"));
 });
 
 test("recolour: code works out the hue shift from the colour the layer shows; grey layers are tinted", () => {
@@ -89,7 +89,7 @@ test("recolour: code works out the hue shift from the colour the layer shows; gr
     assert.deepEqual(recolourTo({ hex: "#808080", hue: 0, saturation: 0.05 }, "#3366ff").tune, { tint: [0.2, 0.4, 1] });
     assert.ok(recolourTo(gold, "pink").problems.length);
     // "" keeps the recolour the layer already had.
-    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" as const };
+    const neutral = { lifetime: 1, duration: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" as const };
     assert.deepEqual(cleanTune(neutral, "no-such-layer", { hue: -76, saturation: 0.84 }).tune, { hue: -76, saturation: 0.84 });
     assert.equal(cleanTune(neutral, "no-such-layer").tune, undefined);
     // A recolorTo that is no colour keeps the recolour too.
@@ -307,4 +307,55 @@ test("style: realistic does not sit with the drawn styles; the drawn styles sit 
     assert.equal(styleFits("realistic", "realistic"), true);
     assert.equal(styleFits("stylized", "other"), true);
     assert.equal(styleFits("semi-realistic", "stylized"), true);
+});
+
+test("layout: a flash and a shockwave are judged by how wide they show next to the flame, not by their quad", async () => {
+    const { layoutFlags } = await import("../layerlib/expect");
+    // e167 on Claude (2026-12-11): flame 2.65 m wide of 0.55 m puffs; a 0.83 m flash, a 2 m ring of 2.6 m quads.
+    const flame = layer("p", "energy-core", { ...measure(0.55, 3, 9, [-1.4, 1.6]), width: 2.65 });
+    const small = layoutFlags(byRole([flame, layer("f", "flash", { ...measure(0.77, 0, 1, [-0.46, 0.41]), width: 0.83 }), layer("n", "shockwave", { ...measure(2.6, 0, 2, [-0.56, 0.91]), width: 1.99 })]));
+    assert.deepEqual(small.map((f) => `${f.role} ${f.what.split(":")[0]}`), ["flash too small", "shockwave too small"]);
+    // The ring before the model shrank it (3.3 m, quads 4.3 m = 7.9 F): the old rule flagged it, now it fits.
+    const fit = layoutFlags(byRole([flame, layer("f", "flash", { ...measure(2.6, 0, 1, [-1.3, 1.3]), width: 2.6 }), layer("n", "shockwave", { ...measure(4.3, 0, 2, [-0.9, 1.5]), width: 3.3 })]));
+    assert.deepEqual(fit, []);
+});
+
+test("one-shot: a layer going on long after the blast's flame is flagged; a smoke tail within 1.5 s is not", async () => {
+    const { longTailFlags } = await import("../layerlib/expect");
+    const timed = (id: string, role: string, durationSec: number, endSec: number | null) =>
+        ({ ...layer(id, role, measure(0.5, 1, 5, [0, 1])), measure: { ...measure(0.5, 1, 5, [0, 1]), durationSec, endSec } }) as Measured;
+    const flame = timed("core", "energy-core", 1, 1.03);
+    const flags = longTailFlags([flame, timed("smoke", "smoke", 1, 2.4), timed("puffs", "gas-puffs", 5, 5.73), timed("sparks", "sparks", 1, 1.03)]);
+    assert.deepEqual(flags.map((f) => f.what.split(" ")[0]), ["puffs"]);
+    assert.match(flags[0].what, /lasts until 5\.73 s \(it emits for 5 s\), 4\.7 s after the main flame ends at 1\.03 s/);
+    // Nothing to judge by while the flame itself loops (endless is flagged apart).
+    assert.deepEqual(longTailFlags([timed("core", "energy-core", 1, null), timed("puffs", "gas-puffs", 5, 5.73)]), []);
+});
+
+test("a blast drawn all round its source places and judges its layers on its centre, not on its bottom edge", async () => {
+    const { placeLayers, layoutFlags, blastCentre, placeWords } = await import("../layerlib/expect");
+    // s-20261211-041933-5d1c turn 1, as scaled: a blast spanning −1.42→1.57 m round its source at 0 m.
+    const flame = layer("p", "energy-core", { ...measure(0.55, 3.2, 9, [-1.42, 1.57]), width: 2.65 });
+    const glow = layer("g", "glow", { ...measure(4.46, 0, 1, [-1.49, 1.4]), width: 2.79 });
+    const burst = layer("b", "sparks", { ...measure(0.04, 4.35, 25, [-2.33, 2.1]), width: 3.81 });
+    const rising = layer("r", "sparks", { ...measure(0.5, 5.5, 6, [0.585, 1.665]), width: 0.43 });
+    const embers = layer("e", "embers", { ...measure(0.1, 1.9, 17, [0.044, 1.71]), width: 0.48 });
+    const sunk = layer("s", "sparks", { ...measure(0.04, 4.35, 25, [-2.33, 2.1]), width: 3.81 });
+    sunk.offset = [0, -1.5, 0];
+    assert.equal(blastCentre(-1.42, 1.57, "one-shot"), 0.47);
+    assert.equal(blastCentre(-0.1, 0.9, "one-shot"), null);
+    // A sustained effect stays on its foot, however its flame spreads (a fire trail, a flamethrower).
+    assert.equal(blastCentre(-1.42, 1.57, "sustained"), null);
+    // Its own centred glow and its outward sparks are where they belong: no flag (the old foot rule flagged both).
+    assert.deepEqual(layoutFlags(byRole([flame, glow, burst, embers]), "one-shot"), []);
+    const list = [flame, glow, burst, rising, embers, sunk];
+    const moves = placeLayers(list, new Set(), "one-shot");
+    assert.deepEqual(moves.map((m) => m.layerId), ["r", "s"]);
+    // The rising streaks start at the centre (0 m), not 1.9 m down at the ball's bottom edge.
+    const r = moves.find((m) => m.layerId === "r")!;
+    assert.ok(Math.abs(0.585 + r.offsetY) < 0.05, `${r.offsetY}`);
+    // A burst of sparks moved off the blast goes back with its source on the centre.
+    assert.ok(Math.abs(moves.find((m) => m.layerId === "s")!.offsetY) < 0.05);
+    assert.match(placeWords(0.47).where, /centre/);
+    assert.match(placeWords(null).where, /foot/);
 });

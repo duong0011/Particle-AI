@@ -9,7 +9,7 @@
 // A shader that does not compile is reported in window.layerlib.errors (Babylon's compile error), so the shots of a
 // layer edit catch it.
 // Roles are set by the AI (tag, then resolve where the tag and code's reading disagree). The side list lets a person
-// override one: "Đúng" confirms it, the role menu fixes it, ↺ takes the fix back (POST /layerlib-api/review, saved
+// override one: "Correct" confirms it, the role menu fixes it, ↺ takes the fix back (POST /layerlib-api/review, saved
 // in cards.json for the layer and its copies). The filter shows the layers the AI settled or a person fixed.
 // Still mode, for pictures that repeat:  &t=<seconds>[&seed=n]  steps 1/60 s with Math.random seeded, draws the frame
 // at t, and stops; the camera is fitted to the particles at t. window.layerlib reports ready, errors and the frame.
@@ -174,9 +174,9 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 function promptBox() {
     const box = document.createElement("form");
     box.className = "ask";
-    box.innerHTML = `<h2>Tạo hiệu ứng</h2>
-<textarea rows="3" placeholder="vd: lửa trại cháy to có khói xám và tàn lửa bay"></textarea>
-<div class="row"><label>Vòng tự sửa <select><option value="0">0 (chỉ lắp)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label><button type="submit">Lắp</button></div>
+    box.innerHTML = `<h2>Make an effect</h2>
+<textarea rows="3" placeholder="e.g. a big campfire with grey smoke and flying embers"></textarea>
+<div class="row"><label>Self-fix rounds <select><option value="0">0 (assemble only)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label><button type="submit">Assemble</button></div>
 <pre class="log"></pre>`;
     const text = box.querySelector("textarea")!;
     const rounds = box.querySelector("select")!;
@@ -193,7 +193,7 @@ function promptBox() {
         const request = text.value.trim();
         if (!request) return;
         button.disabled = true;
-        log.textContent = `Đang lắp… (mỗi lần gọi model ~30–60 s${rounds.value !== "0" ? `, thêm ${rounds.value} vòng sửa` : ""})\n`;
+        log.textContent = `Assembling… (each model call ~30–60 s${rounds.value !== "0" ? `, plus ${rounds.value} fix round(s)` : ""})\n`;
         try {
             const r = await fetch("/layerlib-api/assemble", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ request, rounds: Number(rounds.value) }) });
             const reader = r.body!.getReader();
@@ -208,7 +208,7 @@ function promptBox() {
             }
             const m = /@@done (\S+)/.exec(all);
             if (m) location.search = `?assembled=${encodeURIComponent(m[1])}`;
-            else log.textContent += `\n${/@@error (.*)/.exec(all)?.[1] ?? "lỗi"}`;
+            else log.textContent += `\n${/@@error (.*)/.exec(all)?.[1] ?? "error"}`;
         } catch (err) {
             log.textContent += `\n${err instanceof Error ? err.message : String(err)}`;
         } finally {
@@ -223,9 +223,9 @@ function promptBox() {
 const byPerson = (c: LayerCard) => c.review?.by === "person";
 const byAi = (c: LayerCard) => c.review?.by === "ai";
 const FILTERS = {
-    all: { label: "Tất cả", keep: (_: LayerCard) => true },
-    ai: { label: "AI chốt", keep: byAi },
-    person: { label: "Người sửa", keep: byPerson },
+    all: { label: "All", keep: (_: LayerCard) => true },
+    ai: { label: "AI settled", keep: byAi },
+    person: { label: "Fixed by a person", keep: byPerson },
 };
 type Filter = keyof typeof FILTERS;
 const FILTER_KEY = "layerlib.reviewFilter";
@@ -245,7 +245,7 @@ function reviewFilter(cards: LayerCard[], current: string | null): HTMLElement {
     const tagged = cards.filter((c) => c.drawable && c.tags);
     const head = document.createElement("div");
     head.className = "t";
-    head.textContent = `Role do AI đặt cho ${tagged.length} lớp; ${tagged.filter(byAi).length} lớp tag và code đọc lệch nhau, AI xem lại và chốt; ${tagged.filter(byPerson).length} lớp người sửa.`;
+    head.textContent = `Roles set by the AI for ${tagged.length} layers; ${tagged.filter(byAi).length} layers where the tag and the code's reading disagreed, the AI reviewed and settled; ${tagged.filter(byPerson).length} layers fixed by a person.`;
     box.append(head);
     for (const [key, f] of Object.entries(FILTERS) as [Filter, (typeof FILTERS)[Filter]][]) {
         const b = document.createElement("button");
@@ -275,12 +275,12 @@ function reviewBar(c: LayerCard, cards: LayerCard[], current: string | null): HT
     const state = document.createElement("span");
     state.className = `state ${r ? r.status : "todo"}`;
     state.textContent = !r
-        ? "AI đặt"
+        ? "AI set"
         : r.by === "ai"
-          ? `AI chốt${r.status === "fixed" ? ` (tag nói ${r.modelRole})` : ""}`
+          ? `AI settled${r.status === "fixed" ? ` (tag said ${r.modelRole})` : ""}`
           : r.status === "ok"
-            ? "✓ người xác nhận"
-            : `✎ người sửa (AI: ${r.prior?.role ?? r.modelRole})`;
+            ? "✓ confirmed by a person"
+            : `✎ fixed by a person (AI: ${r.prior?.role ?? r.modelRole})`;
     state.className = `state ${r ? (r.by === "ai" ? "ai" : r.status) : "todo"}`;
     if (r?.note) state.title = r.note;
     const send = async (role: string | null) => {
@@ -295,27 +295,27 @@ function reviewBar(c: LayerCard, cards: LayerCard[], current: string | null): HT
             }
             redraw(cards, current);
         } catch (e) {
-            state.textContent = `lỗi: ${(e as Error).message}`;
+            state.textContent = `error: ${(e as Error).message}`;
             state.className = "state error";
             bar.classList.remove("busy");
         }
     };
     const ok = document.createElement("button");
     ok.type = "button";
-    ok.textContent = "✓ Đúng";
-    ok.title = `Role "${c.tags!.role}" đúng`;
+    ok.textContent = "✓ Correct";
+    ok.title = `Role "${c.tags!.role}" is correct`;
     ok.disabled = r?.by === "person" && r.status === "ok";
     ok.onclick = () => send(c.tags!.role);
     const pick = document.createElement("select");
-    pick.title = "Sửa role";
-    pick.append(new Option("Sửa role…", ""), ...ROLES.map((role) => new Option(role, role, false, false)));
+    pick.title = "Fix the role";
+    pick.append(new Option("Fix role…", ""), ...ROLES.map((role) => new Option(role, role, false, false)));
     pick.onchange = () => pick.value && send(pick.value);
     bar.append(state, ok, pick);
     if (r?.by === "person") {
         const undo = document.createElement("button");
         undo.type = "button";
         undo.textContent = "↺";
-        undo.title = `Bỏ sửa: về role AI đặt (${r.prior?.role ?? r.modelRole})`;
+        undo.title = `Drop the fix: back to the role the AI set (${r.prior?.role ?? r.modelRole})`;
         undo.onclick = () => send(null);
         bar.append(undo);
     }
@@ -339,12 +339,12 @@ async function sidebar(cards: LayerCard[], current: string | null) {
     }
     if (assembled.length) {
         const h = document.createElement("h2");
-        h.textContent = "Hiệu ứng lắp";
+        h.textContent = "Assembled effects";
         side.append(h);
         for (const a of assembled) {
             const d = document.createElement("div");
             d.className = "assembled";
-            const meta = [a.round ? `vòng ${a.round}` : "", a.score ? `${a.score}/10` : ""].filter(Boolean).join(" · ");
+            const meta = [a.round ? `round ${a.round}` : "", a.score ? `${a.score}/10` : ""].filter(Boolean).join(" · ");
             d.innerHTML = `<b>${esc(a.name)}</b>${meta ? ` <span class="t">${meta}</span>` : ""}<br><span class="t">${esc(a.request)}</span>`;
             d.onclick = () => (location.search = `?assembled=${encodeURIComponent(a.name)}`);
             side.append(d);
@@ -385,16 +385,16 @@ async function main() {
         const t = c.tags;
         const roleLines = t
             ? [
-                  `role ${t.role}${c.review?.by === "person" ? ` (người ${c.review.status === "ok" ? "xác nhận" : "sửa"})` : c.review?.by === "ai" ? " (AI chốt sau khi tag và code lệch)" : ""}`,
-                  ...(c.review?.by === "ai" && c.review.note ? [`AI chốt: ${c.review.note}`] : c.review?.prior?.note ? [`AI đã chốt ${c.review.prior.role}: ${c.review.prior.note}`] : []),
+                  `role ${t.role}${c.review?.by === "person" ? ` (${c.review.status === "ok" ? "confirmed" : "fixed"} by a person)` : c.review?.by === "ai" ? " (AI settled after the tag and code disagreed)" : ""}`,
+                  ...(c.review?.by === "ai" && c.review.note ? [`AI settled: ${c.review.note}`] : c.review?.prior?.note ? [`AI had settled ${c.review.prior.role}: ${c.review.prior.note}`] : []),
                   t.evidence ? `tag (${c.review?.modelRole ?? t.role}): ${t.evidence}` : "",
-                  c.roleHint ? `code đọc (${c.roleHint.role}): ${c.roleHint.why}` : "",
+                  c.roleHint ? `code reads (${c.roleHint.role}): ${c.roleHint.why}` : "",
               ].filter(Boolean)
             : [];
         await show(cutLayer(await lib.bundle(c.psId), c.objectId, await lib.schema()), [`${c.sourceName} / ${c.objectName}  (${c.id})`, t?.description ?? "", ...roleLines].filter(Boolean).join("\n"), boxOf([{ card: c }]));
     } else if (psId) {
         const b = await lib.bundle(psId);
-        await show(b, `${b.name}  (${psId}, nguyên bản)`, boxOf(cards.filter((c) => c.psId === psId).map((card) => ({ card }))));
+        await show(b, `${b.name}  (${psId}, original)`, boxOf(cards.filter((c) => c.psId === psId).map((card) => ({ card }))));
     } else if (assembledName || assembledFile) {
         if (assembledFile && !/^\/(layerlib\/runs|recipes\/playground)\/[\w./-]+\.json$/.test(assembledFile)) throw new Error(`file must be a .json under /layerlib/runs/ or /recipes/playground/: ${assembledFile}`);
         const a = await json<AssembledRecipe & { round?: number; changes?: string; missing?: string; review?: { score: number; problems: string[] } }>(assembledFile ?? `/layerlib/assembled/${encodeURIComponent(assembledName!)}.json`);
@@ -410,12 +410,12 @@ async function main() {
                 return { measure: pack ? pack.measure : card?.drawable ? visibleMeasure(card.measure, card) : undefined, scale: l.scale, offset: l.offset };
             })
         );
-        await show(bundle, `${a.name}: "${a.request}"\n${a.summary}\n` + layers.map((l) => `· ${l.layerId}${l.edit ? ` (đã sửa r${l.edit.rev})` : ""} ×${l.scale ?? 1}${l.tune && !l.edit ? ` (${tuneText(l.tune)})` : ""}: ${l.why}`).join("\n") +
-            (a.round ? `\nVòng ${a.round}: ${a.changes ?? ""}` : "") +
-            (a.review ? `\nModel tự chấm ${a.review.score}/10 (chỉ để tham khảo): ${a.review.problems.join(" · ")}` : "") +
-            (a.missing ? `\nThiếu: ${a.missing}` : ""), box ? { lo: Vector3.FromArray(box.lo), hi: Vector3.FromArray(box.hi) } : null);
+        await show(bundle, `${a.name}: "${a.request}"\n${a.summary}\n` + layers.map((l) => `· ${l.layerId}${l.edit ? ` (edited r${l.edit.rev})` : ""} ×${l.scale ?? 1}${l.tune && !l.edit ? ` (${tuneText(l.tune)})` : ""}: ${l.why}`).join("\n") +
+            (a.round ? `\nRound ${a.round}: ${a.changes ?? ""}` : "") +
+            (a.review ? `\nModel self-score ${a.review.score}/10 (for reference only): ${a.review.problems.join(" · ")}` : "") +
+            (a.missing ? `\nMissing: ${a.missing}` : ""), box ? { lo: Vector3.FromArray(box.lo), hi: Vector3.FromArray(box.hi) } : null);
     } else {
-        info.textContent = "Chọn một lớp, một hiệu ứng gốc hoặc một hiệu ứng lắp ở cột trái.";
+        info.textContent = "Pick a layer, a source effect or an assembled effect in the left column.";
         state.ready = true;
     }
 }

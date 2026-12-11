@@ -11,6 +11,11 @@
 export interface Tune {
     /** × particle lifetime (main.startLifetime). */
     lifetime?: number;
+    /**
+     * × the cycle (main.duration): how long a rate layer emits, and a loop's period. Bursts timed past the new end no
+     * longer fire. Not held to ×0.5–2 like lifetime: a 5 s burner in a 1 s blast needs ×0.2.
+     */
+    duration?: number;
     /** × start speed (main.startSpeed). Velocity and force over lifetime are not scaled. */
     speed?: number;
     /** × start size of each particle (main.startSize X/Y/Z); the emitter's shape and position stay. */
@@ -41,6 +46,7 @@ export const RECOLOUR_KEYS = ["hue", "saturation", "brightness"] as const;
 
 export const TUNE_LIMITS: Record<Exclude<keyof Tune, "tint" | "loop">, [number, number]> & { tint: [number, number] } = {
     lifetime: [0.25, 4],
+    duration: [0.1, 4],
     speed: [0, 4],
     size: [0.25, 4],
     rate: [0.1, 5],
@@ -125,6 +131,7 @@ export function tuneDto(schema: Schema, dto: Dto, t: Tune): Dto {
     const mm = (f: string) => at(schema, "ParticleSystemModules.MainModule", f);
     if (t.lifetime !== undefined) scaleCurve(schema, main[mm("startLifetime")] as Dto, t.lifetime);
     if (t.speed !== undefined) scaleCurve(schema, main[mm("startSpeed")] as Dto, t.speed);
+    if (t.duration !== undefined && typeof main[mm("duration")] === "number") main[mm("duration")] = (main[mm("duration")] as number) * t.duration;
     if (t.size !== undefined) for (const f of ["startSizeX", "startSizeY", "startSizeZ"]) scaleCurve(schema, main[mm(f)] as Dto, t.size);
     if (t.rate !== undefined) {
         const emission = d[at(schema, "Components.ParticleSystem", "emission")] as Dto | null;
@@ -168,6 +175,7 @@ export function tuneText(t: Tune): string {
     const parts: string[] = [];
     const x = (k: string, v: number | undefined) => v !== undefined && v !== 1 && parts.push(`${k} ×${Math.round(v * 100) / 100}`);
     x("lifetime", t.lifetime);
+    x("duration", t.duration);
     x("speed", t.speed);
     x("size", t.size);
     x("rate", t.rate);

@@ -33,7 +33,10 @@ export function whiteShare(png: Buffer): { share: number; lit: number } {
     return { share: lit ? white / lit : 0, lit };
 }
 
-/** True when the request or the blueprint's colours ask for white (a white-hot core is then what was asked). */
+/**
+ * True when the request or the blueprint's colours ask for white (a white-hot core is then what was asked). Requests
+ * may be typed in Vietnamese, so "trắng" (white) and "bạc" (silver) are matched too: this is input, not output text.
+ */
 export function wantsWhite(request: string, colors: string[]): boolean {
     return /\b(white|ivory|silver)\b|trắng|bạc/i.test([request, ...colors].join(" "));
 }

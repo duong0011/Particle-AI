@@ -22,7 +22,7 @@ import { TUNE_LIMITS, checkTune, type Tune } from "./tune";
 import { hexToRgb, layerColour, recolourTo, shownColour } from "./colour";
 import { visibleMeasure } from "./visible";
 import { WHITE_LIMIT, calmStep, pictureWhite, wantsWhite } from "./light";
-import { byRole, compare, layoutFlags, mainFlames, placeLayers, makeBlueprint, numbers, resultLines, seededOrder, slotFlags, styleFits, type Blueprint, type CompareAnswer, type CompareLayer, type Measured, type RoleRow } from "./expect";
+import { blastCentre, byRole, compare, layoutFlags, longTailFlags, mainFlames, placeLayers, placeWords, makeBlueprint, numbers, resultLines, seededOrder, slotFlags, styleFits, type Blueprint, type CompareAnswer, type CompareLayer, type Measured, type RoleRow } from "./expect";
 import type { AssembledRecipe, LayerCard } from "./types";
 
 const SCHEMA = "schemas/layerlib-assembly.schema.json";
@@ -98,7 +98,7 @@ export const loopAnswer = (t: Tune | undefined): LoopAnswer => (t?.loop === unde
 export type LoopAnswer = "keep" | "once" | "loop";
 export type TuneAnswer = Required<Omit<Tune, "hue" | "saturation" | "loop">> & { recolorTo: string; loop: LoopAnswer } & Pick<Tune, "hue" | "saturation">;
 /** A tune that changes nothing (what compare answers for a layer taken as it is). */
-const NEUTRAL_TUNE: TuneAnswer = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" };
+const NEUTRAL_TUNE: TuneAnswer = { lifetime: 1, duration: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" };
 
 
 /** Sizes of a layer, in metres at scale 1: what is drawn (bounds) and one particle. */
@@ -234,6 +234,11 @@ function tunePrompt(request: string, picked: Picked[], cards: LayerCard[], bp: B
     });
     const colors = bp.colors;
     const lim = (k: keyof typeof TUNE_LIMITS) => TUNE_LIMITS[k].join("–");
+    // Where the layers go: on a standing flame's foot or on a blast's centre (expect.ts blastCentre).
+    const flame = rows.filter((r) => r.role === "energy-core");
+    const place = placeWords(
+        flame.length ? blastCentre(Math.min(...flame.map((r) => r.scaled.bottomM + r.offsetY)), Math.max(...flame.map((r) => r.scaled.topM + r.offsetY)), bp.kind) : null
+    );
     return `A particle effect was put together from library layers of several source effects for this request:
 
 ${request}
@@ -267,11 +272,10 @@ ${roles.map((r) => `### ${r}\n\n${knowledge.get(r) ?? ""}`).join("\n\n")}
    Fit every other layer to the flame by its scale: its size next to the flame as its slot's look and the
    knowledge's proportions say (smoke no wider than about 1.2 times the flame, glow about as wide as the flame).
    Then its place, offsetY (metres, moves the scaled layer up + or down −; bottomM/topM above show where it draws
-   now, before the move): a glow centred over the flame's foot, not under it; embers and sparks starting at the
-   foot and rising along and above the flame; smoke from the flame's upper part. The flame's own layers stay at 0.
-   A layer already in place keeps its offsetY. After this step code places glow, smoke, embers and sparks by the
-   flame's numbers when they are off (glow's middle at 0.25 H and about 1 W wide; smoke from 0.7 H, at most 1.3 W
-   wide and 1.5 H tall; embers and sparks from the foot), so spend your answer on size, motion and colour.
+   now, before the move, and change with its scale, which works about its source at y 0): ${place.where}. The
+   flame's own layers stay at 0. A layer already in place keeps its offsetY. After this step code places glow,
+   smoke, embers and sparks by the flame's numbers when they are off (${place.code}), so spend your answer on size,
+   motion and colour.
    Layers of one source that play one role (a flame's tongues and the sprite behind them) were made together: tune
    them as one. Code gives every such layer the lifetime, speed, size, rate, gravityUp and recolour of the main flame
    layer, or of the group's first layer; opacity, brightness and tint stay each layer's own. A layer whose emitMode
@@ -281,6 +285,9 @@ ${roles.map((r) => `### ${r}\n\n${knowledge.get(r) ?? ""}`).join("\n\n")}
    embers"…), or what keeps a layer from sitting with the others. A layer that already does its slot's job stays as
    it is: every value 1, gravityUp 0, tint [1, 1, 1], loop keep. Tune multiplies the layer's own values:
    - lifetime ${lim("lifetime")} (× particle life; alive grows with it)
+   - duration ${lim("duration")} (× the layer's cycle, durationSec: how long a rate layer keeps emitting, and a loop's
+     period; endSec is when its last particle dies, null while it loops). Not held to 0.5–2: a source made to burn for
+     5 s may need ×0.2 to sit in a short blast.
    - speed ${lim("speed")} (× start speed; travel ≈ speed × life)
    - size ${lim("size")} (× particle size; the emitter's area stays: use scale for the whole layer)
    - rate ${lim("rate")} (× particles emitted per second and per burst: density)
@@ -303,7 +310,7 @@ ${roles.map((r) => `### ${r}\n\n${knowledge.get(r) ?? ""}`).join("\n\n")}
    ${lim("brightness")} (× brightness of what it draws; 1 as it is).
 
 Answer every layer (same layerIds, same order) with scale, offsetY, tune (every value: recolorTo, brightness and the
-eight above) and why: in English, what you changed and which words of the request, slot look or knowledge entry it
+nine above) and why: in English, what you changed and which words of the request, slot look or knowledge entry it
 follows ("" if nothing changed). note: in English, one or two sentences on what changed in the whole effect ("" if
 nothing).
 `;
@@ -321,7 +328,7 @@ export function echoesLibraryColour(recolorTo: string, own: string | undefined, 
 export function cleanTune(t: TuneAnswer, layerId: string, kept?: Tune): { tune?: Tune; problems: string[]; notes: string[] } {
     const out: Tune = {};
     const notes: string[] = [];
-    for (const k of ["lifetime", "speed", "size", "rate", "opacity", "brightness"] as const) if (t[k] !== undefined && Math.abs(t[k] - 1) > 1e-3) out[k] = t[k];
+    for (const k of ["lifetime", "duration", "speed", "size", "rate", "opacity", "brightness"] as const) if (t[k] !== undefined && Math.abs(t[k] - 1) > 1e-3) out[k] = t[k];
     if (Math.abs(t.gravityUp) > 1e-3) out.gravityUp = t.gravityUp;
     if (t.tint.some((v) => Math.abs(v - 1) > 1e-3)) out.tint = t.tint as [number, number, number];
     // keep (or an answer without loop) keeps the cycle the layer has now, an earlier answer's included.
@@ -330,11 +337,11 @@ export function cleanTune(t: TuneAnswer, layerId: string, kept?: Tune): { tune?:
     // A recolorTo that is the layer's own library colour, on a layer already recoloured, is the model copying colorNow
     // back: it means "as it is", not "undo the recolour" (compare did that to a purple fire's flame, turning it blue).
     const echo = echoesLibraryColour(t.recolorTo, layerColour(layerId)?.hex, kept);
-    if (echo) notes.push(`${layerId}: recolorTo ${t.recolorTo} là màu gốc của lớp; giữ màu đã đổi`);
+    if (echo) notes.push(`${layerId}: recolorTo ${t.recolorTo} is the layer's own colour; keeping the recoloured one`);
     // A recolorTo that is no colour ("#", "pink") keeps the colour the layer has, as "" does: dropping its recolour
     // would turn it back to its library colour (a torch's grey smoke went blue).
     const bad = !!t.recolorTo.trim() && !hexToRgb(t.recolorTo);
-    if (bad) notes.push(`${layerId}: recolorTo "${t.recolorTo}" không phải màu #RRGGBB; giữ màu đang có`);
+    if (bad) notes.push(`${layerId}: recolorTo "${t.recolorTo}" is not a #RRGGBB colour; keeping the current colour`);
     if (t.recolorTo.trim() && !echo && !bad) {
         const r = recolourTo(layerColour(layerId), t.recolorTo);
         notes.push(...r.problems.map((p) => `${layerId}: ${p}`));
@@ -397,7 +404,7 @@ export interface CompareResult {
 type PickAnswer = { name: string; summary: string; layers: { slot: string; layerId: string; scale: number; offset?: number[]; why: string; tune?: Tune }[]; missing: string };
 
 /** What layers of one source and one role share: how they move, live, size, rise and their recolour. */
-export const SHARED_TUNE: (keyof Tune)[] = ["lifetime", "speed", "size", "rate", "gravityUp", "hue", "saturation"];
+export const SHARED_TUNE: (keyof Tune)[] = ["lifetime", "duration", "speed", "size", "rate", "gravityUp", "hue", "saturation"];
 
 /**
  * Layers of one source that play one role (Blue Fire's rising tongues and the large flame sprite behind them) were
@@ -433,14 +440,14 @@ export function shareSourceTune(layers: { layerId: string; tune?: Tune; edit?: u
             const changed = SHARED_TUNE.filter((k) => JSON.stringify(was[k]) !== JSON.stringify(next[k]));
             if (!changed.length) continue;
             l.tune = Object.keys(next).length ? next : undefined;
-            notes.push(`${l.layerId} theo ${lead.layerId} (cùng nguồn, cùng vai): ${changed.join(", ")}`);
+            notes.push(`${l.layerId} follows ${lead.layerId} (same source, same role): ${changed.join(", ")}`);
         }
     }
     return notes;
 }
 
 /** What a relay (roles.ts relaysCycle: one quad born as the last dies, each cycle) keeps as it is: its loop's timing. */
-export const RELAY_HELD: (keyof Tune)[] = ["lifetime", "rate"];
+export const RELAY_HELD: (keyof Tune)[] = ["lifetime", "rate", "duration"];
 
 /**
  * A relay keeps its lifetime and rate at ×1 whoever set them (the model's tune or its group's lead): any other value
@@ -455,7 +462,7 @@ export function holdRelay(layers: { layerId: string; tune?: Tune; edit?: unknown
         const next: Tune = { ...l.tune };
         for (const k of RELAY_HELD) delete next[k];
         l.tune = Object.keys(next).length ? next : undefined;
-        if (dropped.length) notes.push(`${l.layerId} nối đuôi 1 quad mỗi chu kỳ, giữ nhịp loop: bỏ ${dropped.join(", ")}`);
+        if (dropped.length) notes.push(`${l.layerId} relays one quad per cycle, keeping the loop's rhythm: dropped ${dropped.join(", ")}`);
     }
     return notes;
 }
@@ -467,7 +474,7 @@ export function holdRelay(layers: { layerId: string; tune?: Tune; edit?: unknown
 export function loopGaps(rows: { layerId: string; loop: boolean; sourceEmpty: number; tunedEmpty: number | undefined }[]): string[] {
     return rows
         .filter((r) => r.loop && r.sourceEmpty === 0 && (r.tunedEmpty ?? 0) > 0)
-        .map((r) => `${r.layerId}: loop có khoảng trống sau tune (${r.tunedEmpty} s không còn hạt nào trong 3 s đo), lớp sẽ chớp`);
+        .map((r) => `${r.layerId}: loop has a gap after tune (${r.tunedEmpty} s with no particle in the 3 s measured), the layer will blink`);
 }
 
 /** Compare calls at most: one, and a second while code still flags the result. */
@@ -499,7 +506,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
     let ms = 0;
     const card = (id: string) => cards.find((c) => c.id === id)!;
 
-    say("phân tích yêu cầu …");
+    say("reading the request …");
     const bp = await makeBlueprint({ request: o.request, previous: o.previous && { requests: o.previous.requests, blueprint: o.previous.blueprint }, dir: o.dir });
     ms += bp.ms;
     const blueprint = bp.blueprint;
@@ -507,21 +514,21 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
     // it from ever finishing. The model decides per layer (tune loop); code flags what still loops (endlessLayers).
     const oneShot = blueprint.kind === "one-shot";
 
-    say("chọn lớp …");
+    say("picking layers …");
     const pick = await callModel({ prompt: pickPrompt(o.request, cards, blueprint, o.previous), schema: SCHEMA, dir: join(o.dir, "pick"), model: VIBE_MODEL });
     ms += pick.ms;
     if (pick.error) throw new Error(`model (pick): ${pick.error} (see ${o.dir})`);
     const answer = pick.value as PickAnswer;
     answer.layers = answer.layers.filter((l) => {
         const ok = cards.some((c) => c.id === l.layerId) && l.scale > 0 && l.scale <= 20;
-        if (!ok) problems.push(`pick: ${l.layerId} ×${l.scale} không dùng được`);
+        if (!ok) problems.push(`pick: ${l.layerId} ×${l.scale} is not usable`);
         return ok;
     });
     if (!answer.layers.length) throw new Error(`model (pick): no usable layer (see ${o.dir})`);
     for (const s of blueprint.slots.filter((x) => x.required))
-        if (!answer.layers.some((l) => l.slot === s.role || card(l.layerId).tags!.role === s.role)) problems.push(`pick bỏ trống ô ${s.role} (${s.job})`);
+        if (!answer.layers.some((l) => l.slot === s.role || card(l.layerId).tags!.role === s.role)) problems.push(`pick left slot ${s.role} empty (${s.job})`);
     for (const l of answer.layers)
-        if (!styleFits(blueprint.style, card(l.layerId).tags!.style)) problems.push(`pick: ${l.layerId} style ${card(l.layerId).tags!.style}, lệch style ${blueprint.style} của bản phân tích`);
+        if (!styleFits(blueprint.style, card(l.layerId).tags!.style)) problems.push(`pick: ${l.layerId} style ${card(l.layerId).tags!.style}, off the blueprint's style ${blueprint.style}`);
     // The main flame: the first layer picked for energy-core (else the first layer). Layers cut from its source keep
     // the proportions they were made with: one scale, the main flame's.
     const mainOf = () => answer.layers.find((l) => l.slot === "energy-core") ?? answer.layers.find((l) => card(l.layerId).tags!.role === "energy-core") ?? answer.layers[0];
@@ -531,7 +538,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
         const scale = mainOf().scale;
         const off = answer.layers.filter((l) => card(l.layerId).psId === mainPs && Math.abs(l.scale - scale) > 1e-3);
         for (const l of off) l.scale = scale;
-        if (off.length) problems.push(`${step}: lớp cùng nguồn với ngọn lửa chính dùng chung scale ×${scale} (đã sửa ${off.length} lớp)`);
+        if (off.length) problems.push(`${step}: layers from the main flame's source share scale ×${scale} (fixed ${off.length} layers)`);
         problems.push(...shareSourceTune(answer.layers, (id) => ({ psId: card(id).psId, role: card(id).tags!.role, relay: relaysCycle(card(id)) }), mainOf().layerId).map((n) => `${step}: ${n}`));
         problems.push(...holdRelay(answer.layers, (id) => relaysCycle(card(id))).map((n) => `${step}: ${n}`));
     };
@@ -543,7 +550,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
         if (was?.offset?.some((v) => v)) l.offset = was.offset;
     }
 
-    say("ghép và chỉnh …");
+    say("assembling and tuning …");
     const picked: Picked[] = answer.layers.map((l) => ({ need: l.slot, layerId: l.layerId, scale: l.scale, offsetY: l.offset?.[1], tune: l.tune }));
     const t = await callModel({ prompt: tunePrompt(o.request, picked, cards, blueprint), schema: TUNE_SCHEMA, dir: join(o.dir, "tune"), model: VIBE_MODEL });
     ms += t.ms;
@@ -554,19 +561,19 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
             const r = rows.find((x) => x.layerId === l.layerId);
             if (!r) continue;
             if (r.scale > 0 && r.scale <= 20) l.scale = r.scale;
-            else problems.push(`${step}: ${l.layerId} scale ${r.scale} ngoài 0–20, giữ ×${l.scale}`);
+            else problems.push(`${step}: ${l.layerId} scale ${r.scale} outside 0–20, keeping ×${l.scale}`);
             if (r.offsetY !== undefined) {
                 if (Math.abs(r.offsetY) <= MAX_OFFSET_Y) l.offset = Math.abs(r.offsetY) > 1e-3 ? [0, Math.round(r.offsetY * 1000) / 1000, 0] : undefined;
-                else problems.push(`${step}: ${l.layerId} offsetY ${r.offsetY} ngoài ±${MAX_OFFSET_Y} m, giữ chỗ cũ`);
+                else problems.push(`${step}: ${l.layerId} offsetY ${r.offsetY} outside ±${MAX_OFFSET_Y} m, keeping its place`);
             }
             const c = cleanTune(r.tune, l.layerId, l.tune);
             for (const n of c.notes) problems.push(`${step}: ${n}`);
             if (c.problems.length) {
-                problems.push(`${step}: ${l.layerId} tune không dùng (${c.problems.join("; ")})`);
+                problems.push(`${step}: ${l.layerId} tune not used (${c.problems.join("; ")})`);
                 continue;
             }
             const h = holdLook(c.tune);
-            if (h.held.length) problems.push(`${step}: ${l.layerId} giữ dáng của lớp, trong ×0.5–2: ${h.held.join(", ")}`);
+            if (h.held.length) problems.push(`${step}: ${l.layerId} keeps the layer's shape, within ×0.5–2: ${h.held.join(", ")}`);
             l.tune = h.tune;
             if (r.why.trim()) l.why = `${l.why} · ${r.why.trim()}`;
         }
@@ -609,7 +616,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
             if (i < 0) return l;
             used.add(i);
             const p = o.previous!.layers[i];
-            // Its tune stays the one before the edit (a pack takes no tune; Hoàn tác goes back to it).
+            // Its tune stays the one before the edit (a pack takes no tune; Undo goes back to it).
             return { ...l, key: p.key ?? p.layerId, edit: p.edit, tune: p.tune };
         });
     };
@@ -620,7 +627,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
     // offsetY change, their measures do not (a scale is applied to the numbers, not run again).
     const autoPlace = (step: string) => {
         const keep = new Set(placed.layers.filter((l) => l.edit || card(l.layerId).psId === mainPs).map((l) => l.layerId));
-        const moves = placeLayers(m.measured, keep);
+        const moves = placeLayers(m.measured, keep, blueprint.kind);
         for (const mv of moves) {
             for (const l of answer.layers.filter((x) => x.layerId === mv.layerId)) {
                 l.scale = mv.scale;
@@ -630,16 +637,16 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
                 x.scale = mv.scale;
                 x.offset = [0, mv.offsetY, 0];
             }
-            problems.push(`${step}: code đặt lại ${mv.layerId}: ${mv.why}`);
+            problems.push(`${step}: code moved ${mv.layerId}: ${mv.why}`);
         }
         if (moves.length) {
             placed = toLayers(answer.layers, cards);
             placed.layers = withEdits(placed.layers);
         }
     };
-    autoPlace("đặt lớp");
+    autoPlace("place layers");
 
-    say("kiểm tra theo bản phân tích …");
+    say("checking against the blueprint …");
     const rowsOf = (list: AssembledRecipe["layers"]): CompareLayer[] =>
         list.map((l) => {
             const c = card(l.layerId);
@@ -656,7 +663,9 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
             role: card(id).tags!.role,
             what: `${id} loops in a one-shot (${emitMode(card(id), placed.layers.find((l) => l.layerId === id)?.tune?.loop)}): the effect never ends, so the preview shows its burst once, on load, and never replays it`,
         }));
-    const flagsOf = (got: RoleRow[]) => [...slotFlags(blueprint, answer.layers.map((l) => ({ role: card(l.layerId).tags!.role, slot: l.slot }))), ...layoutFlags(got), ...endlessFlags(m.endless)];
+    // Timing flags of a one-shot: a layer that never ends (loop), or one that goes on long after the blast.
+    const timingFlags = () => [...endlessFlags(m.endless), ...(oneShot ? longTailFlags(m.measured) : [])];
+    const flagsOf = (got: RoleRow[]) => [...slotFlags(blueprint, answer.layers.map((l) => ({ role: card(l.layerId).tags!.role, slot: l.slot }))), ...layoutFlags(got, blueprint.kind), ...timingFlags()];
     // Compare, then again while code still flags the result (a layer that swamps the flame or sits apart), up to
     // COMPARE_ROUNDS: a model that looks at the picture may call it close when the numbers say otherwise.
     const rounds: Awaited<ReturnType<typeof compare>>[] = [];
@@ -667,7 +676,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
             result: { name: answer.name, request: o.request, summary: answer.summary, layers: placed.layers },
             layers: rowsOf(placed.layers),
             got: byRole(m.measured),
-            extraFlags: endlessFlags(m.endless),
+            extraFlags: timingFlags(),
             cards,
             base: o.base,
             runDir: round === 1 ? runDir : join(runDir, `round-${round}`),
@@ -681,7 +690,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
             // The revised list: layers it keeps keep their slot; new ones take their role as slot.
             const revised = cmp.answer.layers.filter((l) => {
                 const ok = cards.some((c) => c.id === l.layerId);
-                if (!ok) problems.push(`${step}: không có lớp ${l.layerId}`);
+                if (!ok) problems.push(`${step}: no layer ${l.layerId}`);
                 return ok;
             });
             problems.push(...keepThroughCompare(placed.layers, revised, blueprint.slots, (id) => card(id).tags!.role));
@@ -695,11 +704,11 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
                 placed = toLayers(answer.layers, cards);
                 placed.layers = withEdits(placed.layers);
                 m = await measureAll(placed.layers);
-                autoPlace(`đặt lớp sau ${step}`);
+                autoPlace(`place layers after ${step}`);
             }
         }
         if (!flagsOf(byRole(m.measured)).length) break;
-        if (round < COMPARE_ROUNDS) say(`vẫn còn lỗi bố cục, kiểm tra lại (vòng ${round + 1}) …`);
+        if (round < COMPARE_ROUNDS) say(`layout still off, checking again (round ${round + 1}) …`);
     }
     // A blown-out core (light.ts): pictured, and calmed in steps while its white share is over the limit, unless the
     // request asks for white.
@@ -713,7 +722,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
         let step = 0;
         while (p && p.share > WHITE_LIMIT && step < 3) {
             step++;
-            if (step === 1) say(`lõi trắng ${Math.round(p.share * 100)}% vùng sáng, làm dịu …`);
+            if (step === 1) say(`white core ${Math.round(p.share * 100)}% of the bright area, calming it …`);
             const lit = placed.layers.filter((l) => !l.edit).map((l) => ({ layerId: l.layerId, role: card(l.layerId).tags!.role, blend: card(l.layerId).blend, tune: l.tune }));
             const { tunes, notes } = calmStep(lit, step, flameHex);
             for (const l of answer.layers) {
@@ -722,7 +731,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
             }
             placed = toLayers(answer.layers, cards);
             placed.layers = withEdits(placed.layers);
-            problems.push(`lõi trắng ${Math.round(p.share * 100)}% (bước ${step}): ${notes.join("; ")}`);
+            problems.push(`white core ${Math.round(p.share * 100)}% (step ${step}): ${notes.join("; ")}`);
             p = await shoot(step);
         }
         if (before !== undefined) white = { before: Math.round(before * 1000) / 1000, after: p ? Math.round(p.share * 1000) / 1000 : null, steps: step };
@@ -744,8 +753,9 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
     };
     const final = { name: answer.name, summary: answer.summary, missing: answer.missing };
     // The effect as the preview plays it: a one-shot must end, or it is replayed never (play.ts syncRestart).
-    const endless = (oneShot ? await endlessLayers(lib, placed.layers, schema) : []).map((id) => `one-shot: ${id} vẫn loop, hiệu ứng không bao giờ kết thúc nên preview chỉ nổ một lần lúc mở`);
-    return { answer: final, ms, blueprint, compared, tuneNote, tuned: m.tuned, layers: placed.layers, problems: [...problems, ...loopGaps(m.gaps), ...endless, ...placed.problems] };
+    const endless = (oneShot ? await endlessLayers(lib, placed.layers, schema) : []).map((id) => `one-shot: ${id} still loops, so the effect never ends and the preview plays it only once, on open`);
+    const long = (oneShot ? longTailFlags(m.measured) : []).map((d) => `one-shot runs long: ${d.what}`);
+    return { answer: final, ms, blueprint, compared, tuneNote, tuned: m.tuned, layers: placed.layers, problems: [...problems, ...loopGaps(m.gaps), ...endless, ...long, ...placed.problems] };
 }
 
 /**
@@ -768,13 +778,13 @@ export function keepThroughCompare(
         const swapped = revised.filter((r) => roleOf(r.layerId) === role && !before.some((b) => b.layerId === r.layerId));
         for (const r of swapped) revised.splice(revised.indexOf(r), 1);
         back(l);
-        notes.push(`compare muốn ${swapped.length ? `thay lớp đã sửa ${l.layerId} bằng ${swapped.map((r) => r.layerId).join(", ")}` : `bỏ lớp đã sửa ${l.layerId}`}; giữ lại (chỉ yêu cầu của bạn mới bỏ hay thay được lớp đã sửa)`);
+        notes.push(`compare wanted to ${swapped.length ? `replace edited layer ${l.layerId} with ${swapped.map((r) => r.layerId).join(", ")}` : `drop edited layer ${l.layerId}`}; kept it (only your request can drop or replace an edited layer)`);
     }
     for (const slot of slots) {
         if (revised.some((r) => roleOf(r.layerId) === slot.role)) continue;
         const was = before.filter((l) => roleOf(l.layerId) === slot.role);
         was.forEach(back);
-        if (was.length) notes.push(`compare muốn bỏ ô ${slot.role} (${slot.job}); giữ lại ${was.map((l) => l.layerId).join(", ")}: bản phân tích cần lớp này`);
+        if (was.length) notes.push(`compare wanted to drop slot ${slot.role} (${slot.job}); kept ${was.map((l) => l.layerId).join(", ")}: the blueprint needs this layer`);
     }
     return notes;
 }
@@ -788,11 +798,11 @@ export function vibeNotes(r: Awaited<ReturnType<typeof pickLayers>>): string[] {
     const left = [
         ...c.flagsAfter,
         ...c.diffs.filter((d) => !d.fix).map((d) => `${d.aspect}: ${d.cause}`),
-        ...(r.answer.missing ? [`Chưa có: ${r.answer.missing}`] : []),
+        ...(r.answer.missing ? [`Not available: ${r.answer.missing}`] : []),
     ];
     return [
         r.answer.summary,
-        ...(left.length ? ["Có thể chỉnh:", ...left.map((x) => `· ${x}`)] : ["Xong."]),
+        ...(left.length ? ["Could still be adjusted:", ...left.map((x) => `· ${x}`)] : ["Done."]),
         ...r.problems.map((x) => `! ${x}`),
     ];
 }

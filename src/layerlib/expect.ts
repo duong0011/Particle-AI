@@ -26,6 +26,8 @@ const COMPARE_SCHEMA = "schemas/layerlib-compare.schema.json";
 
 /** Knowledge entries on what layers an effect is made of. */
 const STACK_ENTRIES = ["fire.sustained-vs-explosion", "fire.sustained-stack", "fire.layer-stack", "quality.style-consistency"];
+/** Knowledge entries on what counts as a fault when a result is checked against what it should be. */
+const COMPARE_ENTRIES = ["compare.random-draws", "compare.judge-distributions", "color.saturated-core"];
 
 export interface Slot {
     role: Role;
@@ -250,6 +252,10 @@ export function numbers(m: LayerMeasure, s: number) {
         particleM: r2(m.meanSize * s),
         speedMps: r2(m.meanSpeed * s),
         lifetimeSec: m.lifetimeSec,
+        /** The cycle: how long it emits (a loop: its period). */
+        durationSec: m.durationSec,
+        /** When its last particle dies (s); null while it loops. */
+        endSec: m.endSec,
         alive: r2(m.meanAlive || m.maxAlive),
         opacity: r2(m.meanColor[3]),
         bottomM: r2(m.bounds.y[0] * s),
@@ -335,12 +341,15 @@ const round = (v: number) => Math.round(v * 100) / 100;
  *   embers, sparks   starting more than 0.1 H below the foot (falling out of the fire); topping out under 0.65 H
  *           (a chain in the lower part instead of rising along and above the flame)
  *   any other role   particles over 4 F
+ * A blast drawn all round its source (blastCentre) is judged on its centre instead (BLAST).
  */
-export function layoutFlags(got: RoleRow[]): Difference[] {
+export function layoutFlags(got: RoleRow[], kind?: Blueprint["kind"]): Difference[] {
     const core = got.find((r) => r.role === "energy-core");
     if (!core) return [];
     const [F, W, B, H] = [core.particleM, core.widthM, core.bottomM, core.topM - core.bottomM];
     if (!(F > 0 && W > 0 && H > 0)) return [];
+    const C = blastCentre(B, core.topM, kind);
+    if (C != null) return blastFlags(got, core, C);
     const out: Difference[] = [];
     const at = (y: number) => round((y - B) / H);
     const L = LAYOUT;
@@ -360,7 +369,111 @@ export function layoutFlags(got: RoleRow[]): Difference[] {
             if (bottom < L.embers.bottom[0]) out.push({ role: r.role, what: `starts below the flame's foot (${bottom} H); raise it (offsetY) so it starts at the foot` });
             if (bottom > L.embers.bottom[1]) out.push({ role: r.role, what: `starts high (${bottom} H), apart from the flame; lower it (offsetY) so it starts at the foot` });
             if (top < L.embers.top) out.push({ role: r.role, what: `stays low: tops out at ${top} H; it should rise past the flame's tip (speed, lifetime or gravityUp up)` });
-        } else if (r.particleM > 4 * F) out.push({ role: r.role, what: `particles ${round(r.particleM / F)} F: far larger than the flame` });
+        } else sizeFlag(r, F, W, out);
+    }
+    return out;
+}
+
+/** Flash and shockwave by their width next to the flame; any other role by its particles next to the flame's (F). */
+function sizeFlag(r: RoleRow, F: number, W: number, out: Difference[]) {
+    const L = LAYOUT, w = round(r.widthM / W);
+    if (r.role === "flash") {
+        // By what it shows next to the flame, not its quad next to one flame particle (F): a flash is one big quad.
+        if (w < L.flash.width[0]) out.push({ role: r.role, what: `too small: ${w} W; a flash covers the area the blast is about to fill, about ${L.flash.widthTarget} W (scale or size up)` });
+        if (w > L.flash.width[1]) out.push({ role: r.role, what: `too wide: ${w} W; a flash is about as wide as the flame, ${L.flash.widthTarget} W (scale or size down)` });
+    } else if (r.role === "shockwave") {
+        if (w < L.shockwave.width[0]) out.push({ role: r.role, what: `too small: ${w} W, inside the flame; a shockwave marks the radius the blast reaches, at least as wide as the flame (scale or size up)` });
+        if (w > L.shockwave.width[1]) out.push({ role: r.role, what: `too wide: ${w} W; keep a shockwave within about ${L.shockwave.width[1]} W (scale or size down)` });
+    } else if (r.particleM > 4 * F) out.push({ role: r.role, what: `particles ${round(r.particleM / F)} F: far larger than the flame` });
+}
+
+/**
+ * Where the main flame's source sits in what it draws, in H from its bottom edge, when it is a one-shot blast drawn
+ * all round it (0.3–0.75 H: an explosion, a nova, a magic burst); null for a flame standing on its source (a fire or a
+ * torch draws up from it, about 0 H) and for any sustained effect. The flame's own layers stay at offset 0, so its
+ * source is at y 0. In the library (2026-12-11) the explosion cores sit at 0.34–0.51 H; standing fires at −0.21–0.27 H,
+ * and a few sustained ones (a fire trail, a flamethrower) at 0.31–0.41 H, which kind keeps out.
+ * s-20261211-041933-5d1c (2026-12-11): a blast spanning −1.42→1.57 m had its "foot" at the ball's bottom edge; code
+ * moved rising sparks 1.9 m down to that edge, and flags made the compare model pull the blast's own centred glow down.
+ */
+export function blastCentre(bottomM: number, topM: number, kind: Blueprint["kind"] | undefined): number | null {
+    const H = topM - bottomM;
+    if (kind !== "one-shot" || !(H > 0)) return null;
+    const c = -bottomM / H;
+    return c >= BLAST.centre[0] && c <= BLAST.centre[1] ? round(c) : null;
+}
+
+/**
+ * A blast's layers sit on its centre C (H from its bottom edge), not on that edge. Hypotheses, from the one blast
+ * above and the knowledge (layer.sparks: bursts outward from the centre; layer.embers and layer.smoke: start at or
+ * inside the main mass, then rise; fire.base-glow is a standing fire's):
+ *   glow     its middle within 0.15 H of C (a light round the centre), placed on C
+ *   smoke    starting 0.25 H under to 0.3 H over C (inside the mass, then up), placed from C
+ *   embers, sparks   a layer drawn all round its own source (that source at 0.25–0.75 of its span) has that source
+ *            within 0.15 H of C, placed on C; one that rises from its source starts 0.25 H under to 0.15 H over C,
+ *            placed from C. Flags, per role: starting over C + 0.15 H (apart from the blast) or under −0.4 H (falling
+ *            out under the ball), topping out under C + 0.25 H (not reaching above the centre)
+ */
+export const BLAST = {
+    centre: [0.3, 0.75],
+    glow: { mid: 0.15 },
+    smoke: { bottom: [-0.25, 0.3] },
+    embers: { bottom: [-0.25, 0.15], source: 0.15, under: -0.4, top: 0.25 },
+} as const;
+
+function blastFlags(got: RoleRow[], core: RoleRow, C: number): Difference[] {
+    const [F, W, B, H] = [core.particleM, core.widthM, core.bottomM, core.topM - core.bottomM];
+    const out: Difference[] = [];
+    const at = (y: number) => round((y - B) / H);
+    const L = LAYOUT, K = BLAST;
+    const c = `the blast's centre (${C} H, where its flame is born)`;
+    for (const r of got.filter((x) => x !== core)) {
+        const w = round(r.widthM / W), mid = at((r.bottomM + r.topM) / 2), top = at(r.topM), bottom = at(r.bottomM);
+        if (r.role === "smoke") {
+            if (w > L.smoke.width[1]) out.push({ role: r.role, what: `too wide: ${w} W (blast width); keep smoke within about ${L.smoke.widthTarget} W (scale or size down)` });
+            if (top > L.smoke.top) out.push({ role: r.role, what: `too tall: reaches ${top} H above the blast's bottom edge; keep it under about ${L.smoke.top} H (scale down, or lifetime/speed down)` });
+            if (bottom > C + K.smoke.bottom[1]) out.push({ role: r.role, what: `floats apart: starts at ${bottom} H, high over ${c}; lower it (offsetY) so it starts at the centre` });
+            if (bottom < C + K.smoke.bottom[0]) out.push({ role: r.role, what: `starts too low: at ${bottom} H, under ${c}; raise it (offsetY) so it starts at the centre` });
+        } else if (r.role === "glow") {
+            if (w < L.glow.width[0]) out.push({ role: r.role, what: `too small: ${w} W; a glow is about as wide as the blast (scale up)` });
+            if (w > L.glow.width[1]) out.push({ role: r.role, what: `too wide: ${w} W; a glow is about as wide as the blast (scale down)` });
+            if (Math.abs(mid - C) > K.glow.mid) out.push({ role: r.role, what: `off-centre: its middle at ${mid} H; move it (offsetY) so its middle is on ${c}` });
+        } else if (r.role === "embers" || r.role === "sparks") {
+            if (bottom > C + K.embers.bottom[1]) out.push({ role: r.role, what: `starts high (${bottom} H), apart from the blast; lower it (offsetY) so it starts at ${c}` });
+            if (bottom < K.embers.under) out.push({ role: r.role, what: `falls out under the blast (${bottom} H); raise it (offsetY) so it starts at ${c}` });
+            if (top < C + K.embers.top) out.push({ role: r.role, what: `stays low: tops out at ${top} H; it should rise above ${c} (speed, lifetime or gravityUp up)` });
+        } else sizeFlag(r, F, W, out);
+    }
+    return out;
+}
+
+/**
+ * How long a one-shot's tail may run (knowledge timing.duration-by-use, fire.smoke-handoff): smoke and embers outlive
+ * the fire by 0.5–1.5 s, and even a large or smoky explosion is over by about 4 s. "tail" is past the main flame's
+ * last particle; "end" is the effect's own length, below which nothing is flagged.
+ */
+export const ONE_SHOT_TAIL = { tail: 1.5, end: 2.5, longest: 4 } as const;
+
+/**
+ * Layers of a one-shot still going long after its blast: a source made to burn for seconds, played one cycle in a
+ * short burst, leaves a second fire after the first one ends (e167 on Claude, 2026-12-11: gas-puffs peaking at 2.9 s
+ * and ending at 5.7 s, a blast whose flame ended at 1 s). A flag for the model, which decides: duration or lifetime
+ * down, or another layer. Looping layers have no end (endSec null) and are flagged apart (endless).
+ */
+export function longTailFlags(list: Measured[]): Difference[] {
+    const ends = list.filter((x) => x.role === "energy-core").map((x) => x.measure.endSec);
+    if (!ends.length || ends.some((e) => e == null)) return [];
+    const flameEnd = Math.max(...(ends as number[]));
+    const T = ONE_SHOT_TAIL;
+    const out: Difference[] = [];
+    for (const x of list) {
+        const end = x.measure.endSec;
+        if (x.role === "energy-core" || end == null || end <= T.end) continue;
+        if (end <= flameEnd + T.tail && end <= T.longest) continue;
+        out.push({
+            role: x.role,
+            what: `${x.layerId} lasts until ${round(end)} s (it emits for ${round(x.measure.durationSec)} s), ${round(end - flameEnd)} s after the main flame ends at ${round(flameEnd)} s: a one-shot's tail outlives the fire by 0.5–1.5 s and is over by about ${T.longest} s (duration down, or lifetime down)`,
+        });
     }
     return out;
 }
@@ -375,6 +488,10 @@ export const LAYOUT = {
     smoke: { width: [0, 1.6], widthTarget: 1.3, top: 2.2, heightTarget: 1.5, bottom: [0.45, 0.9], bottomTarget: 0.7 },
     glow: { width: [0.5, 1.6], widthTarget: 1, mid: [0.1, 0.5], midTarget: 0.25 },
     embers: { bottom: [-0.1, 0.4], bottomTarget: 0.05, top: 1 },
+    /** knowledge layer.flash, fire.flash-size: 0.8–1.2 × 2R, as wide as the mass it announces. */
+    flash: { width: [0.6, 1.5], widthTarget: 1 },
+    /** knowledge layer.shockwave: it reaches about R, the edge of the blast: no narrower than the flame. */
+    shockwave: { width: [0.9, 2.5] },
 } as const;
 
 /** A move or scale placeLayers makes, and why. */
@@ -386,17 +503,23 @@ export interface Placing {
 }
 
 /**
- * Code places glow, smoke, embers and sparks on the main flame by its numbers (LAYOUT), instead of asking a model for
+ * Code places glow, smoke, embers and sparks on the main flame by its numbers (LAYOUT; a blast's on its centre, BLAST), instead of asking a model for
  * an offsetY: on 16 fires the compare model left 9 of them with layout flags after two rounds. Each layer is judged
  * alone (its own spans, scale about its source's origin, then offset); a layer inside its bands is left as it is.
  * Layers in keep (the main flame's source, edited layers) are not moved. Smoke and glow are only scaled to their
  * width/height bands; embers and sparks only moved (how high they rise is speed and lifetime: left to the model).
  */
-export function placeLayers(list: Measured[], keep: Set<string> = new Set()): Placing[] {
+export function placeLayers(list: Measured[], keep: Set<string> = new Set(), kind?: Blueprint["kind"]): Placing[] {
     const core = byRole(list).find((r) => r.role === "energy-core");
     if (!core) return [];
     const [W, B, H] = [core.widthM, core.bottomM, core.topM - core.bottomM];
     if (!(W > 0 && H > 0)) return [];
+    // A blast drawn all round its source: bands and targets on its centre C (BLAST), not on its bottom edge.
+    const C = blastCentre(B, core.topM, kind);
+    const band = (rel: readonly [number, number]) => [C! + rel[0], C! + rel[1]] as const;
+    const smokeBand = C == null ? LAYOUT.smoke.bottom : band(BLAST.smoke.bottom), smokeAt = C ?? LAYOUT.smoke.bottomTarget;
+    const glowBand = C == null ? LAYOUT.glow.mid : band([-BLAST.glow.mid, BLAST.glow.mid]), glowAt = C ?? LAYOUT.glow.midTarget;
+    const emberBand = C == null ? LAYOUT.embers.bottom : band(BLAST.embers.bottom), emberAt = C ?? LAYOUT.embers.bottomTarget;
     const r3 = (v: number) => Math.round(v * 1000) / 1000;
     const out: Placing[] = [];
     for (const l of list) {
@@ -410,16 +533,16 @@ export function placeLayers(list: Measured[], keep: Set<string> = new Set()): Pl
             // Placed from 0.7 H, smoke taller than 1.5 H reaches past 2.2 H: scale it down to 1.5 H (and to 1.3 W).
             const w = (w0 * s) / W, h = (h0 * s) / H;
             const kW = w > LAYOUT.smoke.width[1] ? LAYOUT.smoke.widthTarget / w : 1;
-            const kH = h > LAYOUT.smoke.top - LAYOUT.smoke.bottomTarget ? LAYOUT.smoke.heightTarget / h : 1;
+            const kH = h > LAYOUT.smoke.top - smokeAt ? LAYOUT.smoke.heightTarget / h : 1;
             const k = Math.min(kW, kH);
             if (k < 1) {
                 notes.push(`${kW <= kH ? `width ${round(w)} W` : `height ${round(h)} H`} → ×${round(k)} scale`);
                 s *= k;
             }
             const [bottom] = span();
-            if (bottom < LAYOUT.smoke.bottom[0] || bottom > LAYOUT.smoke.bottom[1] || notes.length) {
-                const to = B + LAYOUT.smoke.bottomTarget * H - b.y[0] * s;
-                if (Math.abs(to - dy) > 1e-3) notes.push(`starts ${round(bottom)} H → ${LAYOUT.smoke.bottomTarget} H`);
+            if (bottom < smokeBand[0] || bottom > smokeBand[1] || notes.length) {
+                const to = B + smokeAt * H - b.y[0] * s;
+                if (Math.abs(to - dy) > 1e-3) notes.push(`starts ${round(bottom)} H → ${smokeAt} H`);
                 dy = to;
             }
         } else if (l.role === "glow") {
@@ -431,21 +554,46 @@ export function placeLayers(list: Measured[], keep: Set<string> = new Set()): Pl
             }
             const [lo, hi] = span();
             const mid = (lo + hi) / 2;
-            if (mid < LAYOUT.glow.mid[0] || mid > LAYOUT.glow.mid[1] || notes.length) {
-                const to = B + LAYOUT.glow.midTarget * H - ((b.y[0] + b.y[1]) / 2) * s;
-                if (Math.abs(to - dy) > 1e-3) notes.push(`middle ${round(mid)} H → ${LAYOUT.glow.midTarget} H`);
+            if (mid < glowBand[0] || mid > glowBand[1] || notes.length) {
+                const to = B + glowAt * H - ((b.y[0] + b.y[1]) / 2) * s;
+                if (Math.abs(to - dy) > 1e-3) notes.push(`middle ${round(mid)} H → ${glowAt} H`);
                 dy = to;
+            }
+        } else if (C != null && -b.y[0] / h0 >= BLAST.centre[0] && -b.y[0] / h0 <= BLAST.centre[1]) {
+            // Drawn all round its own source (sparks bursting outward): that source on the blast's centre.
+            const at = (dy - B) / H;
+            if (Math.abs(at - C) > BLAST.embers.source) {
+                dy = B + C * H;
+                notes.push(`its source ${round(at)} H → ${C} H (the blast's centre)`);
             }
         } else {
             const [bottom] = span();
-            if (bottom < LAYOUT.embers.bottom[0] || bottom > LAYOUT.embers.bottom[1]) {
-                dy = B + LAYOUT.embers.bottomTarget * H - b.y[0] * s;
-                notes.push(`starts ${round(bottom)} H → ${LAYOUT.embers.bottomTarget} H`);
+            if (bottom < emberBand[0] || bottom > emberBand[1]) {
+                dy = B + emberAt * H - b.y[0] * s;
+                notes.push(`starts ${round(bottom)} H → ${emberAt} H${C != null ? " (the blast's centre)" : ""}`);
             }
         }
         if (notes.length) out.push({ layerId: l.layerId, scale: r3(s), offsetY: r3(dy), why: `${l.role}: ${notes.join(", ")}` });
     }
     return out;
+}
+
+/**
+ * How the prompts say where the layers go, by the main flame's shape (blastCentre): on a standing flame's foot, or on
+ * a blast's centre. where: what the model aims for; code: where placeLayers puts what is still off.
+ */
+export function placeWords(C: number | null): { where: string; code: string; spans: string } {
+    if (C == null)
+        return {
+            where: "a glow centred over the flame's foot, not under it; embers and sparks starting at the foot and rising along and above the flame; smoke from the flame's upper part",
+            code: `glow's middle at ${LAYOUT.glow.midTarget} H and about ${LAYOUT.glow.widthTarget} W wide; smoke from ${LAYOUT.smoke.bottomTarget} H, at most ${LAYOUT.smoke.widthTarget} W wide and ${LAYOUT.smoke.heightTarget} H tall; embers and sparks from the foot`,
+            spans: "spans counted from its foot, 0 H, to its top, 1 H",
+        };
+    return {
+        where: `the main flame is a blast drawn all round its source, its centre at y 0 m (${C} H up from its bottom edge), not a flame standing on a foot, so its bottom edge is no foot: a glow centred on the centre; sparks that burst all round with their source on the centre; sparks and embers that rise starting at the centre and rising above it; smoke from the centre up`,
+        code: `glow's middle on the centre and about ${LAYOUT.glow.widthTarget} W wide; smoke from the centre, at most ${LAYOUT.smoke.widthTarget} W wide and ${LAYOUT.smoke.heightTarget} H tall; embers and sparks from the centre`,
+        spans: `spans counted from its bottom edge, 0 H, to its top, 1 H; it is a blast drawn all round its source, the centre, at ${C} H`,
+    };
 }
 
 /** A role row in a line. */
@@ -481,7 +629,8 @@ async function picture(o: { base: string; result: AssembledRecipe; dir: string; 
     return r.every((x) => x.ok) ? shots.map((s) => s.file) : null;
 }
 
-function comparePrompt(o: { request: string; bp: Blueprint; layers: CompareLayer[]; table: string[]; flags: Difference[]; pictured: boolean; library: LayerCard[] }): string {
+function comparePrompt(o: { request: string; bp: Blueprint; layers: CompareLayer[]; table: string[]; flags: Difference[]; pictured: boolean; library: LayerCard[]; centre: number | null }): string {
+    const place = placeWords(o.centre);
     const lim = (k: keyof typeof TUNE_LIMITS) => TUNE_LIMITS[k].join("–");
     const lib = o.library.map((c) => ({ id: c.id, source: c.sourceName, role: c.tags!.role, style: c.tags!.style, shape: c.tags!.shape, colorsNow: c.tags!.colors, description: c.tags!.description, loop: c.measure.loop }));
     return `A particle effect was assembled from library layers of several source effects for a request. The blueprint
@@ -501,7 +650,7 @@ ${JSON.stringify(o.bp, null, 1)}
 ${o.pictured ? "The picture is the result as it plays, at a moment when it is in full swing." : "No picture this time: judge by the numbers."}
 
 Numbers per role (measured by code, after scale, offset and tune; next to the main flame: F its particle size, W its
-width, H its height, spans counted from its foot, 0 H, to its top, 1 H):
+width, H its height, ${place.spans}):
 
 ${o.table.join("\n")}
 
@@ -514,10 +663,15 @@ Its layers:
 
 ${JSON.stringify(o.layers, null, 1)}
 
+## What counts as a fault (knowledge base)
+
+${entries(COMPARE_ENTRIES)}
+
 ## Your job
 
 1. diffs: only the faults, where the result is off the blueprint (from the picture, the numbers and the flags); []
-   when there are none. Look at: the effect's look (silhouette, shape, motion), each slot's layer against that slot's
+   when there are none. The picture is one random moment: where single particles sit in it, and the order of the
+   layers, are never faults. Look at: the effect's look (silhouette, shape, motion), each slot's layer against that slot's
    look and job, proportions between layers (the knowledge's: smoke 2–3.5 F, glow about 1.1 F, embers small…),
    where each layer draws, colours against the blueprint's (${o.bp.colors.join(", ") || "natural ones"}), and
    whether the layers sit together as one effect in one style. Each field is terse English, at most about 12 words,
@@ -533,12 +687,13 @@ ${o.layers.some((l) => l.edited) ? `   A layer marked edited (${o.layers.filter(
 ` : ""}2. verdict: close when diffs is empty, else off.
 3. layers: the revised effect, every layer (keep, drop or add library layers by id; swap a layer only for one that
    matches its slot's look better): layerId, scale (the main flame's source's layers share one scale), offsetY
-   (metres, moves the scaled layer up (+) or down (−) to sit with the flame: a glow over the flame's foot, embers
-   starting at the foot, smoke from the flame's top; the layer's current offsetY to keep it; the flame's own layers
+   (metres, moves the scaled layer up (+) or down (−) to sit with the flame: ${place.where}; the layer's current
+   offsetY to keep it; the flame's own layers
    0; code then places glow, smoke, embers and sparks that are still off by the numbers), tune (layers of one source and one role share lifetime, speed, size, rate, gravityUp and recolour: code
    copies the main flame layer's, or the group's first, onto the rest, except a relay's lifetime and rate: a layer
    that renews one quad each cycle keeps them at 1, or it blinks; every
-   value; 1, 0, [1, 1, 1] and "" mean as it is; lifetime ${lim("lifetime")}, speed ${lim("speed")}, size ${lim("size")}, rate
+   value; 1, 0, [1, 1, 1] and "" mean as it is; lifetime ${lim("lifetime")}, duration ${lim("duration")} (× the cycle: how
+   long a rate layer emits; not held to ×0.5–2), speed ${lim("speed")}, size ${lim("size")}, rate
    ${lim("rate")}, gravityUp ${lim("gravityUp")}, opacity ${lim("opacity")}, tint ${lim("tint")} each, held within ×0.5–2 by code;
    loop: keep (the cycle it has now: emitMode), once (one cycle, then it ends) or loop (repeats); the preview replays
    an effect only once every layer has ended;
@@ -599,7 +754,8 @@ export async function compare(o: {
     say: (s: string) => void;
 }): Promise<{ answer: CompareAnswer; table: string[]; flags: Difference[]; pictures: string[] | null; ms: number }> {
     const table = resultLines(o.got);
-    const flags = [...slotFlags(o.bp, o.layers), ...layoutFlags(o.got), ...(o.extraFlags ?? [])];
+    const core = o.got.find((r) => r.role === "energy-core");
+    const flags = [...slotFlags(o.bp, o.layers), ...layoutFlags(o.got, o.bp.kind), ...(o.extraFlags ?? [])];
     const main = o.cards.find((c) => c.id === (o.layers.find((l) => l.slot === "energy-core") ?? o.layers[0]).layerId);
     const t = main ? shotTime(main.measure) : 1.5;
     let pics: string[] | null = null;
@@ -611,7 +767,7 @@ export async function compare(o: {
         }
     }
     const r = await callModel({
-        prompt: comparePrompt({ request: o.request, bp: o.bp, layers: o.layers, table, flags, pictured: !!pics, library: o.cards }),
+        prompt: comparePrompt({ request: o.request, bp: o.bp, layers: o.layers, table, flags, pictured: !!pics, library: o.cards, centre: core ? blastCentre(core.bottomM, core.topM, o.bp.kind) : null }),
         schema: COMPARE_SCHEMA,
         images: pics ?? undefined,
         dir: join(o.dir, "compare"),

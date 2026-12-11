@@ -2,13 +2,13 @@
   "schema": "knowledge-manifest/1",
   "note": "Files allowed in model context. Production uses status approved only; experiments record this file's hash. knowledge/analysis/ is evidence, never context.",
   "totals": {
-    "files": 9,
-    "entries": 50,
-    "estTokens": 20922,
+    "files": 10,
+    "entries": 53,
+    "estTokens": 23453,
     "kinds": {
-      "engine": 9,
+      "engine": 10,
       "tested": 1,
-      "hypothesis": 33,
+      "hypothesis": 35,
       "style": 7
     }
   },
@@ -16,7 +16,7 @@
     {
       "path": "knowledge/color-and-blending.md",
       "id": "color.blending",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "status": "draft",
       "tags": [
         "color",
@@ -26,8 +26,8 @@
         "fade",
         "palette"
       ],
-      "sha256": "598bb1dc15c85cc9c7ddaa89fe52c6dba928457a76f66458cc7e19ec82009b03",
-      "estTokens": 1285,
+      "sha256": "ead1a52cb90d3e33c3156d0cfa757cb74c1396b96307cca190fd2f98e4d01615",
+      "estTokens": 2019,
       "entries": [
         {
           "id": "color.temperature-hierarchy",
@@ -44,13 +44,17 @@
         {
           "id": "color.additive-budget",
           "kind": "hypothesis"
+        },
+        {
+          "id": "color.saturated-core",
+          "kind": "hypothesis"
         }
       ]
     },
     {
       "path": "knowledge/common-mistakes.md",
       "id": "common.mistakes",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "status": "draft",
       "tags": [
         "mistakes",
@@ -59,8 +63,8 @@
         "overdraw",
         "uniform-motion"
       ],
-      "sha256": "c7daa5fcc1f5cf114368cb8555c493fac21005a0fee1411b71fc2ef00d7b5b9c",
-      "estTokens": 753,
+      "sha256": "8327239c1157ad02d456226f046272843660482dc1040215726fbf22eaf4f5b7",
+      "estTokens": 874,
       "entries": []
     },
     {
@@ -217,6 +221,34 @@
       ]
     },
     {
+      "path": "knowledge/reference-comparison.md",
+      "id": "compare.reference",
+      "version": "0.1.0",
+      "status": "draft",
+      "tags": [
+        "compare",
+        "reference",
+        "review",
+        "randomness",
+        "seed",
+        "silhouette",
+        "distribution",
+        "recipe-0.2.0"
+      ],
+      "sha256": "a4ab6d4785350c102604c32776a55671c3892e7b9cf5b49c4bbca145723fc748",
+      "estTokens": 1375,
+      "entries": [
+        {
+          "id": "compare.random-draws",
+          "kind": "engine"
+        },
+        {
+          "id": "compare.judge-distributions",
+          "kind": "hypothesis"
+        }
+      ]
+    },
+    {
       "path": "knowledge/stylized-fire-explosion.md",
       "id": "fire.explosion",
       "version": "0.1.0",
@@ -308,7 +340,7 @@
     {
       "path": "knowledge/timing-and-spacing.md",
       "id": "timing.spacing",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "status": "draft",
       "tags": [
         "timing",
@@ -317,8 +349,8 @@
         "layer-offsets",
         "explosion"
       ],
-      "sha256": "86dc7035a1aa84f4dfa0b31ac255fce1fd09f710b6609571f39dae5b793c3935",
-      "estTokens": 1612,
+      "sha256": "9d667191d8ba0823977df1e7b8fbe691c9a62be64a1d8dc40330d9d07c28ff05",
+      "estTokens": 1797,
       "entries": [
         {
           "id": "timing.flash-first",
@@ -349,7 +381,7 @@
     {
       "path": "knowledge/visual-quality.md",
       "id": "visual.quality",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "status": "draft",
       "tags": [
         "readability",
@@ -358,8 +390,8 @@
         "composition",
         "style-consistency"
       ],
-      "sha256": "c6ac2c2546c137044b94dc03986e5278ff56c7432371b25f3a7958710c55d1e7",
-      "estTokens": 1554,
+      "sha256": "cb55196f67fd2bb85020bcd45bdee4e88c2205d547267590e90730a0021a67fd",
+      "estTokens": 1670,
       "entries": [
         {
           "id": "quality.one-dominant-layer",

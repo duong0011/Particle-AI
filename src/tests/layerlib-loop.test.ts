@@ -30,7 +30,7 @@ test("tune loop: false plays one cycle (prewarm off), true loops; the source DTO
 });
 
 test("cleanTune: once and loop are the model's; keep leaves the cycle the layer has", () => {
-    const neutral: TuneAnswer = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" };
+    const neutral: TuneAnswer = { lifetime: 1, duration: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" };
     assert.deepEqual(cleanTune({ ...neutral, loop: "once" }, "no-such-layer").tune, { loop: false });
     assert.deepEqual(cleanTune({ ...neutral, loop: "loop" }, "no-such-layer").tune, { loop: true });
     assert.equal(cleanTune(neutral, "no-such-layer").tune, undefined);
@@ -46,4 +46,15 @@ test("library: the e167 explosion still loops in two layers; once the model play
     assert.deepEqual((await endlessLayers(lib, recipe.layers, s)).sort(), ["2b863191d461-sparkles", "7d55cd851613-smoke"]);
     const once = recipe.layers.map((l) => (/sparkles|smoke/.test(l.layerId) ? { ...l, tune: { ...l.tune, loop: false } } : l));
     assert.deepEqual(await endlessLayers(lib, once, s), []);
+});
+
+test("tune duration: × the cycle; a relay and a shared source hold it", async () => {
+    const { TUNE_LIMITS } = await import("../layerlib/tune");
+    const { RELAY_HELD, SHARED_TUNE } = await import("../layerlib/assemble");
+    const dto = [[5, true, false]];
+    assert.deepEqual(tuneDto(schema, dto, { duration: 0.2 }), [[1, true, false]]);
+    assert.deepEqual(dto, [[5, true, false]]);
+    assert.deepEqual(TUNE_LIMITS.duration, [0.1, 4]);
+    assert.deepEqual(checkTune({ duration: 0.2 }), []);
+    assert.ok(RELAY_HELD.includes("duration") && SHARED_TUNE.includes("duration"));
 });

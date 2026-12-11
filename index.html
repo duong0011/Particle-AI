@@ -15,9 +15,9 @@
   #overlay .error { color: #ff8a80; }
   #overlay .issue { color: #ffd180; }
   /* Prompt panel (src/playground.ts): three separate cards.
-     Right column (#playground): "Lịch sử" above "Prompt mới". Bottom left (#pg-layers-dock): "Lớp trong preview".
-     Narrow windows (< 820 px, NARROW in src/playground.ts): no room beside the column, so "Lớp trong preview" moves into
-     the column, above "Lịch sử". */
+     Right column (#playground): "Chat" above "New prompt". Bottom left (#pg-layers-dock): "Layers in preview".
+     Narrow windows (< 820 px, NARROW in src/playground.ts): no room beside the column, so "Layers in preview" moves into
+     the column, above "Chat". */
   #playground, #pg-layers-dock { font: 12px/1.45 system-ui, sans-serif; color: #e8e8e8; }
   #playground {
     position: fixed; right: 8px; bottom: 8px; top: 8px; width: min(440px, calc(100% - 16px));
@@ -121,7 +121,7 @@
   .pg-layers .pg-layer .pg-note { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* ---- Chat sidebar: the panel is a full-height column on the left (header, chats, messages, composer), the
-     preview takes the rest of the window, "Lớp trong preview" sits bottom right. Below 760 px the sidebar covers the
+     preview takes the rest of the window, "Layers in preview" sits bottom right. Below 760 px the sidebar covers the
      window (the toggle hides it) and the layers card moves inside it (NARROW in src/playground.ts). ---- */
   :root { --pg-w: min(400px, 100%); }
   body.pg-open #view { margin-left: var(--pg-w); width: calc(100% - var(--pg-w)); }

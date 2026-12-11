@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Real Fire và workflow sinh recipe: vì sao ngọn lửa chưa đẹp</title>
+<title>Real Fire and the recipe-generation workflow: why the flame does not look good yet</title>
 <style>
   :root { --ink:#1d1d1f; --mute:#5f6368; --line:#e3e3e6; --bg:#fafafa; --ref:#fff4e5; --bad:#fdecea; --ok:#e8f5e9; }
   * { box-sizing: border-box; }
@@ -32,117 +32,117 @@
 </head>
 <body>
 <main>
-<h1>Real Fire và workflow sinh recipe: vì sao ngọn lửa chưa đẹp</h1>
-<p class="sub">09/12/2026 · Chỉ so cấu trúc và cấu hình hạt, không so ảnh · Model <code>gpt-6.2-sol (medium)</code>, có knowledge và hướng dẫn theo lớp, cài đặt giống lượt "tạo hiệu ứng ngọn lửa đang cháy"</p>
+<h1>Real Fire and the recipe-generation workflow: why the flame does not look good yet</h1>
+<p class="sub">2026-12-09 · Compares structure and particle configuration only, not images · Model <code>gpt-6.2-sol (medium)</code>, with knowledge and per-layer guidance, same settings as the "create a burning fire effect" turn</p>
 
 <div class="tldr">
-<strong>Kết luận</strong>
+<strong>Conclusions</strong>
 <ol>
-  <li><strong>Lửa của Real Fire đẹp nhờ texture và shader, không nhờ số hạt.</strong> Lõi lửa chỉ có khoảng 4 quad to (rộng 1,2 m, cao 1–1,5 m), gần như đứng yên. Mỗi quad dùng texture lửa (sheet 2×2) và shader cuộn noise, làm méo hình và đổi màu. Recipe của mình chỉ cho chọn chấm tròn mờ (<code>soft</code>/<code>default</code>), nên model phải chồng nhiều chấm nhỏ để giả hình lửa.</li>
-  <li><strong>Recipe không lặp được.</strong> Real Fire chạy liên tục và có prewarm (khi hiện ra đã cháy sẵn). Contract ghi "The effect plays once", adapter cố định <code>main.loop = false</code>. Kết quả là "ngọn lửa đang cháy" chỉ cháy một lần khoảng 3 s rồi tắt.</li>
-  <li><strong>Đưa cấu hình từng lớp vào prompt thì model chép số khá đúng (lần chạy B).</strong> Chỉ dán một câu mô tả thì model đoán ra hạt nhỏ, bay nhanh, kiểu vụ nổ (lần chạy A). Vậy nút thắt nằm ở <em>định dạng recipe và renderer</em> và ở <em>dữ liệu mô tả quá mỏng</em>, không nằm ở khả năng của model.</li>
+  <li><strong>Real Fire looks good because of its texture and shader, not its particle count.</strong> The fire core is only about 4 large quads (1.2 m wide, 1–1.5 m tall), almost stationary. Each quad uses a fire texture (2×2 sheet) and a scrolling-noise shader that distorts the shape and shifts the colour. Our recipe only offers soft round dots (<code>soft</code>/<code>default</code>), so the model has to stack many small dots to fake a flame shape.</li>
+  <li><strong>Recipes cannot loop.</strong> Real Fire runs continuously and is prewarmed (already burning when it appears). The contract says "The effect plays once", and the adapter hard-codes <code>main.loop = false</code>. As a result, the "burning fire" burns once for about 3 s and then goes out.</li>
+  <li><strong>When the per-layer configuration is put in the prompt, the model copies the numbers fairly accurately (run B).</strong> Given only a one-sentence description, the model guesses small, fast particles, explosion-style (run A). So the bottleneck is the <em>recipe format and renderer</em> and the <em>too-thin description data</em>, not the model's capability.</li>
 </ol>
 </div>
 
-<h2>Cách làm</h2>
+<h2>Method</h2>
 <ul>
-  <li>Real Fire lấy từ ParticlePower: prefab <code>AllIn1VfxToolkit/…/Real Fire.prefab</code>, repo <code>hb_creative_xp_hero</code>, nhánh <code>playable012</code> @ <code>6dbaf0b</code>, gồm 5 particle system và 6 material. Mình đọc thẳng YAML của prefab và material.</li>
-  <li><strong>Hiện tại</strong>: lượt sẵn có <code>s-20261209-025615-cd9e/t01</code>, prompt "tạo hiệu ứng ngọn lửa đang cháy".</li>
-  <li><strong>A</strong>: dán dữ liệu mô tả của thư viện (câu tóm tắt, nhãn, keyword, tên 5 lớp). Kết quả ở <code>s-20261209-110000-rfa1</code>.</li>
-  <li><strong>B</strong>: như A, thêm bảng cấu hình 5 lớp đọc từ prefab. Kết quả ở <code>s-20261209-110000-rfb2</code>.</li>
-  <li>Số của các recipe lấy từ chính recipe và báo cáo inspector của từng lượt (<code>evals/playground/&lt;phiên&gt;/turns/01/</code>). Mỗi prompt chỉ chạy 1 lần nên kết quả của model có thể dao động.</li>
+  <li>Real Fire comes from ParticlePower: prefab <code>AllIn1VfxToolkit/…/Real Fire.prefab</code>, repo <code>hb_creative_xp_hero</code>, branch <code>playable012</code> @ <code>6dbaf0b</code>, with 5 particle systems and 6 materials. The prefab and material YAML were read directly.</li>
+  <li><strong>Current</strong>: existing turn <code>s-20261209-025615-cd9e/t01</code>, prompt "create a burning fire effect".</li>
+  <li><strong>A</strong>: pasted the library's description data (summary sentence, tags, keywords, names of the 5 layers). Result in <code>s-20261209-110000-rfa1</code>.</li>
+  <li><strong>B</strong>: same as A, plus a configuration table of the 5 layers read from the prefab. Result in <code>s-20261209-110000-rfb2</code>.</li>
+  <li>Recipe numbers come from each turn's own recipe and inspector report (<code>evals/playground/&lt;session&gt;/turns/01/</code>). Each prompt ran only once, so model output may vary.</li>
 </ul>
 
-<h2>So sánh cấu trúc và cấu hình</h2>
-<p class="legend"><span style="background:var(--ref)">Real Fire</span><span style="background:var(--bad)">lệch xa / sai vai trò</span><span style="background:var(--ok)">gần với bản gốc</span></p>
+<h2>Structure and configuration comparison</h2>
+<p class="legend"><span style="background:var(--ref)">Real Fire</span><span style="background:var(--bad)">far off / wrong role</span><span style="background:var(--ok)">close to the original</span></p>
 <table>
-<tr><th style="width:12%">Lớp</th><th style="width:22%">Real Fire (gốc)</th><th>Hiện tại</th><th>A: chỉ mô tả</th><th>B: mô tả + cấu hình</th></tr>
-<tr><td><strong>Vòng đời hiệu ứng</strong></td>
-  <td class="ref">looping + prewarm, cháy mãi</td>
-  <td class="bad">4 s, các lớp tắt phát ở 2,7 s</td>
-  <td class="bad">6,25 s, một lần</td>
-  <td class="bad">4,75 s, một lần (không có cách lặp)</td></tr>
-<tr><td><strong>Lõi lửa</strong></td>
-  <td class="ref">7 hạt/s · sống 0,4–0,7 s · tốc độ 0–0,2 m/s · <b>rộng 1,2 × cao 1–1,5 m</b> · billboard additive · texture lửa 2×2, chọn ô ngẫu nhiên · xoay ±10° · ~4 hạt sống · shader cuộn noise, làm méo, color grading đỏ→cam→vàng</td>
-  <td class="bad">2 lớp: 18/s cỡ 0,28–0,43 m + 27/s streak 0,2–0,35 m · đỉnh 22 hạt sống · chấm <code>soft</code></td>
-  <td class="bad">16/s · streak 0,16–0,25 m · bay nhanh 0,5–1,1 m/s · chấm <code>soft</code></td>
-  <td>7/s · sống 0,4–0,7 s · 0,06–0,2 m/s · xoay ±10° (đúng) · nhưng <b>cỡ còn 0,47–0,68 m</b>, đổi sang streak, thêm gravity và noise · chấm <code>soft</code></td></tr>
-<tr><td><strong>Quầng sáng</strong></td>
-  <td class="ref">1 quad 1,3 m đứng yên, chu kỳ 1 s lặp, alpha nhấp nháy 0,67↔0,78</td>
-  <td class="bad">không có</td>
-  <td class="bad">4,5/s · 0,38–0,55 m · alpha ≤ 0,19</td>
-  <td class="ok">1 quad 1,3 m, nhấp nháy (giả lặp bằng một hạt sống 3,85 s)</td></tr>
-<tr><td><strong>Tia lửa</strong></td>
-  <td class="ref">20/s × đường cong + burst 5 · sống 1–1,6 s · 1–2 m/s · cỡ 0,05–0,07 m · tự xoay ±1500°/s · vận tốc ngang ngẫu nhiên ±0,5 m/s · cuối đời ngả tím</td>
-  <td class="bad">7/s · 0,027–0,052 m</td>
-  <td class="bad">6/s · 0,017–0,03 m</td>
-  <td class="ok">11,5/s + burst 5 · 0,05–0,07 m · tự xoay ±1500°/s · ngả tím (đường cong rate và vận tốc ngang thay bằng noise)</td></tr>
-<tr><td><strong>Khói</strong></td>
-  <td class="ref">6/s · sống 1–1,5 s · 2–3 m/s · <b>cỡ 2–4 m</b> · phát cao 1 m (trên ngọn lửa) · xoay ngẫu nhiên · premultiplied alpha, vật liệu rất mờ (alpha 0,075)</td>
-  <td class="bad">5/s · 0,22–0,36 m · màu nâu tối</td>
-  <td class="bad">10/s · 0,22–0,36 m · màu nâu tối</td>
-  <td class="ok">6/s · 1,85–3 m/s · 2–3,6 m · xoay ngẫu nhiên (nhưng phát từ gốc, blend alpha thường)</td></tr>
-<tr><td><strong>Méo nhiệt</strong></td>
-  <td class="ref">10/s · 2–3 m · shader grab-pass làm méo hình phía sau, không có màu</td>
-  <td>không có</td>
-  <td class="bad">thành streak nâu thấy được 0,12–0,2 m (sai vai trò: thêm vệt bẩn)</td>
-  <td class="ok">bỏ (đúng, recipe không biểu diễn được)</td></tr>
+<tr><th style="width:12%">Layer</th><th style="width:22%">Real Fire (original)</th><th>Current</th><th>A: description only</th><th>B: description + configuration</th></tr>
+<tr><td><strong>Effect lifecycle</strong></td>
+  <td class="ref">looping + prewarm, burns forever</td>
+  <td class="bad">4 s, layers stop emitting at 2.7 s</td>
+  <td class="bad">6.25 s, once</td>
+  <td class="bad">4.75 s, once (no way to loop)</td></tr>
+<tr><td><strong>Fire core</strong></td>
+  <td class="ref">7 particles/s · lifetime 0.4–0.7 s · speed 0–0.2 m/s · <b>1.2 wide × 1–1.5 m tall</b> · additive billboard · 2×2 fire texture, random tile · rotation ±10° · ~4 live particles · scrolling-noise shader, distortion, red→orange→yellow color grading</td>
+  <td class="bad">2 layers: 18/s size 0.28–0.43 m + 27/s streak 0.2–0.35 m · peak 22 live particles · <code>soft</code> dot</td>
+  <td class="bad">16/s · streak 0.16–0.25 m · fast 0.5–1.1 m/s · <code>soft</code> dot</td>
+  <td>7/s · lifetime 0.4–0.7 s · 0.06–0.2 m/s · rotation ±10° (correct) · but <b>size shrunk to 0.47–0.68 m</b>, switched to streak, added gravity and noise · <code>soft</code> dot</td></tr>
+<tr><td><strong>Glow</strong></td>
+  <td class="ref">1 stationary 1.3 m quad, 1 s looping cycle, alpha flickers 0.67↔0.78</td>
+  <td class="bad">none</td>
+  <td class="bad">4.5/s · 0.38–0.55 m · alpha ≤ 0.19</td>
+  <td class="ok">1 quad 1.3 m, flickering (loop faked with one particle living 3.85 s)</td></tr>
+<tr><td><strong>Sparks</strong></td>
+  <td class="ref">20/s × curve + burst 5 · lifetime 1–1.6 s · 1–2 m/s · size 0.05–0.07 m · spin ±1500°/s · random lateral velocity ±0.5 m/s · turns purple at end of life</td>
+  <td class="bad">7/s · 0.027–0.052 m</td>
+  <td class="bad">6/s · 0.017–0.03 m</td>
+  <td class="ok">11.5/s + burst 5 · 0.05–0.07 m · spin ±1500°/s · turns purple (rate curve and lateral velocity replaced by noise)</td></tr>
+<tr><td><strong>Smoke</strong></td>
+  <td class="ref">6/s · lifetime 1–1.5 s · 2–3 m/s · <b>size 2–4 m</b> · emitted 1 m up (above the flame) · random rotation · premultiplied alpha, very faint material (alpha 0.075)</td>
+  <td class="bad">5/s · 0.22–0.36 m · dark brown</td>
+  <td class="bad">10/s · 0.22–0.36 m · dark brown</td>
+  <td class="ok">6/s · 1.85–3 m/s · 2–3.6 m · random rotation (but emitted from the base, normal alpha blend)</td></tr>
+<tr><td><strong>Heat distortion</strong></td>
+  <td class="ref">10/s · 2–3 m · grab-pass shader distorting what is behind, no colour</td>
+  <td>none</td>
+  <td class="bad">became a visible brown streak 0.12–0.2 m (wrong role: adds dirty streaks)</td>
+  <td class="ok">dropped (correct, the recipe cannot represent it)</td></tr>
 </table>
-<p class="note">Lõi lửa của bản gốc có một hạt rộng khoảng 1,2 m; ở A một hạt chỉ rộng 0,16–0,25 m (streak dài gấp khoảng 2 lần), tức diện tích mỗi hạt nhỏ hơn khoảng 10–50 lần. Bản gốc dùng ít hạt to có texture; workflow dùng nhiều chấm nhỏ không có texture.</p>
+<p class="note">One fire-core particle in the original is about 1.2 m wide; in A one particle is only 0.16–0.25 m wide (streak about 2× as long), i.e. each particle's area is roughly 10–50× smaller. The original uses few large textured particles; the workflow uses many small untextured dots.</p>
 
-<h2>Nguyên nhân trong workflow</h2>
+<h2>Causes in the workflow</h2>
 
-<div class="cause"><h3>1. Recipe không có texture lửa, flipbook hay shader <span class="tag t-fact">từ code</span></h3>
+<div class="cause"><h3>1. Recipes have no fire texture, flipbook or shader <span class="tag t-fact">from code</span></h3>
 <ul>
-  <li><code>src/recipe.ts:18</code> chỉ cho <code>TextureId = "soft" | "default"</code>. Contract (<code>src/harness/contract.md</code>) cũng chỉ mô tả hai loại này.</li>
-  <li>Knowledge tự ghi nhận giới hạn: <code>knowledge/layer-types.md:174</code> nói chỉ có chấm tròn mờ, nên hình lửa chỉ thành hình ở chỗ các chấm chồng lên nhau.</li>
-  <li>Real Fire dựa hẳn vào material: <code>Fire21</code> (sheet 2×2), noise <code>Noise105</code> cuộn lên với tốc độ Y −1,37, làm méo UV, color grading, glow ×3. Phần particle chỉ giữ cho mấy quad đó nằm đúng chỗ.</li>
+  <li><code>src/recipe.ts:18</code> only allows <code>TextureId = "soft" | "default"</code>. The contract (<code>src/harness/contract.md</code>) also describes only these two.</li>
+  <li>The knowledge acknowledges the limitation itself: <code>knowledge/layer-types.md:174</code> says there are only soft round dots, so a flame shape only emerges where dots overlap.</li>
+  <li>Real Fire relies entirely on its material: <code>Fire21</code> (2×2 sheet), noise <code>Noise105</code> scrolling upward at Y speed −1.37, UV distortion, color grading, glow ×3. The particle side only keeps those quads in the right place.</li>
 </ul></div>
 
-<div class="cause"><h3>2. Không có lặp và prewarm <span class="tag t-fact">từ code</span></h3>
+<div class="cause"><h3>2. No looping and no prewarm <span class="tag t-fact">from code</span></h3>
 <ul>
-  <li>Contract ghi: "The effect plays once at the origin". <code>src/renderers/babylon-unity/toUnityData.ts:60</code> cố định <code>main.loop = false</code>. <code>knowledge/layer-types.md:544</code> ghi: "there is no loop flag".</li>
-  <li>Engine đã có sẵn: <code>prewarm</code> (<code>engine/src/unity/unityParticleSimulation.ts:719</code>), <code>textureSheetAnimation</code>, <code>velocityOverLifetime</code>, <code>limitVelocityOverLifetime</code> (<code>unityParticleSystemData.ts</code>). Phần còn thiếu nằm ở schema, adapter và contract; engine không cần sửa.</li>
+  <li>The contract says: "The effect plays once at the origin". <code>src/renderers/babylon-unity/toUnityData.ts:60</code> hard-codes <code>main.loop = false</code>. <code>knowledge/layer-types.md:544</code> says: "there is no loop flag".</li>
+  <li>The engine already has: <code>prewarm</code> (<code>engine/src/unity/unityParticleSimulation.ts:719</code>), <code>textureSheetAnimation</code>, <code>velocityOverLifetime</code>, <code>limitVelocityOverLifetime</code> (<code>unityParticleSystemData.ts</code>). What is missing is in the schema, adapter and contract; the engine needs no changes.</li>
 </ul></div>
 
-<div class="cause"><h3>3. Knowledge viết cho vụ nổ, chưa có "lửa cháy liên tục" <span class="tag t-hyp">giả thuyết</span></h3>
+<div class="cause"><h3>3. Knowledge is written for explosions, nothing yet for "continuously burning fire" <span class="tag t-hyp">hypothesis</span></h3>
 <ul>
-  <li><code>knowledge/stylized-fire-explosion.md</code> và các entry của <code>layer-types.md</code> lấy kích thước theo bán kính vụ nổ R. Lớp <code>stream</code>, lớp gần với "lửa liên tục" nhất, gợi ý <code>startSize</code> 0,25–0,4 m.</li>
-  <li>Dấu hiệu: ở B, prompt ghi rõ 1,2 m và billboard nhưng model vẫn thu còn 0,47–0,68 m và đổi sang streak. A ra đúng kiểu "nhiều tia nhỏ bay nhanh" của vụ nổ.</li>
-  <li>Chưa chạy lại có kiểm soát (ví dụ tắt knowledge, giữ nguyên prompt) nên đây vẫn là giả thuyết.</li>
+  <li><code>knowledge/stylized-fire-explosion.md</code> and the <code>layer-types.md</code> entries size things by explosion radius R. The <code>stream</code> layer, the closest to "continuous fire", suggests <code>startSize</code> 0.25–0.4 m.</li>
+  <li>Signs: in B, the prompt states 1.2 m and billboard explicitly, yet the model still shrinks it to 0.47–0.68 m and switches to streak. A produces exactly the explosion-style "many small fast streaks".</li>
+  <li>No controlled re-run yet (e.g. knowledge off, same prompt), so this remains a hypothesis.</li>
 </ul></div>
 
-<div class="cause"><h3>4. Recipe thiếu các field cấu hình Real Fire dùng <span class="tag t-fact">từ code</span></h3>
+<div class="cause"><h3>4. Recipes lack configuration fields Real Fire uses <span class="tag t-fact">from code</span></h3>
 <ul>
-  <li>Không có vị trí phát (<code>shape</code> chỉ có type, radius, angle). Real Fire phát lửa ở độ cao 0,4 m, tia lửa ở 0,48 m, khói ở 1 m.</li>
-  <li>Không có kích thước theo từng trục (lửa rộng 1,2 m, cao 1–1,5 m), đường cong cho rate phát, vận tốc ngẫu nhiên theo trục, premultiplied blend hay chế độ sắp thứ tự vẽ.</li>
-  <li>Không có méo nhiệt. A tự diễn giải thành vệt nâu thấy được, tức làm hiệu ứng xấu đi.</li>
+  <li>No emission position (<code>shape</code> only has type, radius, angle). Real Fire emits fire at 0.4 m height, sparks at 0.48 m, smoke at 1 m.</li>
+  <li>No per-axis size (fire 1.2 m wide, 1–1.5 m tall), emission-rate curve, per-axis random velocity, premultiplied blend or draw-order sort mode.</li>
+  <li>No heat distortion. A interpreted it on its own as a visible brown streak, making the effect worse.</li>
 </ul></div>
 
-<div class="cause"><h3>5. Dữ liệu mô tả của thư viện quá mỏng để dùng làm prompt <span class="tag t-fact">từ 2 lần chạy</span></h3>
+<div class="cause"><h3>5. The library's description data is too thin to use as a prompt <span class="tag t-fact">from 2 runs</span></h3>
 <ul>
-  <li>Phần mô tả chỉ có một câu ("Ngọn lửa cam nhỏ lập lòe bên dưới làn khói đen bốc lên") và vài nhãn. A đoán đúng tên các lớp nhưng sai gần hết tỉ lệ: lửa nhỏ, khói chỉ 0,22–0,36 m thay vì 2–4 m.</li>
-  <li>B có bảng cấu hình nên rate, lifetime, tốc độ, cone, cỡ tia lửa, cỡ khói và glow đều khớp. Dữ liệu cấu hình có ích hơn câu mô tả rất nhiều.</li>
+  <li>The description is only one sentence ("A small flickering orange flame beneath rising black smoke") and a few tags. A guessed the layer names correctly but got almost all proportions wrong: small fire, smoke only 0.22–0.36 m instead of 2–4 m.</li>
+  <li>B had the configuration table, so rate, lifetime, speed, cone, spark size, smoke size and glow all matched. Configuration data is far more useful than the description sentence.</li>
 </ul></div>
 
-<h2>Cần cải thiện (theo thứ tự)</h2>
+<h2>Improvements needed (in order)</h2>
 <table>
-<tr><th style="width:4%">#</th><th style="width:34%">Việc</th><th>Chi tiết</th></tr>
-<tr><td>1</td><td><strong>Thêm texture có sheet</strong> (lửa, khói, tia lửa) vào recipe</td><td><code>render.texture</code> thêm vài texture đã kiểm, kèm <code>sheet {tiles, randomFrame | fps}</code>. Adapter chuyển sang <code>textureSheetAnimation</code> (engine đã có). Đây là bước kéo chất lượng lên nhiều nhất.</td></tr>
-<tr><td>2</td><td><strong><code>loop</code> + <code>prewarm</code></strong></td><td>Thêm vào schema, contract và <code>toUnityData.ts</code>. Bỏ câu "plays once" khỏi contract khi recipe có loop. Glow lúc đó dùng được burst 1 hạt lặp mỗi 1 s như bản gốc.</td></tr>
-<tr><td>3</td><td><strong>Field vị trí và hình dạng</strong></td><td><code>shape.offset</code> [x,y,z], <code>startSize</code> theo trục (hoặc tỉ lệ cao/rộng), vận tốc ngẫu nhiên theo trục, blend <code>premultiplied</code>.</td></tr>
-<tr><td>4</td><td><strong>Knowledge: entry "ngọn lửa cháy liên tục"</strong></td><td>Dựng theo Real Fire: ít quad to (khoảng 1,2 m, 5–8 hạt/s, sống 0,4–0,7 s, gần đứng yên, alpha 0→0,7→0), 1 quad glow nhấp nháy, tia lửa xoay và ngả màu, khói to 2–4 m rất mờ phát phía trên. Tách hẳn khỏi kiến thức vụ nổ.</td></tr>
-<tr><td>5</td><td><strong>Dữ liệu mô tả từ thư viện = bảng cấu hình lớp</strong></td><td>Mỗi hiệu ứng trong thư viện xuất thêm một bảng như prompt B (đọc thẳng prefab). Có thể dùng thẳng làm prompt hoặc làm reference trong <code>references/</code>.</td></tr>
-<tr><td>6</td><td>Shader: noise cuộn, làm méo, color grading, méo nhiệt</td><td>Làm sau, khi đã có flipbook; méo nhiệt cần render pass riêng. Trong lúc chưa làm, contract nên dặn model bỏ lớp méo nhiệt, không vẽ thành khói.</td></tr>
-<tr><td>7</td><td>Đo lại sau mỗi thay đổi</td><td>Thêm case "lửa cháy liên tục" với Real Fire làm reference. Chạy baseline và sau khi sửa với cùng <code>--seeds</code> rồi so bằng <code>npm run inspect -- compare</code>. Sau khi có texture thì mới cần so bằng ảnh.</td></tr>
+<tr><th style="width:4%">#</th><th style="width:34%">Task</th><th>Details</th></tr>
+<tr><td>1</td><td><strong>Add sheet textures</strong> (fire, smoke, sparks) to recipes</td><td><code>render.texture</code> gains a few vetted textures, with <code>sheet {tiles, randomFrame | fps}</code>. The adapter maps it to <code>textureSheetAnimation</code> (the engine already has it). This is the step that raises quality the most.</td></tr>
+<tr><td>2</td><td><strong><code>loop</code> + <code>prewarm</code></strong></td><td>Add to the schema, contract and <code>toUnityData.ts</code>. Drop the "plays once" sentence from the contract when a recipe loops. Glow can then use a 1-particle burst repeating every 1 s, as in the original.</td></tr>
+<tr><td>3</td><td><strong>Position and shape fields</strong></td><td><code>shape.offset</code> [x,y,z], per-axis <code>startSize</code> (or height/width ratio), per-axis random velocity, <code>premultiplied</code> blend.</td></tr>
+<tr><td>4</td><td><strong>Knowledge: "continuously burning fire" entry</strong></td><td>Modelled on Real Fire: few large quads (about 1.2 m, 5–8 particles/s, lifetime 0.4–0.7 s, nearly stationary, alpha 0→0.7→0), 1 flickering glow quad, spinning colour-shifting sparks, large 2–4 m very faint smoke emitted above. Keep it fully separate from the explosion knowledge.</td></tr>
+<tr><td>5</td><td><strong>Library description data = layer configuration table</strong></td><td>Each library effect also exports a table like prompt B (read directly from the prefab). It can be used directly as a prompt or as a reference in <code>references/</code>.</td></tr>
+<tr><td>6</td><td>Shader: scrolling noise, distortion, color grading, heat distortion</td><td>Later, once flipbooks exist; heat distortion needs its own render pass. Until then, the contract should tell the model to drop the heat-distortion layer, not draw it as smoke.</td></tr>
+<tr><td>7</td><td>Re-measure after each change</td><td>Add a "continuously burning fire" case with Real Fire as the reference. Run baseline and post-fix with the same <code>--seeds</code> and compare with <code>npm run inspect -- compare</code>. Image comparison is only needed once textures exist.</td></tr>
 </table>
 
-<h2>Giới hạn của báo cáo</h2>
+<h2>Report limitations</h2>
 <ul class="note">
-  <li>Không so ảnh, theo đúng yêu cầu. Preview hiện tại cũng chưa render được Real Fire (shader AllIn1Vfx, texture riêng).</li>
-  <li>Mỗi prompt chạy 1 lần; để chắc hơn nên chạy lặp như baseline.</li>
-  <li>Số của Real Fire đọc từ YAML của prefab và material (Unity, trục Z được xoay −90° thành Y lên). Số của các recipe lấy từ recipe và báo cáo inspector của từng lượt.</li>
-  <li>Xem preview (cần <code>npm run dev</code>): <code>?recipe=playground/s-20261209-110000-rfa1/t01</code>, <code>?recipe=playground/s-20261209-110000-rfb2/t01</code>, <code>?recipe=playground/s-20261209-025615-cd9e/t01</code>.</li>
+  <li>No image comparison, as requested. The current preview also cannot render Real Fire yet (AllIn1Vfx shader, custom textures).</li>
+  <li>Each prompt ran once; for more confidence, run repeats as for the baseline.</li>
+  <li>Real Fire numbers are read from the prefab and material YAML (Unity, Z axis rotated −90° to Y-up). Recipe numbers come from each turn's recipe and inspector report.</li>
+  <li>View the previews (requires <code>npm run dev</code>): <code>?recipe=playground/s-20261209-110000-rfa1/t01</code>, <code>?recipe=playground/s-20261209-110000-rfb2/t01</code>, <code>?recipe=playground/s-20261209-025615-cd9e/t01</code>.</li>
 </ul>
 </main>
 </body>

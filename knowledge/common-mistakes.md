@@ -1,6 +1,6 @@
 ---
 id: common.mistakes
-version: 0.1.1
+version: 0.2.0
 status: draft
 tags: [mistakes, checklist, validation, overdraw, uniform-motion]
 ---
@@ -27,8 +27,10 @@ otherwise.
 | 13 | Request words ignored (palette, "no white", "almost no smoke", style) | re-read the request | Apply the words to every layer | quality.style-consistency |
 | 14 | Fields the format does not have (rings, decals, flipbooks, heat haze, velocity stretch) | anything not in recipe 0.2.0 | Approximate, or leave out | lifecycle.format-limits |
 | 15 | A fire that should keep burning built like an explosion | one-shot layers, tiny fast flames | `loop` + `prewarm`, few large slow flame quads | fire.sustained-vs-explosion |
+| 16 | A coloured core (lime, cyan) that reads white | white share of the core at peak | Fewer overlaps, then opacity 0.5–0.75, then a more saturated tint | color.saturated-core |
+| 17 | One frame's particle positions, or layer order, named as a fault | does the diff hold over several frames or seeds? | Judge shape, timing, value, hue, density; never reorder layers to move particles | compare.random-draws, compare.judge-distributions |
 
 Status:
-- Rows 10–12 and 14 are **engine** facts.
-- Rows 1–9 and 13 are **hypotheses** drawn from baseline reviews and references, not yet tested by a controlled
+- Rows 10–12 and 14 are **engine** facts, and so is the randomness behind row 17.
+- Rows 1–9, 13 and 16 are **hypotheses** drawn from baseline reviews and references, not yet tested by a controlled
   comparison, except row 3 (tested once on the hand-tuned recipe, v3 → v4).

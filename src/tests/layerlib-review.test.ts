@@ -16,11 +16,11 @@ function card(id: string, psId: string, role: string): LayerCard {
 
 test("a fix reaches the copies, keeps the model's role, and can be taken back", () => {
     const cards = [card("a-sparks", "a", "sparks"), card("b-sparks", "b", "sparks")];
-    const changed = applyReview(cards, "a-sparks", { role: "embers", note: " chậm, nhỏ " }, new Date("2026-12-09T00:00:00Z"));
+    const changed = applyReview(cards, "a-sparks", { role: "embers", note: " slow, small " }, new Date("2026-12-09T00:00:00Z"));
     assert.equal(changed.length, 2);
     for (const c of cards) {
         assert.equal(c.tags!.role, "embers");
-        assert.deepEqual(c.review, { role: "embers", by: "person", status: "fixed", modelRole: "sparks", at: "2026-12-09T00:00:00.000Z", note: "chậm, nhỏ" });
+        assert.deepEqual(c.review, { role: "embers", by: "person", status: "fixed", modelRole: "sparks", at: "2026-12-09T00:00:00.000Z", note: "slow, small" });
     }
     applyReview(cards, "b-sparks", { role: "sparks" });
     assert.equal(cards[0].review!.status, "ok", "approving the model's role after a fix");
@@ -33,7 +33,7 @@ test("a fix reaches the copies, keeps the model's role, and can be taken back", 
 
 test("a person's review over the AI's settled role, taken back, restores the AI's", () => {
     const c = card("a-glow", "a", "energy-core");
-    c.review = { role: "glow", by: "ai", status: "fixed", modelRole: "glow", at: "t", note: "quầng mềm" };
+    c.review = { role: "glow", by: "ai", status: "fixed", modelRole: "glow", at: "t", note: "soft halo" };
     c.tags!.role = "glow";
     applyReview([c], "a-glow", { role: "energy-core" });
     assert.equal(c.review!.by, "person");

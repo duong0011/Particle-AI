@@ -44,7 +44,7 @@ export function layerlibApi(): Plugin {
             });
             server.middlewares.use("/layerlib-api/assemble", (req, res) => {
                 if (req.method !== "POST") return void res.writeHead(405).end();
-                if (busy) return void res.writeHead(409, { "content-type": "text/plain; charset=utf-8" }).end("@@error đang lắp một hiệu ứng khác, chờ xong đã\n");
+                if (busy) return void res.writeHead(409, { "content-type": "text/plain; charset=utf-8" }).end("@@error another effect is being assembled, wait until it is done\n");
                 let body = "";
                 req.on("data", (d) => (body += d));
                 req.on("end", () => {
@@ -56,7 +56,7 @@ export function layerlibApi(): Plugin {
                     } catch {
                         // bad body: answered below
                     }
-                    if (!request) return void res.writeHead(400, { "content-type": "text/plain; charset=utf-8" }).end("@@error thiếu yêu cầu\n");
+                    if (!request) return void res.writeHead(400, { "content-type": "text/plain; charset=utf-8" }).end("@@error missing request\n");
                     busy = true;
                     res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
                     const base = `http://${req.headers.host ?? "localhost:5173"}`;
@@ -68,7 +68,7 @@ export function layerlibApi(): Plugin {
                     child.on("close", (code) => {
                         busy = false;
                         const name = newest();
-                        res.end(code === 0 && name && name !== before ? `\n@@done ${name}\n` : `\n@@error lắp không xong (exit ${code})\n`);
+                        res.end(code === 0 && name && name !== before ? `\n@@done ${name}\n` : `\n@@error assembly did not finish (exit ${code})\n`);
                     });
                     // The page went away: stop the run. (Not req "close": that fires once the body is read.)
                     res.on("close", () => {

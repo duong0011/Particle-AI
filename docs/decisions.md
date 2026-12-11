@@ -183,7 +183,7 @@ Knowledge holds craft only, with references cited by library id and no copied co
 
 ## D13. Prompt playground: plan the layers, then edit one layer at a time (2026-12-09)
 
-The preview has a prompt panel for trying the current model by hand (README, "Prompt thử"). Besides one prompt → one
+The preview has a prompt panel for trying the current model by hand (README, "Prompt playground"). Besides one prompt → one
 recipe, it has two steps:
 - **Layer plan**: the model answers with a plan (`schemas/layer-plan.schema.json`: per layer id, role
   primary/secondary/tertiary, purpose, startSec, lifetimeSec, blend, emission, motion, look). The user edits it, and a
@@ -357,14 +357,14 @@ Measured (refscore, playground runs, knowledge + layer guide on, one run each un
 |---|---:|---:|
 | Library description only (A) | 11/40 | 30, 35, 31 /40 (3 runs) |
 | Description + layer table (B) | 26/40 | not rerun |
-| "tạo hiệu ứng ngọn lửa đang cháy" | 11/40 | 40/40 |
+| "create a burning fire effect" | 11/40 | 40/40 |
 
 Limits of this result:
 - Not controlled in the testing-doc sense: one "before" run per prompt, and contract, schema and knowledge changed
   together. The gain is attributed to the whole change, not to one part.
 - The knowledge and the target come from the same reference, and the after-runs are scored against it: a fit to one
   dev reference. A second sustained fire (torch, candle, brazier) is needed as a holdout before calling it general.
-- In A the remaining misses are mostly absolute size: "Ngọn lửa cam **nhỏ**" makes the model scale every layer down
+- In A the remaining misses are mostly absolute size: "A **small** orange flame" makes the model scale every layer down
   (flame ≈ 0.5 m instead of 1.2 m) while keeping the ratios (smoke ≈ 2.6 × flame; reference 3 ×). The target checks
   absolute sizes.
 - No visual review yet: the look with the trial textures has not been judged.
@@ -403,8 +403,8 @@ agent's own report of what it changed is checked only by the file checks and the
 First end-to-end run (session `s-20261210-030152-e7f8`, cartoon fire): a smoke edit (light purple, slower, new swirl
 texture: measured speed 1.65 → 1.16 m/s as drawn) and a flame shader edit (yellow-white rim, red-orange core, time
 flicker and UV warp) both passed the file checks and compiled; every other layer was unchanged (deep-equal). Codex
-review of the stills: 8/10 each; it could not judge the flicker or the slower rise from stills. The first "to gấp
-đôi" follow-up lost the edited smoke to compare, which led to the code guard above. The same run showed an older
+review of the stills: 8/10 each; it could not judge the flicker or the slower rise from stills. The first "twice
+as big" follow-up lost the edited smoke to compare, which led to the code guard above. The same run showed an older
 fault: compare dropped every layer of a role the reference lacks (glow, smoke) even when the blueprint asks for it,
 because code flagged those roles as "extra" and the prompt said to look like the reference. Now a blueprint role is
 not flagged, the prompt says it is asked for, and code keeps a slot compare would empty (`keepThroughCompare`).

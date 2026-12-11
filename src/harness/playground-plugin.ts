@@ -129,11 +129,11 @@ export function playground(): Plugin {
         const named = typeof body.request === "string" && body.request.trim() ? body.request.trim().slice(0, 200) : "";
         const typed =
             kind === "layer-revert"
-                ? `Hoàn tác lớp ${layerKey}`
+                ? `Undo layer ${layerKey}`
                 : kind === "layer-remove"
-                  ? `Xoá lớp ${named || layerKey}`
+                  ? `Remove layer ${named || layerKey}`
                   : add
-                    ? `Thêm lớp ${named || add.layerId}${add.scale !== undefined ? ` ×${add.scale}` : ""}`
+                    ? `Add layer ${named || add.layerId}${add.scale !== undefined ? ` ×${add.scale}` : ""}`
                     : typeof body.request === "string"
                       ? body.request.trim()
                       : "";

@@ -126,7 +126,7 @@ async function run() {
     const errors = checkRecipe(input);
     if (errors.length) {
         // An invalid recipe is never rendered.
-        line(`${recipeName}: recipe không hợp lệ, không render`, "error");
+        line(`${recipeName}: invalid recipe, not rendered`, "error");
         for (const e of errors) {
             line(`  ${e.path || "(root)"}: ${e.message}`, "error");
         }
@@ -228,8 +228,8 @@ async function playLayers(adapter: (typeof renderers)[string], recipe: Assembled
 
     const setLabels = () => {
         document.body.classList.toggle("pg-split", !!focus);
-        labels.total.textContent = `Tổng · ${current.layers.length - hidden.length}/${current.layers.length} lớp${version}`;
-        labels.layer.textContent = focus ? `Riêng · ${focus}${version}` : "";
+        labels.total.textContent = `Whole · ${current.layers.length - hidden.length}/${current.layers.length} layers${version}`;
+        labels.layer.textContent = focus ? `Alone · ${focus}${version}` : "";
     };
 
     async function loadTotal() {
@@ -262,7 +262,7 @@ async function playLayers(adapter: (typeof renderers)[string], recipe: Assembled
         solo?.effect.restart();
     };
 
-    line(`${recipe.name}  ·  ${recipe.layers.length} lớp  ·  đang tải…`);
+    line(`${recipe.name}  ·  ${recipe.layers.length} layers  ·  loading…`);
     setLabels();
     window.dispatchEvent(new Event("resize"));
     await loadTotal();

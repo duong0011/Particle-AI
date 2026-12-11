@@ -26,6 +26,10 @@
               "lifetime": {
                 "type": "number"
               },
+              "duration": {
+                "type": "number",
+                "description": "× the layer's cycle (how long a rate layer emits, a loop's period); 1 = as it is."
+              },
               "speed": {
                 "type": "number"
               },
@@ -67,6 +71,7 @@
             },
             "required": [
               "lifetime",
+              "duration",
               "speed",
               "size",
               "rate",

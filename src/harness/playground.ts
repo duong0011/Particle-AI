@@ -87,11 +87,11 @@ async function assembleTurn(session: string, t: PlaygroundTurn): Promise<number>
     };
     let refMs = 0;
     if (t.refs?.length) {
-        say(`đọc tham chiếu (${t.refs.length})`);
+        say(`reading references (${t.refs.length})`);
         const r = await readReference({ session, request: t.request, refs: t.refs, dir });
         t = { ...t, refNote: r.note };
         refMs = r.ms;
-        say(`tham chiếu: ${r.note.summary}`);
+        say(`reference: ${r.note.summary}`);
     }
     const earlier = earlierTurns(session, t.n);
     const base = t.context.history ? baseOf(earlier, t.baseTurn) : undefined;
@@ -125,7 +125,7 @@ async function assembleTurn(session: string, t: PlaygroundTurn): Promise<number>
             previewName,
             // What the user reads in the chat: the effect, and what the library could not give. Layers and placements
             // stay in assembled.json.
-            notes: [...(t.refNote ? [`Tham chiếu: ${t.refNote.summary}`] : []), ...vibeNotes(r)],
+            notes: [...(t.refNote ? [`Reference: ${t.refNote.summary}`] : []), ...vibeNotes(r)],
         },
     });
     return 0;
@@ -147,7 +147,7 @@ const effectRequests = (earlier: PlaygroundTurn[], upTo: number) =>
 /**
  * layer-edit: one layer of the effect on screen (baseTurn) changed by an agent as asked, the other layers locked.
  * layer-revert: that layer's edit taken back. layer-add: a library layer added after the others (its key goes on the
- * turn, so the turn shows in that layer's chat). layer-remove: that layer taken out, the others' keys kept. Each writes a new effect, so Trước/Sau and later turns work as for assemble.
+ * turn, so the turn shows in that layer's chat). layer-remove: that layer taken out, the others' keys kept. Each writes a new effect, so Before / After and later turns work as for assemble.
  */
 async function layerTurn(session: string, t: PlaygroundTurn): Promise<number> {
     if (!t.layerKey && t.kind !== "layer-add") throw new Error("no layer given");
@@ -173,16 +173,16 @@ async function layerTurn(session: string, t: PlaygroundTurn): Promise<number> {
         recipe = added.recipe;
         t = { ...t, layerKey: added.key };
         const l = recipe.layers.at(-1)!;
-        notes = [`Thêm lớp ${card.tags?.role ?? "?"} · ${card.objectName} (${card.sourceName}): ×${l.scale}, thứ tự vẽ ${l.sortingOrder ?? 0}, đứng ở vị trí gốc của nó.`];
+        notes = [`Add layer ${card.tags?.role ?? "?"} · ${card.objectName} (${card.sourceName}): ×${l.scale}, draw order ${l.sortingOrder ?? 0}, standing at its original position.`];
     } else if (t.kind === "layer-remove") {
         recipe = removeLayer(prev, t.layerKey!);
         const gone = prev.layers[layerKeys(prev.layers).indexOf(t.layerKey!)];
         const card = readCards().find((c) => c.id === gone.layerId);
         const name = card ? `${card.tags?.role ?? "?"} · ${card.objectName} (${card.sourceName})` : t.layerKey;
-        notes = [`Xoá lớp ${name} khỏi hiệu ứng, còn ${recipe.layers.length} lớp. Trước / Sau để so.`];
+        notes = [`Removed layer ${name} from the effect, ${recipe.layers.length} layers left. Before / After to compare.`];
     } else if (t.kind === "layer-revert") {
         recipe = revertLayer(prev, t.layerKey!);
-        notes = [`Lớp ${t.layerKey}: bỏ mọi chỉnh sửa, về lại lớp gốc trong thư viện.`];
+        notes = [`Layer ${t.layerKey}: every edit dropped, back to the original layer in the library.`];
     } else {
         const r = await editLayer({
             session,

@@ -70,7 +70,7 @@ export async function editLayer(o: {
     const schema = (await lib.schema()) as Schema;
 
     // The layer as it is now: its pack from an earlier edit, or cut from the library with its tune.
-    o.say(`lớp ${o.layerKey}: chuẩn bị`);
+    o.say(`layer ${o.layerKey}: preparing`);
     const basePack = placement.edit ? loadPackFile(placement.edit.pack) : packLayer(await lib.bundle(placement.psId), placement, placement.layerId, schema);
     const packDir = placement.edit ? dirname(publicFile(placement.edit.pack)) : "";
     basePack.measure ??= measurePack(basePack, schema);
@@ -109,7 +109,7 @@ export async function editLayer(o: {
         const r = await takeShots({ base: o.previewBase, shots, say: () => {} });
         return { ok: r.every((x) => x.ok), errors: r.filter((x) => !x.ok).map((x) => x.note), files: r.filter((x) => x.ok).map((x) => x.file) };
     };
-    o.say("chụp hiệu ứng hiện tại");
+    o.say("capturing the current effect");
     pictures.push(...(await shoot(o.baseFile, "")).files);
     const refs = o.references?.pictures ?? [];
 
@@ -127,7 +127,7 @@ export async function editLayer(o: {
                           "The reference says WHAT this layer should show, not how to draw it. Take from the part of it the request is about its subject, shape, motion and timing (the rest of the reference is context).",
                           "Then redraw that subject as a particle of this effect, as if the artist of the other layers had drawn it: the effect's style and colours (context.md), the look of the attached effect picture (soft, glowing, painted, …) and this layer's blend.",
                           "Do not copy how the reference is rendered (photo, product shot, flat or 3D render, line art, its lighting, background or colours) unless the user asks for exactly that.",
-                          "Say in your summary (in Vietnamese, like the whole report) what you took from the reference and how you restyled it.",
+                          "Say in your summary (in English, like the whole report) what you took from the reference and how you restyled it.",
                       ].join(" "),
                   ].join("\n")
                 : "",
@@ -147,7 +147,7 @@ export async function editLayer(o: {
     const outDir = join(ROOT, "public/recipes/playground", o.session, "edits", slug(o.layerKey), `t${String(o.n).padStart(2, "0")}`);
     const packUrl = "/" + join("recipes/playground", o.session, "edits", slug(o.layerKey), `t${String(o.n).padStart(2, "0")}`, "layer-pack.json");
     for (let round = 0; round <= FIX_ROUNDS; round++) {
-        o.say(round ? `agent sửa lỗi (vòng ${round})` : "agent đang sửa lớp");
+        o.say(round ? `agent fixing problems (round ${round})` : "agent editing the layer");
         const r = await callAgent({ workspace: ws, prompt: prompt(problems), schema: SCHEMA, images: round ? [] : [...pictures, ...refs], logDir: join(o.dir, round ? `agent-fix${round}` : "agent") });
         if (r.error) throw new Error(`agent: ${r.error}`);
         const answer = r.value as EditReport;
@@ -162,11 +162,11 @@ export async function editLayer(o: {
                 : answer;
         report = done;
 
-        o.say("kiểm tra file");
+        o.say("checking files");
         const read = checkWorkspace(ws);
         if (read.errors.length) {
             problems = read.errors;
-            o.say(`✗ ${problems.length} lỗi: ${problems.slice(0, 2).join("; ")}`);
+            o.say(`✗ ${problems.length} problems: ${problems.slice(0, 2).join("; ")}`);
             continue;
         }
         const pack: LayerPack = { ...read.pack, rev: (placement.edit?.rev ?? 0) + 1 };
@@ -195,11 +195,11 @@ export async function editLayer(o: {
         mkdirSync(dirname(publicFile(o.outFile)), { recursive: true });
         writeFileSync(publicFile(o.outFile), JSON.stringify(recipe, null, 2) + "\n");
 
-        o.say("chụp kết quả (biên dịch shader)");
+        o.say("capturing the result (compiling shaders)");
         const shot = await shoot(o.outFile, "after-");
         if (!shot.ok) {
             problems = shot.errors.map((e) => `in the browser: ${e}`);
-            o.say(`✗ trang báo lỗi: ${problems[0].slice(0, 160)}`);
+            o.say(`✗ page error: ${problems[0].slice(0, 160)}`);
             recipe = null;
             continue;
         }
@@ -209,12 +209,12 @@ export async function editLayer(o: {
     if (!recipe || !report) throw new Error(`the edit still has problems after ${FIX_ROUNDS} fixes: ${problems.join("; ")}`);
     const changes = measureRows(basePack.measure, measured, placement.scale ?? 1);
     const notes = [
-        `Lớp ${o.layerKey}: ${report.summary}`,
-        report.notes ? `Lưu ý: ${report.notes}` : "",
-        report.changed.length ? `File đã đổi: ${report.changed.join(", ")}` : "",
-        ...report.imagePrompts.map((p, i) => `Prompt ảnh ${i + 1}: ${p}`),
-        changes.length ? `Số đo (như vẽ trong hiệu ứng): ${changes.join("; ")}` : "Số đo chuyển động không đổi.",
-        o.previewBase ? "" : "Không có dev server: chưa chụp và chưa biên dịch thử shader trên trang.",
+        `Layer ${o.layerKey}: ${report.summary}`,
+        report.notes ? `Note: ${report.notes}` : "",
+        report.changed.length ? `Files changed: ${report.changed.join(", ")}` : "",
+        ...report.imagePrompts.map((p, i) => `Image prompt ${i + 1}: ${p}`),
+        changes.length ? `Measurements (as drawn in the effect): ${changes.join("; ")}` : "Motion measurements unchanged.",
+        o.previewBase ? "" : "No dev server: no capture, and shaders were not test-compiled in the page.",
     ].filter(Boolean);
     return { recipe, notes, ms: Date.now() - started, model: `${modelLabel(SETTINGS)}, agent` };
 }
