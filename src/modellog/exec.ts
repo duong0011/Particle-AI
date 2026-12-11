@@ -1,6 +1,7 @@
-// Every model call goes through here: runs `codex exec --json`, and logs the call live into .model-log/<id>/ for the
-// model-log dashboard (npm run models): call.json (settings, status, timing, usage), prompt.md, events.jsonl (each
-// Codex event as it arrives, with its time since the start), stderr.log and, at the end, response.txt.
+// Every model call goes through here: runs `codex exec --json` (execCodex) or `claude -p --output-format stream-json`
+// (execModel with bin "claude"), and logs the call live into .model-log/<id>/ for the model-log dashboard (npm run
+// models): call.json (settings, status, timing, usage), prompt.md, events.jsonl (each CLI event as it arrives, with
+// its time since the start), stderr.log and, at the end, response.txt.
 // The caller still writes its own copies (prompt.md, events.jsonl, ...) where it always did.
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -15,7 +16,7 @@ export interface CallRecord {
     label: string;
     /** The process that made the call (the dev server or a harness run). */
     pid: number;
-    /** The `codex` child process, once it has started. */
+    /** The CLI child process (codex or claude), once it has started. */
     codexPid?: number;
     startedAt: string;
     model: string | null;
@@ -42,20 +43,41 @@ function newId(): string {
     return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${p(d.getMilliseconds(), 3)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function execCodex(o: { argv: string[]; prompt: string; cwd: string; timeoutMs: number; logDir: string }): Promise<{ code: number | null; stdout: string; stderr: string; ms: number }> {
+type ExecResult = { code: number | null; stdout: string; stderr: string; ms: number };
+
+export function execCodex(o: { argv: string[]; prompt: string; cwd: string; timeoutMs: number; logDir: string }): Promise<ExecResult> {
+    const effort = flag(o.argv, "-c")?.match(/model_reasoning_effort="?([^"]+)"?/)?.[1] ?? null;
+    return execModel({
+        ...o,
+        bin: "codex",
+        meta: { model: flag(o.argv, "-m"), reasoningEffort: effort, sandbox: flag(o.argv, "-s"), images: o.argv.flatMap((a, i) => (o.argv[i - 1] === "-i" ? [a] : [])) },
+        responseFile: flag(o.argv, "-o"),
+    });
+}
+
+/**
+ * A model CLI (codex or claude) run with the prompt on stdin, logged as execCodex says. meta is what call.json shows;
+ * responseFile, when the CLI writes its answer to a file, is copied to the log as response.txt.
+ */
+export function execModel(o: {
+    bin: "codex" | "claude";
+    argv: string[];
+    prompt: string;
+    cwd: string;
+    timeoutMs: number;
+    logDir: string;
+    meta: Pick<CallRecord, "model" | "reasoningEffort" | "sandbox" | "images">;
+    responseFile?: string | null;
+}): Promise<ExecResult> {
     const id = newId();
     const dir = join(MODEL_LOG, id);
     mkdirSync(dir, { recursive: true });
-    const effort = flag(o.argv, "-c")?.match(/model_reasoning_effort="?([^"]+)"?/)?.[1] ?? null;
     const record: CallRecord = {
         id,
         label: relative(ROOT, resolve(o.logDir)),
         pid: process.pid,
         startedAt: new Date().toISOString(),
-        model: flag(o.argv, "-m"),
-        reasoningEffort: effort,
-        sandbox: flag(o.argv, "-s"),
-        images: o.argv.flatMap((a, i) => (o.argv[i - 1] === "-i" ? [a] : [])),
+        ...o.meta,
         promptChars: o.prompt.length,
         argv: o.argv,
         status: "running",
@@ -67,7 +89,7 @@ export function execCodex(o: { argv: string[]; prompt: string; cwd: string; time
 
     return new Promise((done, failed) => {
         const started = Date.now();
-        const child = spawn("codex", o.argv, { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"] });
+        const child = spawn(o.bin, o.argv, { cwd: o.cwd, stdio: ["pipe", "pipe", "pipe"] });
         if (child.pid != null) {
             record.codexPid = child.pid;
             save();
@@ -89,7 +111,9 @@ export function execCodex(o: { argv: string[]; prompt: string; cwd: string; time
                     } catch {
                         e = { type: "raw", text: l };
                     }
-                    if ((e as { type?: string }).type === "turn.completed") record.usage = (e as { usage?: unknown }).usage;
+                    // Codex reports usage on turn.completed, Claude on its final result event.
+                    const type = (e as { type?: string }).type;
+                    if (type === "turn.completed" || type === "result") record.usage = (e as { usage?: unknown }).usage;
                     return JSON.stringify({ t, e }) + "\n";
                 })
                 .join("");
@@ -118,7 +142,7 @@ export function execCodex(o: { argv: string[]; prompt: string; cwd: string; time
             clearTimeout(timer);
             if (partial) logLines(partial);
             const ms = Date.now() - started;
-            const out = flag(o.argv, "-o");
+            const out = o.responseFile;
             if (out && existsSync(out)) writeFileSync(join(dir, "response.txt"), readFileSync(out));
             Object.assign(record, { status: timedOut ? "timeout" : code === 0 ? "done" : "failed", finishedAt: new Date().toISOString(), ms, exitCode: code });
             save();
