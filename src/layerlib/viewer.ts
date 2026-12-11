@@ -39,6 +39,9 @@ const params = new URLSearchParams(location.search);
 const stillAt = params.get("t");
 const seed = Number(params.get("seed") ?? 7);
 const still = stillAt !== null;
+// A fixed camera, "radius,x,y,z" (radius and target as a still reports them), so pictures of different layers of one
+// effect line up pixel for pixel (light.ts); without it the camera fits what is shown.
+const fixedCam = params.get("cam")?.split(",").map(Number);
 if (still) document.body.classList.add("still");
 
 const state: { ready: boolean; errors: string[]; still?: unknown; effect?: UnityEffect; report?: unknown } = { ready: false, errors: [] };
@@ -135,7 +138,10 @@ async function show(bundle: LunaBundle, label: string, measured: Box | null) {
         effect.restart();
         const steps = Math.max(0, Math.round(t * 60));
         for (let k = 0; k < steps; k++) scene.render();
-        fit(measured ?? boxOfPoints(effect.positions()));
+        if (fixedCam?.length === 4 && fixedCam.every(Number.isFinite)) {
+            camera.radius = fixedCam[0];
+            camera.target = new Vector3(fixedCam[1], fixedCam[2], fixedCam[3]);
+        } else fit(measured ?? boxOfPoints(effect.positions()));
         effect.step(0, 0);
         scene.render();
         // Shaders compile in the background: wait for them (or their error) before the frame counts.

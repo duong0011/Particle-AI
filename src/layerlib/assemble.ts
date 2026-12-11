@@ -21,6 +21,7 @@ import { emitMode, roleKnowledge, type Role } from "./roles";
 import { TUNE_LIMITS, checkTune, type Tune } from "./tune";
 import { hexToRgb, layerColour, recolourTo, shownColour } from "./colour";
 import { visibleMeasure } from "./visible";
+import { WHITE_LIMIT, calmStep, pictureWhite, wantsWhite } from "./light";
 import { byRole, compare, layoutFlags, mainFlames, placeLayers, makeBlueprint, numbers, resultLines, slotFlags, type Blueprint, type CompareAnswer, type CompareLayer, type Measured, type RoleRow } from "./expect";
 import type { AssembledRecipe, LayerCard } from "./types";
 
@@ -136,7 +137,8 @@ is only what a layer shows before that step. Nor does a source's name: read shap
    fill energy-core.
 2. Every other slot: compare that slot's candidates in "Library by role" across all sources and take the one whose
    shape, motion and size best match the slot's look and job, in a style that sits with the main flame. A layer of
-   the main flame's own source is one candidate among the others, never the default. A layer of a close role may
+   the main flame's own source is one candidate among the others, never the default (except its glow when the main
+   flame has a back sprite and front tongues, two energy-core layers: code then keeps that glow). A layer of a close role may
    serve a slot when it matches its look better (glints or embers for sparks). Each layer's why says what it adds
    and why this one over the other candidates.
 3. Scales. The main flame's layers share one scale, chosen so the flame is about the blueprint's heightM tall
@@ -356,6 +358,8 @@ export interface CompareResult {
     /** The main flame's source: its layers share one scale. Not an expectation: the blueprint is. */
     mainFlame: { psId: string; name: string };
     verdict: "close" | "off";
+    /** Share of lit pixels near white (light.ts) before and after calming the core, and the steps it took. */
+    white?: { before: number; after: number | null; steps: number };
     /** How many compare calls it took (COMPARE_ROUNDS at most); verdict and pictures are the last one's. */
     rounds: number;
     before: string[];
@@ -406,6 +410,33 @@ export function shareSourceTune(layers: { layerId: string; tune?: Tune; edit?: u
             notes.push(`${l.layerId} theo ${lead.layerId} (cùng nguồn, cùng vai): ${changed.join(", ")}`);
         }
     }
+    return notes;
+}
+
+/**
+ * A main flame made of a back sprite and tongues (two or more energy-core layers of one source, Blue Fire's
+ * BackgroundFire and Parent) keeps its source's own glow: that glow (1.0 m wide, −0.16 to 0.90 m) covers the sprite
+ * and the tongues' foot and joins them. Picked with another source's glow, 5 of the 6 such fires a Codex review
+ * scored read as "a blob plus separate tongues" (CORE-SPLIT), against 1 of the 10 other fires. Every glow of another
+ * source is replaced by the source's own glow (its tune dropped; it takes the main flame's scale and recolour); a glow is added
+ * when the blueprint asks for one and none was picked. Returns a note per change.
+ */
+export function keepOwnGlow(layers: { slot: string; layerId: string; scale: number; why: string; tune?: Tune }[], cards: LayerCard[], mainPs: string, wantsGlow: boolean): string[] {
+    const card = (id: string) => cards.find((c) => c.id === id);
+    const cores = layers.filter((l) => card(l.layerId)?.psId === mainPs && card(l.layerId)?.tags?.role === "energy-core");
+    if (cores.length < 2) return [];
+    const own = cards.find((c) => c.psId === mainPs && c.drawable && c.tags?.role === "glow");
+    if (!own) return [];
+    const glows = layers.filter((l) => l.slot === "glow" || card(l.layerId)?.tags?.role === "glow");
+    if (glows.some((l) => l.layerId === own.id)) return [];
+    if (!glows.length && !wantsGlow) return [];
+    const why = `the main flame's own glow: it joins the flame's back sprite and its tongues`;
+    const notes = glows.length ? [`glow ${glows.map((l) => l.layerId).join(", ")} → ${own.id} (glow riêng của ngọn lửa chính, nối hai lớp lõi)`] : [`thêm ${own.id} (glow riêng của ngọn lửa chính, nối hai lớp lõi)`];
+    for (const g of glows) layers.splice(layers.indexOf(g), 1);
+    // Made in the flame's colours, it takes the flame's recolour (hue, saturation) when there is one already.
+    const lead = cores[0].tune;
+    const tune: Tune | undefined = lead && (lead.hue !== undefined || lead.saturation !== undefined) ? { ...(lead.hue !== undefined ? { hue: lead.hue } : {}), ...(lead.saturation !== undefined ? { saturation: lead.saturation } : {}) } : undefined;
+    layers.push({ slot: "glow", layerId: own.id, scale: cores[0].scale, why, ...(tune ? { tune } : {}) });
     return notes;
 }
 
@@ -462,6 +493,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
     const mainPs = card(mainOf().layerId).psId;
     const mainFlame = { psId: mainPs, name: card(mainOf().layerId).sourceName };
     const unify = (step: string) => {
+        problems.push(...keepOwnGlow(answer.layers, cards, mainPs, blueprint.slots.some((x) => x.role === "glow")).map((n) => `${step}: ${n}`));
         const scale = mainOf().scale;
         const off = answer.layers.filter((l) => card(l.layerId).psId === mainPs && Math.abs(l.scale - scale) > 1e-3);
         for (const l of off) l.scale = scale;
@@ -620,6 +652,32 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
         if (!flagsOf(byRole(m.measured)).length) break;
         if (round < COMPARE_ROUNDS) say(`vẫn còn lỗi bố cục, kiểm tra lại (vòng ${round + 1}) …`);
     }
+    // A blown-out core (light.ts): pictured, and calmed in steps while its white share is over the limit, unless the
+    // request asks for white.
+    let white: CompareResult["white"];
+    if (o.base && !wantsWhite(o.request, blueprint.colors ?? [])) {
+        const flame = mainOf();
+        const flameHex = shownColour(layerColour(flame.layerId), flame.tune) ?? null;
+        const shoot = (k: number) => pictureWhite({ base: o.base!, result: { name: answer.name, request: o.request, summary: answer.summary, layers: placed.layers }, dir: join(runDir, `light-${k}`), times: [1.5, 2.3], say });
+        let p = await shoot(0);
+        const before = p?.share;
+        let step = 0;
+        while (p && p.share > WHITE_LIMIT && step < 3) {
+            step++;
+            if (step === 1) say(`lõi trắng ${Math.round(p.share * 100)}% vùng sáng, làm dịu …`);
+            const lit = placed.layers.filter((l) => !l.edit).map((l) => ({ layerId: l.layerId, role: card(l.layerId).tags!.role, blend: card(l.layerId).blend, tune: l.tune }));
+            const { tunes, notes } = calmStep(lit, step, flameHex);
+            for (const l of answer.layers) {
+                const t = tunes.get(l.layerId);
+                if (t) l.tune = t;
+            }
+            placed = toLayers(answer.layers, cards);
+            placed.layers = withEdits(placed.layers);
+            problems.push(`lõi trắng ${Math.round(p.share * 100)}% (bước ${step}): ${notes.join("; ")}`);
+            p = await shoot(step);
+        }
+        if (before !== undefined) white = { before: Math.round(before * 1000) / 1000, after: p ? Math.round(p.share * 1000) / 1000 : null, steps: step };
+    }
     const got = byRole(m.measured);
     const last = rounds[rounds.length - 1];
     const compared: CompareResult = {
@@ -633,6 +691,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
         after: resultLines(got),
         flagsAfter: flagsOf(got).map((d) => `${d.role}: ${d.what}`),
         pictures: last.pictures,
+        white,
     };
     const final = { name: answer.name, summary: answer.summary, missing: answer.missing };
     return { answer: final, ms, blueprint, compared, tuneNote, tuned: m.tuned, layers: placed.layers, problems: [...problems, ...placed.problems] };

@@ -112,7 +112,13 @@ removed): a request becomes a playground turn of kind `assemble` (`src/harness/p
    a glow off the flame's width or with its middle outside 0.1–0.5 H; embers starting outside −0.1–0.4 H or not rising
    past 1 H; set on 16 fires a Codex review scored). Code also places glow, smoke, embers and sparks that are off
    (`placeLayers`: glow's middle to 0.25 H at about 1 W, smoke from 0.7 H within 1.3 W and 1.5 H, embers from the
-   foot), after tune and after each compare: on those 16 fires the compare model left 9 with layout flags. With a
+   foot), after tune and after each compare: on those 16 fires the compare model left 9 with layout flags. After compare, with a dev
+   server, code pictures the result and measures its white share (`src/layerlib/light.ts`: lit pixels near white;
+   over 10 % matched 7 of the 8 cores a Codex review called blown out): while over, unless the request asks for white,
+   it dims the additive glow, then dims the core a little and tints it toward the flame's colour (a recolour cannot
+   colour a texture's white-hot centre; a tint can), up to three steps, each pictured again. A main flame of a back
+   sprite and front tongues (two energy-core layers of one source, Blue Fire) keeps its source's own glow
+   (`keepOwnGlow`), which joins the two; with another effect's glow 5 of 6 such fires read as split. With a
    dev server the result is pictured (`layerlib.html?file=`, under `public/layerlib/runs/vibe-*`). The model gets the
    picture, the numbers and the flags (every code flag is a fault to fix), names each fault against the blueprint
    (look, each slot's look, proportions, place, colour, one style) with its cause and fix, and answers the revised

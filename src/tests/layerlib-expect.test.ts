@@ -1,6 +1,7 @@
 // expect.ts: per-role numbers and the result's flags against the blueprint; assemble.ts holdLook (a picked layer
 // keeps its look) and keepThroughCompare (what compare may not take away).
 import assert from "node:assert/strict";
+import type { LayerCard } from "../layerlib/types";
 import { test } from "node:test";
 import { deflateSync } from "node:zlib";
 import { cleanTune, echoesLibraryColour, holdLook, keepThroughCompare } from "../layerlib/assemble";
@@ -219,4 +220,38 @@ test("code places a glow under the foot, smoke over the body and embers below th
     assert.deepEqual(layoutFlags(byRole(list)), []);
     // The main flame's own layers and kept ones are not moved.
     assert.deepEqual(placeLayers(list, new Set(["g", "s", "e"])), []);
+});
+
+test("calming a blown-out core: glow dims first, then the core dims and is tinted toward the flame's colour", async () => {
+    const { calmStep, wantsWhite } = await import("../layerlib/light");
+    const layers = [
+        { layerId: "core", role: "energy-core", blend: "additive", tune: { brightness: 1.2 } },
+        { layerId: "glow", role: "glow", blend: "additive" },
+        { layerId: "smoke", role: "smoke", blend: "alpha" },
+    ];
+    const one = calmStep(layers, 1, "#ff8000");
+    assert.deepEqual([...one.tunes.keys()], ["glow"]);
+    assert.equal(one.tunes.get("glow")!.brightness, 0.75);
+    const two = calmStep(layers, 2, "#ff8000");
+    assert.deepEqual(two.tunes.get("core"), { brightness: 1.02, tint: [1, 0.826, 0.65] });
+    assert.ok(!two.tunes.has("smoke"));
+    assert.ok(wantsWhite("lửa trắng tinh", []) && wantsWhite("", ["white-hot core"]) && !wantsWhite("lửa cam", ["orange"]));
+});
+
+test("a two-layer main flame keeps its source's own glow; a one-layer flame keeps the glow it was given", async () => {
+    const { keepOwnGlow } = await import("../layerlib/assemble");
+    const c = (id: string, psId: string, role: string) => ({ id, psId, drawable: true, tags: { role } }) as unknown as LayerCard;
+    const cards = [c("bf-back", "bf", "energy-core"), c("bf-tongues", "bf", "energy-core"), c("bf-glow", "bf", "glow"), c("x-glow", "x", "glow"), c("y-core", "y", "energy-core")];
+    const layers = [
+        { slot: "energy-core", layerId: "bf-tongues", scale: 1.2, why: "", tune: { hue: 40, saturation: 1.2, speed: 0.8 } },
+        { slot: "energy-core", layerId: "bf-back", scale: 1.2, why: "" },
+        { slot: "glow", layerId: "x-glow", scale: 0.6, why: "", tune: { brightness: 1.2 } },
+    ];
+    assert.equal(keepOwnGlow(layers, cards, "bf", true).length, 1);
+    assert.deepEqual(layers.map((l) => l.layerId), ["bf-tongues", "bf-back", "bf-glow"]);
+    assert.equal(layers[2].scale, 1.2);
+    assert.deepEqual(layers[2].tune, { hue: 40, saturation: 1.2 });
+    assert.deepEqual(keepOwnGlow(layers, cards, "bf", true), []);
+    const one = [{ slot: "energy-core", layerId: "y-core", scale: 1, why: "" }, { slot: "glow", layerId: "x-glow", scale: 1, why: "" }];
+    assert.deepEqual(keepOwnGlow(one, cards, "y", true), []);
 });
