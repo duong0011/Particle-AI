@@ -25,6 +25,7 @@ import { composeLayers, cutLayer, layerKeys } from "./layers";
 import { assembledParts, placedBox, texturesFor } from "./play";
 import { tuneText } from "./tune";
 import { Library } from "./library";
+import { visibleMeasure } from "./visible-measure";
 import { ROLES, type AssembledRecipe, type LayerCard, type LunaBundle } from "./types";
 
 const PROXY = "/pp";
@@ -406,7 +407,7 @@ async function main() {
         const box = placedBox(
             parts.map(({ placement: l, pack }) => {
                 const card = cards.find((c) => c.psId === l.psId && c.objectId === l.objectId);
-                return { measure: pack ? pack.measure : card?.drawable ? card.measure : undefined, scale: l.scale, offset: l.offset };
+                return { measure: pack ? pack.measure : card?.drawable ? visibleMeasure(card.measure, card) : undefined, scale: l.scale, offset: l.offset };
             })
         );
         await show(bundle, `${a.name}: "${a.request}"\n${a.summary}\n` + layers.map((l) => `· ${l.layerId}${l.edit ? ` (đã sửa r${l.edit.rev})` : ""} ×${l.scale ?? 1}${l.tune && !l.edit ? ` (${tuneText(l.tune)})` : ""}: ${l.why}`).join("\n") +

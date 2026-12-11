@@ -54,7 +54,7 @@ test("compare may not drop an edited layer or empty a blueprint slot; other drop
         { psId: "b", objectId: "3", layerId: "glow", why: "", scale: 0.5, tune: { size: 0.7 } },
         { psId: "c", objectId: "4", layerId: "spark", why: "", scale: 1 },
     ];
-    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "" };
+    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" as const };
     const revised = [{ layerId: "core", scale: 2, offsetY: 0, tune: neutral, why: "" }];
     const slots = ["energy-core", "smoke", "glow"].map((role) => ({ role, job: "" }));
     const notes = keepThroughCompare(before, revised, slots, (id) => roles[id]);
@@ -71,7 +71,7 @@ test("compare swapping an edited layer: the edited one comes back and the stand-
         { psId: "a", objectId: "1", layerId: "core", why: "" },
         { psId: "b", objectId: "2", layerId: "mine", why: "", edit: { rev: 1, pack: "/p.json", summary: "tím", history: [] } },
     ];
-    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "" };
+    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" as const };
     const revised = [{ layerId: "core", scale: 1, offsetY: 0, tune: neutral, why: "" }, { layerId: "grey", scale: 2, offsetY: 0, tune: neutral, why: "" }];
     const notes = keepThroughCompare(before, revised, [{ role: "smoke", job: "" }], (id) => roles[id]);
     assert.deepEqual(revised.map((r) => r.layerId), ["core", "mine"]);
@@ -89,7 +89,7 @@ test("recolour: code works out the hue shift from the colour the layer shows; gr
     assert.deepEqual(recolourTo({ hex: "#808080", hue: 0, saturation: 0.05 }, "#3366ff").tune, { tint: [0.2, 0.4, 1] });
     assert.ok(recolourTo(gold, "pink").problems.length);
     // "" keeps the recolour the layer already had.
-    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "" };
+    const neutral = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1] as [number, number, number], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" as const };
     assert.deepEqual(cleanTune(neutral, "no-such-layer", { hue: -76, saturation: 0.84 }).tune, { hue: -76, saturation: 0.84 });
     assert.equal(cleanTune(neutral, "no-such-layer").tune, undefined);
     // A recolorTo that is no colour keeps the recolour too.

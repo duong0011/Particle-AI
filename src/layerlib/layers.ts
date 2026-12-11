@@ -327,3 +327,14 @@ export function composeLayers(name: string, parts: { src?: LunaBundle; pack?: La
     out.patch = { ...out.patch, extra: extras.join("\n"), freeform: [...freeform].join("\n") };
     return out;
 }
+
+/**
+ * The layers of a composed effect (composeLayers) that loop, by their path (L<i>-<layerId>): as the engine reads the
+ * bundle, so what the preview plays. An effect with one never finishes (every system dead), and the preview replays a
+ * finished effect only: a one-shot with a looping layer bursts once on load and is never seen again.
+ */
+export function loopingLayers(bundle: LunaBundle, schema: unknown): string[] {
+    return (lunaBundleSystems(bundle, schema) as { object: LunaObject; data: { main: { loop: boolean } } }[])
+        .filter((s) => s.data.main.loop)
+        .map((s) => s.object.particleSystem?.path ?? s.object.name);
+}

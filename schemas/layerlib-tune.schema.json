@@ -54,6 +54,15 @@
               "recolorTo": {
                 "type": "string",
                 "description": "The colour the layer should show, #RRGGBB; code recolours what its shader draws (texture included) from the colour it shows now. \"\" keeps its colour."
+              },
+              "loop": {
+                "type": "string",
+                "enum": [
+                  "keep",
+                  "once",
+                  "loop"
+                ],
+                "description": "The layer's cycle: keep = as it is now; once = one cycle, then it ends (a one-shot); loop = repeats its cycle (a sustained effect)."
               }
             },
             "required": [
@@ -65,7 +74,8 @@
               "opacity",
               "tint",
               "brightness",
-              "recolorTo"
+              "recolorTo",
+              "loop"
             ]
           },
           "why": {

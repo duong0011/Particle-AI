@@ -29,12 +29,17 @@ export interface Tune {
     saturation?: number;
     /** Recolour: × brightness of what the layer draws. */
     brightness?: number;
+    /**
+     * Whether the layer repeats its cycle (main.loop): false plays one cycle and ends (prewarm off too: a rate layer
+     * emits for its duration, a burst fires once), true repeats it. Missing: as the layer is in its source.
+     */
+    loop?: boolean;
 }
 
 /** The fields that recolour the layer's shader output rather than its particle system. */
 export const RECOLOUR_KEYS = ["hue", "saturation", "brightness"] as const;
 
-export const TUNE_LIMITS: Record<Exclude<keyof Tune, "tint">, [number, number]> & { tint: [number, number] } = {
+export const TUNE_LIMITS: Record<Exclude<keyof Tune, "tint" | "loop">, [number, number]> & { tint: [number, number] } = {
     lifetime: [0.25, 4],
     speed: [0, 4],
     size: [0.25, 4],
@@ -58,6 +63,10 @@ type Dto = unknown[];
 export function checkTune(t: Tune): string[] {
     const out: string[] = [];
     for (const [k, v] of Object.entries(t) as [keyof Tune, unknown][]) {
+        if (k === "loop") {
+            if (typeof v !== "boolean") out.push(`loop: ${v} is not true or false`);
+            continue;
+        }
         const [lo, hi] = TUNE_LIMITS[k] ?? [NaN, NaN];
         if (Number.isNaN(lo)) out.push(`${k}: unknown`);
         else if (k === "tint") {
@@ -146,6 +155,11 @@ export function tuneDto(schema: Schema, dto: Dto, t: Tune): Dto {
         else throw new Error("tune: the layer has no gravityModifier to shift");
     }
     if (t.tint || t.opacity !== undefined) scaleGradient(schema, main[mm("startColor")] as Dto, t.tint ?? [1, 1, 1], t.opacity ?? 1);
+    if (t.loop !== undefined) {
+        main[mm("loop")] = t.loop;
+        // Prewarm runs a loop before the first frame: one cycle has nothing to run ahead of.
+        if (!t.loop) main[mm("prewarm")] = false;
+    }
     return d;
 }
 
@@ -163,6 +177,7 @@ export function tuneText(t: Tune): string {
     if (t.hue) parts.push(`hue ${t.hue > 0 ? "+" : ""}${Math.round(t.hue)}°`);
     x("saturation", t.saturation);
     x("brightness", t.brightness);
+    if (t.loop !== undefined) parts.push(t.loop ? "loop" : "one cycle");
     return parts.join(", ");
 }
 

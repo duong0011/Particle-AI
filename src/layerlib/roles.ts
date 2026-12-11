@@ -56,11 +56,11 @@ export function roleKnowledge(root: string): Map<Role, string> {
 }
 
 /** How a layer emits, from the measured emission: continuous (rate), bursts, or both; and whether it loops. */
-export function emitMode(c: LayerCard): string {
+export function emitMode(c: LayerCard, loop = c.measure.loop): string {
     const rate = /rate (?!0\/)/.test(c.emission);
     const burst = /burst/.test(c.emission);
     const how = rate && burst ? "rate + burst" : rate ? "rate" : burst ? "burst" : "none";
-    return `${how}${c.measure.loop ? ", loop" : ""}`;
+    return `${how}${loop ? ", loop" : ""}`;
 }
 
 /**

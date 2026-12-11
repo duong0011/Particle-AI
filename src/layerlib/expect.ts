@@ -540,6 +540,8 @@ ${o.layers.some((l) => l.edited) ? `   A layer marked edited (${o.layers.filter(
    that renews one quad each cycle keeps them at 1, or it blinks; every
    value; 1, 0, [1, 1, 1] and "" mean as it is; lifetime ${lim("lifetime")}, speed ${lim("speed")}, size ${lim("size")}, rate
    ${lim("rate")}, gravityUp ${lim("gravityUp")}, opacity ${lim("opacity")}, tint ${lim("tint")} each, held within ×0.5–2 by code;
+   loop: keep (the cycle it has now: emitMode), once (one cycle, then it ends) or loop (repeats); the preview replays
+   an effect only once every layer has ended;
    recolorTo: the colour the layer should show as #RRGGBB (code turns it there from colorNow, the colour it shows in
    the library, texture included); colorShown is the colour it shows in the result now, after its recolour; "" keeps
    that colour: answer "" for every layer whose colour is not a fault, never colorNow back; brightness ${lim("brightness")}), why
@@ -565,6 +567,8 @@ export interface CompareLayer {
     /** Vertical move of the scaled layer (m). */
     offsetY: number;
     tune: Tune;
+    /** How it emits and whether it loops now, its tune's loop included (roles.ts emitMode; not for an edited layer). */
+    emitMode?: string;
     /** The colour the layer shows in the library, before any recolour (colour.ts; not for an edited layer). */
     colorNow?: string;
     /** The colour it shows in the result, after its recolour (colour.ts shownColour; not for an edited layer). */
@@ -586,6 +590,8 @@ export async function compare(o: {
     result: AssembledRecipe;
     layers: CompareLayer[];
     got: RoleRow[];
+    /** Flags code found beyond slots and layout (a one-shot that never ends: assemble.ts endlessLayers). */
+    extraFlags?: Difference[];
     cards: LayerCard[];
     base?: string;
     runDir: string;
@@ -593,7 +599,7 @@ export async function compare(o: {
     say: (s: string) => void;
 }): Promise<{ answer: CompareAnswer; table: string[]; flags: Difference[]; pictures: string[] | null; ms: number }> {
     const table = resultLines(o.got);
-    const flags = [...slotFlags(o.bp, o.layers), ...layoutFlags(o.got)];
+    const flags = [...slotFlags(o.bp, o.layers), ...layoutFlags(o.got), ...(o.extraFlags ?? [])];
     const main = o.cards.find((c) => c.id === (o.layers.find((l) => l.slot === "energy-core") ?? o.layers[0]).layerId);
     const t = main ? shotTime(main.measure) : 1.5;
     let pics: string[] | null = null;

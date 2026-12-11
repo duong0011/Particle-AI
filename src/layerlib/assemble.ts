@@ -16,7 +16,7 @@ import { shotTime, takeShots } from "./shots";
 import { Library } from "./library";
 import { measurePack, measureTuned, readCards } from "./split";
 import { loadPackFile } from "./edit-turn";
-import { slug } from "./layers";
+import { composeLayers, loopingLayers, slug } from "./layers";
 import { emitMode, relaysCycle, roleKnowledge, type Role } from "./roles";
 import { TUNE_LIMITS, checkTune, type Tune } from "./tune";
 import { hexToRgb, layerColour, recolourTo, shownColour } from "./colour";
@@ -92,9 +92,13 @@ const TUNE_SCHEMA = "schemas/layerlib-tune.schema.json";
  * should show (recolorTo, "" keeps it) with a brightness; code works out the recolour (colour.ts recolourTo).
  * hue / saturation ride along only when code passes a layer's earlier recolour back (keepThroughCompare).
  */
-export type TuneAnswer = Required<Omit<Tune, "hue" | "saturation">> & { recolorTo: string } & Pick<Tune, "hue" | "saturation">;
+/** A tune's loop as the model answers it (keep when the tune leaves the layer's cycle as it is). */
+export const loopAnswer = (t: Tune | undefined): LoopAnswer => (t?.loop === undefined ? "keep" : t.loop ? "loop" : "once");
+/** A layer's cycle as the model answers it: keep (as it is), once (one cycle, then it ends), loop (repeats). */
+export type LoopAnswer = "keep" | "once" | "loop";
+export type TuneAnswer = Required<Omit<Tune, "hue" | "saturation" | "loop">> & { recolorTo: string; loop: LoopAnswer } & Pick<Tune, "hue" | "saturation">;
 /** A tune that changes nothing (what compare answers for a layer taken as it is). */
-const NEUTRAL_TUNE: TuneAnswer = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1], gravityUp: 0, brightness: 1, recolorTo: "" };
+const NEUTRAL_TUNE: TuneAnswer = { lifetime: 1, speed: 1, size: 1, rate: 1, opacity: 1, tint: [1, 1, 1], gravityUp: 0, brightness: 1, recolorTo: "", loop: "keep" };
 
 
 /** Sizes of a layer, in metres at scale 1: what is drawn (bounds) and one particle. */
@@ -218,7 +222,7 @@ function tunePrompt(request: string, picked: Picked[], cards: LayerCard[], bp: B
             ...(slot ? { slotJob: slot.job, slotLook: slot.look ?? "" } : {}),
             role: c.tags!.role,
             source: c.sourceName,
-            emitMode: relaysCycle(c) ? `${emitMode(c)}, relay: one quad born as the last dies, each cycle` : emitMode(c),
+            emitMode: relaysCycle(c) ? `${emitMode(c, l.tune?.loop)}, relay: one quad born as the last dies, each cycle` : emitMode(c, l.tune?.loop),
             blend: c.blend,
             colors: c.tags!.colors,
             colorNow: layerColour(c.id)?.hex ?? "unknown",
@@ -275,7 +279,7 @@ ${roles.map((r) => `### ${r}\n\n${knowledge.get(r) ?? ""}`).join("\n\n")}
    other value makes it blink off or pulse; tune its size, opacity, brightness and colour.
 2. Tune only what the request or a slot's look asks that the layer does not already do ("thicker smoke", "slower
    embers"…), or what keeps a layer from sitting with the others. A layer that already does its slot's job stays as
-   it is: every value 1, gravityUp 0, tint [1, 1, 1]. Tune multiplies the layer's own values:
+   it is: every value 1, gravityUp 0, tint [1, 1, 1], loop keep. Tune multiplies the layer's own values:
    - lifetime ${lim("lifetime")} (× particle life; alive grows with it)
    - speed ${lim("speed")} (× start speed; travel ≈ speed × life)
    - size ${lim("size")} (× particle size; the emitter's area stays: use scale for the whole layer)
@@ -283,6 +287,11 @@ ${roles.map((r) => `### ${r}\n\n${knowledge.get(r) ?? ""}`).join("\n\n")}
    - gravityUp ${lim("gravityUp")} m/s² (added upward pull: + rises, − falls)
    - opacity ${lim("opacity")} (× particle opacity)
    - tint [r, g, b] each ${lim("tint")} (× particle colour: it filters; it cannot turn an orange texture blue)
+   - loop: keep, once or loop (the layer's cycle; emitMode says whether it loops now). once plays one cycle and ends
+     (a burst fires once; a rate layer emits for its duration, then its particles live out); loop repeats the cycle;
+     keep leaves it as it is. How the effect plays out over time is yours to decide from the blueprint's kind and the
+     request. The preview replays an effect only once every layer has ended, so one looping layer in an effect that
+     should end keeps it from ever replaying: its burst is seen once, on load.
    Steps stay between 0.5 and 2 (code holds them there): a layer was picked for its look, and scale is what fits it.
 3. Recolour. Layers were picked for kind, shape and style, not colour. The effect's colours: ${colors.join(", ") || "the natural ones for the effect"}.
    colorNow is the colour each layer shows now (measured from its picture: texture, material and particle colour
@@ -294,7 +303,7 @@ ${roles.map((r) => `### ${r}\n\n${knowledge.get(r) ?? ""}`).join("\n\n")}
    ${lim("brightness")} (× brightness of what it draws; 1 as it is).
 
 Answer every layer (same layerIds, same order) with scale, offsetY, tune (every value: recolorTo, brightness and the
-seven above) and why: in English, what you changed and which words of the request, slot look or knowledge entry it
+eight above) and why: in English, what you changed and which words of the request, slot look or knowledge entry it
 follows ("" if nothing changed). note: in English, one or two sentences on what changed in the whole effect ("" if
 nothing).
 `;
@@ -315,6 +324,9 @@ export function cleanTune(t: TuneAnswer, layerId: string, kept?: Tune): { tune?:
     for (const k of ["lifetime", "speed", "size", "rate", "opacity", "brightness"] as const) if (t[k] !== undefined && Math.abs(t[k] - 1) > 1e-3) out[k] = t[k];
     if (Math.abs(t.gravityUp) > 1e-3) out.gravityUp = t.gravityUp;
     if (t.tint.some((v) => Math.abs(v - 1) > 1e-3)) out.tint = t.tint as [number, number, number];
+    // keep (or an answer without loop) keeps the cycle the layer has now, an earlier answer's included.
+    const loop = t.loop === "once" ? false : t.loop === "loop" ? true : kept?.loop;
+    if (loop !== undefined) out.loop = loop;
     // A recolorTo that is the layer's own library colour, on a layer already recoloured, is the model copying colorNow
     // back: it means "as it is", not "undo the recolour" (compare did that to a purple fire's flame, turning it blue).
     const echo = echoesLibraryColour(t.recolorTo, layerColour(layerId)?.hex, kept);
@@ -491,6 +503,9 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
     const bp = await makeBlueprint({ request: o.request, previous: o.previous && { requests: o.previous.requests, blueprint: o.previous.blueprint }, dir: o.dir });
     ms += bp.ms;
     const blueprint = bp.blueprint;
+    // A one-shot must end: a layer that still loops (most embers and smoke of the library come from burning fires) keeps
+    // it from ever finishing. The model decides per layer (tune loop); code flags what still loops (endlessLayers).
+    const oneShot = blueprint.kind === "one-shot";
 
     say("chọn lớp …");
     const pick = await callModel({ prompt: pickPrompt(o.request, cards, blueprint, o.previous), schema: SCHEMA, dir: join(o.dir, "pick"), model: VIBE_MODEL });
@@ -575,14 +590,16 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
             }
             const m = l.tune ? measureTuned(await lib.bundle(c.psId), schema, c.objectId, l.tune) : c.measure;
             if (l.tune) tuned.push({ layerId: l.layerId, tune: l.tune, before: numbers(c.measure, l.scale ?? 1), after: numbers(m, l.scale ?? 1) });
-            if (l.tune && c.measure.loop && m.emptySec) {
+            if (l.tune && c.measure.loop && m.loop && m.emptySec) {
                 const sourceEmpty = c.measure.emptySec ?? measureTuned(await lib.bundle(c.psId), schema, c.objectId, {}).emptySec ?? 0;
                 gaps.push({ layerId: l.layerId, loop: true, sourceEmpty, tunedEmpty: m.emptySec });
             }
             // Spans as the layer shows (card.visible, visible.ts), not as its quads reach: layout is judged by them.
             out.push({ layerId: l.layerId, role: c.tags!.role, measure: visibleMeasure(m, c), scale: l.scale ?? 1, offset: l.offset ?? [0, 0, 0] });
         }
-        return { measured: out, tuned, gaps };
+        // A one-shot that still loops never ends: a flag for compare, which decides (a layer's tune loop, or a swap).
+        const endless = oneShot ? await endlessLayers(lib, layers, schema) : [];
+        return { measured: out, tuned, gaps, endless };
     };
     // A layer the user edited (edit-turn.ts) stays edited when a follow-up keeps it: its pack, not the library layer.
     const withEdits = (layers: AssembledRecipe["layers"]) => {
@@ -629,11 +646,17 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
             // An edited layer differs from its library numbers on purpose: the user asked for it (not a fault).
             const why = l.edit ? `${l.why} · edited by the user on its own (asked for, not a fault): ${l.edit.summary}` : l.why;
             const slot = answer.layers.find((a) => a.layerId === l.layerId)?.slot ?? c.tags!.role;
+            const emits = l.edit ? {} : { emitMode: emitMode(c, l.tune?.loop) };
             const colours = l.edit ? {} : { colorNow: layerColour(l.layerId)?.hex ?? "unknown", colorShown: shownColour(layerColour(l.layerId), l.tune) ?? "unknown" };
-            return { layerId: l.layerId, ...(l.edit ? { edited: true } : {}), slot, role: c.tags!.role, source: `${c.sourceName} (${c.psId})`, scale: l.scale ?? 1, offsetY: l.offset?.[1] ?? 0, tune: l.edit ? {} : l.tune ?? {}, ...colours, why };
+            return { layerId: l.layerId, ...(l.edit ? { edited: true } : {}), slot, role: c.tags!.role, source: `${c.sourceName} (${c.psId})`, scale: l.scale ?? 1, offsetY: l.offset?.[1] ?? 0, tune: l.edit ? {} : l.tune ?? {}, ...emits, ...colours, why };
         });
     const runDir = join(RUNS, `vibe-${new Date().toISOString().replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 6)}`);
-    const flagsOf = (got: RoleRow[]) => [...slotFlags(blueprint, answer.layers.map((l) => ({ role: card(l.layerId).tags!.role, slot: l.slot }))), ...layoutFlags(got)];
+    const endlessFlags = (ids: string[]) =>
+        ids.map((id) => ({
+            role: card(id).tags!.role,
+            what: `${id} loops in a one-shot (${emitMode(card(id), placed.layers.find((l) => l.layerId === id)?.tune?.loop)}): the effect never ends, so the preview shows its burst once, on load, and never replays it`,
+        }));
+    const flagsOf = (got: RoleRow[]) => [...slotFlags(blueprint, answer.layers.map((l) => ({ role: card(l.layerId).tags!.role, slot: l.slot }))), ...layoutFlags(got), ...endlessFlags(m.endless)];
     // Compare, then again while code still flags the result (a layer that swamps the flame or sits apart), up to
     // COMPARE_ROUNDS: a model that looks at the picture may call it close when the numbers say otherwise.
     const rounds: Awaited<ReturnType<typeof compare>>[] = [];
@@ -644,6 +667,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
             result: { name: answer.name, request: o.request, summary: answer.summary, layers: placed.layers },
             layers: rowsOf(placed.layers),
             got: byRole(m.measured),
+            extraFlags: endlessFlags(m.endless),
             cards,
             base: o.base,
             runDir: round === 1 ? runDir : join(runDir, `round-${round}`),
@@ -719,7 +743,9 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
         white,
     };
     const final = { name: answer.name, summary: answer.summary, missing: answer.missing };
-    return { answer: final, ms, blueprint, compared, tuneNote, tuned: m.tuned, layers: placed.layers, problems: [...problems, ...loopGaps(m.gaps), ...placed.problems] };
+    // The effect as the preview plays it: a one-shot must end, or it is replayed never (play.ts syncRestart).
+    const endless = (oneShot ? await endlessLayers(lib, placed.layers, schema) : []).map((id) => `one-shot: ${id} vẫn loop, hiệu ứng không bao giờ kết thúc nên preview chỉ nổ một lần lúc mở`);
+    return { answer: final, ms, blueprint, compared, tuneNote, tuned: m.tuned, layers: placed.layers, problems: [...problems, ...loopGaps(m.gaps), ...endless, ...placed.problems] };
 }
 
 /**
@@ -734,7 +760,7 @@ export function keepThroughCompare(
     roleOf: (layerId: string) => string
 ): string[] {
     const notes: string[] = [];
-    const back = (l: AssembledRecipe["layers"][number]) => revised.push({ layerId: l.layerId, scale: l.scale ?? 1, offsetY: l.offset?.[1] ?? 0, tune: { ...NEUTRAL_TUNE, ...l.tune }, why: "" });
+    const back = (l: AssembledRecipe["layers"][number]) => revised.push({ layerId: l.layerId, scale: l.scale ?? 1, offsetY: l.offset?.[1] ?? 0, tune: { ...NEUTRAL_TUNE, ...l.tune, loop: loopAnswer(l.tune) }, why: "" });
     for (const l of before.filter((x) => x.edit)) {
         if (revised.some((r) => r.layerId === l.layerId)) continue;
         // A swap: the layers compare brought in for this role in its place go, so the role is not drawn twice.
@@ -792,6 +818,15 @@ export type SavedRecipe = AssembledRecipe & {
     /** Refine: the model's review of this recipe's pictures (score 1–10). */
     review?: { score: number; problems: string[]; done: boolean; run: string };
 };
+
+/**
+ * The layers (layerIds) that still loop once composed, as the preview plays them (layers.ts loopingLayers): in a
+ * one-shot effect each one keeps the effect from finishing, so its burst is seen once on load and never replayed.
+ */
+export async function endlessLayers(lib: Library, layers: AssembledRecipe["layers"], schema: unknown): Promise<string[]> {
+    const parts = await Promise.all(layers.map(async (placement) => (placement.edit ? { placement, pack: loadPackFile(placement.edit.pack) } : { placement, src: await lib.bundle(placement.psId) })));
+    return loopingLayers(composeLayers("one-shot check", parts, schema), schema).map((path) => layers[Number(/^L(\d+)-/.exec(path)?.[1] ?? NaN)]?.layerId ?? path);
+}
 
 /** The answer's layers as placements; unknown layers and odd scales are reported, not used. */
 export function toLayers(answer: ModelAnswer["layers"], cards: LayerCard[]) {

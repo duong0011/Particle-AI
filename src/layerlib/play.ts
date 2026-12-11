@@ -7,6 +7,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { UnityEffect } from "../renderers/babylon-unity/engine/src/index";
 import { composeLayers, layerKeys, type LayerPack, type Placement } from "./layers";
 import { Library } from "./library";
+import { visibleMeasure } from "./visible-measure";
 import type { AssembledLayers, LayerCard, LayerMeasure, LunaBundle } from "./types";
 
 const BUILTIN: Record<string, string> = {
@@ -44,7 +45,11 @@ export async function assembledParts(lib: Library, layers: Placement[]) {
     );
 }
 
-/** Measured bounds of what layers draw, placed (scale, offset), merged into one box; null when none was measured. */
+/**
+ * Measured bounds of what layers draw, placed (scale, offset), merged into one box; null when none was measured. A
+ * library layer gives what it shows (visibleMeasure), as layout judges it: its whole quads frame the soft, see-through
+ * rims of a ring or a smoke sprite too, and an effect 4 m tall was framed from 24 m.
+ */
 export function placedBox(items: { measure: LayerMeasure | undefined; scale?: number; offset?: number[] }[]) {
     let box: { lo: number[]; hi: number[] } | null = null;
     for (const { measure: m, scale: s = 1, offset: o = [0, 0, 0] } of items) {
@@ -91,7 +96,7 @@ export async function playAssembled(scene: Scene, recipe: AssembledLayers, only?
     const box = placedBox(
         parts.map(({ placement: l, pack }) => {
             const c = cards.find((x) => x.psId === l.psId && x.objectId === l.objectId);
-            return { measure: pack ? pack.measure : c?.drawable ? c.measure : undefined, scale: l.scale, offset: l.offset };
+            return { measure: pack ? pack.measure : c?.drawable ? visibleMeasure(c.measure, c) : undefined, scale: l.scale, offset: l.offset };
         })
     );
     return {
