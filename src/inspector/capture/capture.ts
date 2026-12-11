@@ -33,6 +33,10 @@ export const BYTES_PER_PARTICLE_SAMPLE = 300;
 
 /** Latest time any particle can still be alive, plus 1 s, at most MAX_CAPTURE_SEC. */
 export function defaultMaxSec(recipe: ParticleRecipe): number {
+    // A looping emitter never ends: the recipe's durationSec is the review window, with no tail.
+    if (recipe.emitters.some((e) => e.loop)) {
+        return Math.min(recipe.durationSec, MAX_CAPTURE_SEC);
+    }
     let end = recipe.durationSec;
     for (const e of recipe.emitters) {
         end = Math.max(end, e.startSec + (e.durationSec ?? recipe.durationSec) + e.lifetimeSec[1]);
@@ -106,7 +110,9 @@ export function captureLimitations(r: {
     ];
     if (r.truncated) {
         const alive = r.coverage.filter((c) => c.alive_at_end > 0).map((c) => `${c.id} ${c.alive_at_end}`);
-        out.push(`Capture stopped at max-sec ${round6(r.maxSec)} s before the effect ended${alive.length ? ` (still alive: ${alive.join(", ")}); their deaths are not recorded` : ""}.`);
+        const looping = r.coverage.filter((_, i) => r.unityData[i].main.loop).map((c) => c.id);
+        const why = looping.length ? `: looping emitters (${looping.join(", ")}) never end, so the window is the recipe's durationSec` : " before the effect ended";
+        out.push(`Capture stopped at max-sec ${round6(r.maxSec)} s${why}${alive.length ? ` (still alive: ${alive.join(", ")}); their deaths are not recorded` : ""}.`);
     }
     if (r.stride > 1) {
         out.push(`Particles recorded every ${r.stride}th step only (size limit ${Math.round(r.maxSampleBytes / 1e6)} MB); alive counts and events cover every step.`);

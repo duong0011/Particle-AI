@@ -1,13 +1,13 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "ParticleRecipe 0.1.0 (structured-output form: optional fields are null when unused)",
+  "title": "ParticleRecipe 0.2.0 (structured-output form: optional fields are null when unused)",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "schemaVersion": {
       "type": "string",
       "enum": [
-        "0.1.0"
+        "0.2.0"
       ]
     },
     "name": {
@@ -35,6 +35,18 @@
           "durationSec": {
             "type": [
               "number",
+              "null"
+            ]
+          },
+          "loop": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "prewarm": {
+            "type": [
+              "boolean",
               "null"
             ]
           },
@@ -105,12 +117,28 @@
                   "number",
                   "null"
                 ]
+              },
+              "offsetM": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "type",
               "radius",
-              "angleDeg"
+              "angleDeg",
+              "offsetM"
             ]
           },
           "gravityMps2": {
@@ -287,6 +315,8 @@
           "id",
           "startSec",
           "durationSec",
+          "loop",
+          "prewarm",
           "burst",
           "ratePerSec",
           "lifetimeSec",

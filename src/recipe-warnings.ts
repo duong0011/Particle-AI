@@ -65,6 +65,14 @@ function visible(e: EmitterRecipe, t: number): number {
     return e.render.blend === "additive" ? luma(evalGradient(e.colorGradient, t)) * a : a;
 }
 
+/**
+ * A looping burst whose shortest lifetime covers its cycle: the next particle is born in the step the last one dies,
+ * so a particle ending at full opacity is a hand-off, not a pop (a steady glow). W1 and inspector R2 skip it.
+ */
+export function loopHandoff(r: ParticleRecipe, e: EmitterRecipe): boolean {
+    return e.loop === true && !!e.burst && !e.ratePerSec && e.lifetimeSec[0] >= (e.durationSec ?? r.durationSec) - STEP_SEC;
+}
+
 /** Seconds the emitter emits for: its own durationSec, else the recipe's. */
 const emitDuration = (r: ParticleRecipe, e: EmitterRecipe) => e.durationSec ?? r.durationSec;
 const rate = (e: EmitterRecipe) => e.ratePerSec ?? 0;
@@ -148,7 +156,7 @@ export function recipeWarnings(r: ParticleRecipe, limits: CaseLimits = {}): Reci
         const count = e.burst?.count[1] ?? 0;
 
         const pop = endPopShare(r, e);
-        if (pop.share >= W1_END_RATIO) {
+        if (pop.share >= W1_END_RATIO && !loopHandoff(r, e)) {
             out.push({
                 rule: "W1",
                 emitter_ids: [e.id],

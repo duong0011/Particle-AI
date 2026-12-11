@@ -15,9 +15,9 @@
   #overlay .error { color: #ff8a80; }
   #overlay .issue { color: #ffd180; }
   /* Prompt panel (src/playground.ts): three separate cards.
-     Right column (#playground): "Lịch sử" above "Prompt mới". Bottom left (#pg-layers-dock): "Lớp trong preview".
-     Narrow windows (< 820 px, NARROW in src/playground.ts): no room beside the column, so "Lớp trong preview" moves into
-     the column, above "Lịch sử". */
+     Right column (#playground): "Chat" above "New prompt". Bottom left (#pg-layers-dock): "Layers in preview".
+     Narrow windows (< 820 px, NARROW in src/playground.ts): no room beside the column, so "Layers in preview" moves into
+     the column, above "Chat". */
   #playground, #pg-layers-dock { font: 12px/1.45 system-ui, sans-serif; color: #e8e8e8; }
   #playground {
     position: fixed; right: 8px; bottom: 8px; top: 8px; width: min(440px, calc(100% - 16px));
@@ -70,16 +70,10 @@
   #playground .pg-history .pg-card-head { border-left: 3px solid #8a8fff; }
   #playground .pg-session { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 6px; }
   #playground .pg-session select { flex: 1 1 100%; }
+  #playground .pg-session .pg-session-id { flex: 1 1 0; min-width: 0; background: #1b1b1f; color: #cfcfcf; border: 1px solid #3a3a40; border-radius: 5px; padding: 3px 6px; font: 11px ui-monospace, Menlo, monospace; }
   #playground .pg-turns { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 4px; padding: 2px 10px 10px; }
   #playground .pg-empty { color: #9a9a9a; padding: 6px 2px; }
   /* chats: tabs (effect chat, one per layer), then messages: the user's on the right, the model's on the left */
-  #playground .pg-chats { flex: none; display: flex; gap: 4px; overflow-x: auto; padding: 0 10px 6px; }
-  #playground .pg-chat-tab { flex: none; padding: 1px 9px; border-radius: 11px; font-size: 11px; color: #bbb; display: flex; gap: 5px; align-items: center; }
-  #playground .pg-chat-tab.active { background: #1d3a26; border-color: #59c37a; color: #fff; }
-  #playground .pg-chat-tab.effect.active { background: #1c2a4a; border-color: #2f6fde; }
-  #playground .pg-chat-count { color: #999; font-size: 10px; }
-  #playground .pg-chat-tab.active .pg-chat-count { color: #cfd; }
-  #playground .pg-chat-note { flex: none; padding: 0 10px 6px; color: #9a9a9a; font-size: 11px; }
   #playground .pg-turn { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
   #playground .pg-msg { max-width: 88%; padding: 6px 9px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   #playground .pg-msg.user { align-self: flex-end; background: #24426f; border-radius: 10px 10px 2px 10px; }
@@ -99,46 +93,18 @@
   #playground .pg-turn-action { flex: none; }
   #playground .pg-view { padding: 0 6px; }
   #playground .pg-viewing { color: #8ab4ff; font-size: 11px; }
-  #playground .pg-links { display: flex; gap: 10px; font-size: 11px; }
 
   /* plan editor (inside a plan turn) */
-  #playground .pg-plan { display: flex; flex-direction: column; gap: 5px; }
-  #playground .pg-plan input[type=text], #playground .pg-plan textarea { width: 100%; }
-  #playground .pg-plan .pg-row input[type=text] { flex: 1; }
-  #playground .pg-num { width: 58px; }
-  #playground .pg-plan-layer { display: flex; flex-direction: column; gap: 3px; padding: 5px; border-radius: 4px; background: #161616; border-left: 3px solid #666; }
-  #playground .pg-plan-layer.role-primary { border-left-color: #ff9d3a; }
-  #playground .pg-plan-layer.role-secondary { border-left-color: #8a8fff; }
-  #playground .pg-plan-layer.role-tertiary { border-left-color: #59c37a; }
-  #playground .pg-times { color: #aaa; font-size: 11px; }
-  #playground .pg-end { justify-content: flex-end; }
-  #playground .pg-wrap { flex-wrap: wrap; }
-  #playground .pg-wrap > .pg-field { flex: 1 1 90px; min-width: 0; }
-  #playground .pg-jump { align-self: flex-end; }
-  #playground .pg-field { display: flex; flex-direction: column; gap: 2px; }
-  #playground .pg-field-label { flex: none; color: #b0b0b0; font-size: 11px; font-weight: 600; }
-  #playground .pg-plan-layer .pg-row input[type=text] { flex: 1 1 auto; font-weight: 600; }
-  #playground .pg-plan textarea { resize: vertical; min-height: 34px; field-sizing: content; max-height: 8.8em; overflow-y: auto; }
 
   /* composer card: never shrinks, so it is always visible */
   #playground .pg-composer { flex: none; }
   #playground .pg-composer .pg-card-head { border-left: 3px solid #2f6fde; }
   #playground .pg-composer .pg-card-body { gap: 6px; padding: 8px 10px 10px; }
-  #playground .pg-modes { display: flex; background: #262626; border-radius: 6px; padding: 2px; }
-  #playground .pg-modes button { flex: 1; border: none; background: none; border-radius: 4px; color: #bbb; }
-  #playground .pg-modes button.active { background: #2f6fde; color: #fff; font-weight: 600; }
-  #playground .pg-hint { color: #9a9a9a; font-size: 11px; }
-  #playground .pg-layer-pick select { flex: 1; }
   #playground .pg-composer textarea { width: 100%; resize: vertical; min-height: 60px; }
   #playground .pg-composer textarea::placeholder { color: #a8a8a8; opacity: 1; }
-  #playground .pg-options-toggle { flex: 1; text-align: left; background: none; border-color: transparent; color: #aaa; padding-left: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #playground .pg-options { display: none; flex-direction: column; gap: 6px; padding: 8px; border-radius: 6px; background: #222; }
-  #playground .pg-options.open { display: flex; }
-  #playground .pg-option { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
-  #playground .pg-option input { margin-top: 2px; }
-  #playground .pg-option > span { display: flex; flex-direction: column; }
-  #playground .pg-option.disabled { opacity: 0.5; cursor: default; }
-  #playground .pg-tokens { border-top: 1px solid #333; padding-top: 5px; }
+  #playground .pg-model .pg-model-select { flex: 1 1 auto; }
+  #playground .pg-option { display: flex; gap: 6px; align-items: center; cursor: pointer; color: #ccc; }
+  #playground .pg-context { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #playground .pg-status { color: #bbb; }
   #playground .pg-status:empty { display: none; }
 
@@ -150,13 +116,12 @@
   .pg-layers .pg-layer { display: flex; gap: 8px; align-items: center; padding: 3px 6px; border-radius: 4px; }
   .pg-layers .pg-layer:hover { background: #242424; }
   .pg-layers .pg-layer.off { opacity: 0.5; }
-  .pg-layers .pg-layer.picked { background: #1d2a44; }
   .pg-layers .pg-layer label { display: flex; align-items: center; gap: 5px; min-width: 96px; }
   .pg-layers .pg-layer-id { font-weight: 600; }
   .pg-layers .pg-layer .pg-note { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* ---- Chat sidebar: the panel is a full-height column on the left (header, chats, messages, composer), the
-     preview takes the rest of the window, "Lớp trong preview" sits bottom right. Below 760 px the sidebar covers the
+     preview takes the rest of the window, "Layers in preview" sits bottom right. Below 760 px the sidebar covers the
      window (the toggle hides it) and the layers card moves inside it (NARROW in src/playground.ts). ---- */
   :root { --pg-w: min(400px, 100%); }
   body.pg-open #view { margin-left: var(--pg-w); width: calc(100% - var(--pg-w)); }
@@ -180,8 +145,6 @@
   #playground .pg-history .pg-card-title { font-size: 14px; }
   #playground .pg-session { padding: 0 12px 8px; gap: 4px; }
   #playground .pg-session button { padding: 3px 8px; }
-  #playground .pg-chats { padding: 0 12px 8px; border-bottom: 1px solid #26262a; }
-  #playground button.pg-chat-tab { padding: 3px 11px; border-radius: 14px; }
   #playground .pg-turns { background: #0f0f11; padding: 10px 12px 14px; gap: 2px; }
   #playground .pg-turn { gap: 6px; padding: 6px 0; }
   #playground .pg-msg { border-radius: 16px; padding: 8px 12px; font-size: 13px; line-height: 1.45; }
@@ -195,16 +158,61 @@
   #playground .pg-composer { border-top: 1px solid #26262a; background: #151517; }
   #playground .pg-composer .pg-card-head { display: none; }
   #playground .pg-composer .pg-card-body { padding: 10px 12px 12px; gap: 8px; }
-  #playground .pg-modes { border-radius: 16px; padding: 3px; background: #222226; }
-  #playground .pg-modes button { border-radius: 13px; padding: 4px 6px; }
   #playground .pg-composer textarea { border-radius: 12px; padding: 8px 10px; min-height: 64px; background: #202024; border-color: #36363c; font-size: 13px; }
   #playground .pg-composer textarea:focus { border-color: #2f6fde; outline: none; }
   #playground button.pg-primary { border-radius: 16px; }
   #pg-layers-dock { left: auto; right: 8px; width: min(380px, calc(100% - var(--pg-w) - 24px)); }
+  /* Chat tabs: the whole effect, then each layer with its own chat (src/playground.ts renderTabs). */
+  #playground .pg-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }
+  #playground .pg-tab { border-radius: 12px; padding: 2px 10px; font-size: 11.5px; background: #202024; border-color: #36363c; color: #cfcfcf; }
+  #playground .pg-tab.on { background: #2f6fde; border-color: #2f6fde; color: #fff; }
+  #playground .pg-tab.close { padding: 2px 8px; }
+  #playground .pg-layer-turn { align-self: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #1d2430 !important; border-color: #2c3a52 !important; color: #a9c4f5; border-radius: 10px; }
+  #playground .pg-progress { white-space: pre-wrap; font: 11px/1.4 ui-monospace, Menlo, monospace; }
+  /* References (📎, paste, drop): picked ones above the composer's row, sent ones in the user's message. */
+  #playground .pg-attach { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #playground .pg-attach-item { position: relative; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid #36363c; background: #000; }
+  #playground .pg-attach-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #playground .pg-attach-label { position: absolute; left: 0; right: 0; bottom: 0; padding: 1px 4px; background: rgba(0,0,0,.65); color: #fff; font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #playground button.pg-attach-remove { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; border-radius: 50%; line-height: 16px; font-size: 12px; background: rgba(0,0,0,.7); border-color: transparent; color: #fff; }
+  #playground button.pg-attach-button { padding: 2px 8px; border-radius: 14px; font-size: 14px; }
+  #playground .pg-composer.pg-drop textarea { border-color: #59c37a; border-style: dashed; }
+  #playground .pg-composer.pg-drop { background: #17221b; }
+  #playground .pg-msg-refs { display: flex; flex-wrap: wrap; gap: 4px; }
+  #playground .pg-msg-ref { position: relative; display: flex; gap: 1px; border-radius: 8px; overflow: hidden; background: #000; }
+  #playground .pg-msg-ref img { display: block; height: 72px; max-width: 128px; object-fit: cover; }
+  #playground .pg-msg-ref.video img { height: 56px; width: 48px; }
+  .pg-layers .pg-layer.focus { background: #1d2a40; outline: 1px solid #2f6fde; }
+  .pg-layers .pg-layer-actions { display: flex; gap: 4px; flex: none; }
+  .pg-layers .pg-add { display: flex; flex-direction: column; gap: 4px; padding: 6px; margin-bottom: 4px; border: 1px solid #2c3a52; border-radius: 6px; background: #161b24; }
+  .pg-layers .pg-add-filters { display: flex; gap: 4px; align-items: center; }
+  .pg-layers .pg-add-filters input[type=text] { flex: 1; min-width: 0; }
+  .pg-layers .pg-add-filters select { max-width: 110px; }
+  .pg-layers .pg-add-scale { width: 64px; }
+  .pg-layers .pg-add-list { display: flex; flex-direction: column; gap: 1px; max-height: 24vh; overflow: auto; }
+  .pg-layers button.on { background: #2f6fde; border-color: #2f6fde; color: #fff; }
+  :is(#playground, #pg-layers-dock) button.pg-small.on { background: #2f6fde; border-color: #2f6fde; color: #fff; }
+  /* Layer view (src/main.ts playLayers, `layer=`): the whole effect on the left, the layer being edited alone on the
+     right, each its own canvas. */
+  :root { --pane-w: calc((100% - var(--pg-w)) / 2); }
+  #view-layer { display: none; position: fixed; top: 0; right: 0; height: 100%; border-left: 2px solid #2f6fde; box-sizing: border-box; }
+  body:not(.pg-open) { --pane-w: 50%; }
+  body.pg-split #view { width: var(--pane-w); }
+  body.pg-split:not(.pg-open) #view { width: 50%; }
+  body.pg-split #view-layer { display: block; width: var(--pane-w); }
+  body.pg-split:not(.pg-open) #view-layer { width: 50%; }
+  .pane-label { display: none; position: fixed; top: 8px; font: 600 12px system-ui, sans-serif; color: #fff; background: rgba(20, 20, 24, 0.8); padding: 3px 9px; border-radius: 10px; pointer-events: none; z-index: 1; }
+  body.pg-split .pane-label { display: block; }
+  body.pg-split #label-total { right: calc(var(--pane-w) + 8px); }
+  body.pg-split:not(.pg-open) #label-total { right: calc(50% + 8px); }
+  body.pg-split #label-layer { right: 8px; color: #cfe0ff; }
+  body.pg-split #overlay { top: 36px; }
   @media (max-width: 759px) {
     :root { --pg-w: 100%; }
     body.pg-open #view { margin-left: 0; width: 100%; }
     body.pg-open #overlay { left: 8px; max-width: calc(100% - 16px); }
+    body.pg-split #view, body.pg-split #view-layer { width: 50% !important; }
+    body.pg-split #label-total { right: calc(50% + 8px) !important; }
     #playground.open .pg-history .pg-card-head { padding-right: 100px; }
     #playground .pg-turn { margin-inline: max(0px, calc((100% - 440px) / 2)); }
     #playground .pg-toggle { left: auto; right: 10px; top: 10px; bottom: auto; }
@@ -214,6 +222,9 @@
 </head>
 <body>
 <canvas id="view"></canvas>
+<canvas id="view-layer"></canvas>
+<div id="label-total" class="pane-label"></div>
+<div id="label-layer" class="pane-label"></div>
 <div id="overlay"></div>
 <script type="module" src="/src/main.ts"></script>
 </body>

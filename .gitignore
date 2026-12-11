@@ -6,3 +6,9 @@ public/recipes/runs/
 # Prompt playground sessions (local tests) and their preview copies
 evals/playground/
 public/recipes/playground/
+# Preview texture trials copied from a library on this machine (npm run skin)
+public/skins/
+# Layer library prototype: effects read from the Particles Library app (third-party assets, internal only)
+public/layerlib/
+# Live log of every model call (npm run models)
+.model-log/

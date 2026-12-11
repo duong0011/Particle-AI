@@ -1,6 +1,6 @@
 ---
 id: color.blending
-version: 0.1.0
+version: 0.2.0
 status: draft
 tags: [color, alpha, additive, contrast, fade, palette]
 ---
@@ -89,7 +89,10 @@ dark background is invisible.
 **Example.** Smoke `colorGradient` [[0,"#6B4A3A"],[0.4,"#4A4040"],[1,"#2E2E30"]] with `opacityCurve`
 [[0,0],[0.2,0.65],[0.6,0.5],[1,0]].
 
-**Exceptions.** "Almost no smoke" requests keep a few faint wisps at 0.15–0.25, on purpose.
+**Exceptions.**
+- "Almost no smoke" requests keep a few faint wisps at 0.15–0.25, on purpose.
+- Smoke of a coloured fire (green, blue, violet) is a dark, desaturated version of the fire's hue, still alpha:
+  additive smoke can only brighten, so it never reads as smoke.
 
 **Common failure.** Smoke with peak opacity 0.33–0.38 (fire-001 runs) reaches only 0.36 in the inspector's alpha
 by age, and it sits behind bright additive fire. The reviewer said the smoke handoff was lost early.
@@ -98,7 +101,9 @@ by age, and it sits behind bright additive fire. The reviewer said the smoke han
 age. Frames at 0.5–1.2 s should show a readable shape.
 
 **Evidence.** Dev reviews of fire-001 (smoke handoff weak) and fire-012 (black smoke on a black preview, before
-D11).
+D11). Smoke must be alpha-blended (or multiply) to read darker than what is behind it
+(https://docs.unity3d.com/Manual/urp/particles-unlit-shader.html); the coloured-smoke rule is an inference
+(`docs/reports/particle-vfx-standards-2026-12-11.md`).
 
 ## color.additive-budget · hypothesis
 
@@ -117,3 +122,40 @@ let the overlap make the white. Only the flash goes to 0.9–1.
 
 **Evidence.** Hand-tuned v4 (fire-core opacity 0.38 → 0.7); the Phase 0 review of v1–v3, where white saturation in
 the flash area dropped from 649 to 101 px.
+
+## color.saturated-core · hypothesis
+
+**Principle.** A coloured core (lime, cyan, violet) that should not read white needs fewer overlaps before it needs
+another colour. In this order:
+1. Fewer additive particles overlapping in the core: lower `ratePerSec` or `startSize` of the brightest layer, or
+   drop a layer that doubles it.
+2. Lower opacity of the additive layers that overlap there (0.5–0.75 each, see color.additive-budget).
+3. A darker, more saturated tint: pull the weaker channels toward 0 and keep the dominant channel (lime
+   `#8CFF1A` rather than `#C8FF96`). Never a 100 % saturated, full-value colour on every layer.
+4. Only then move the body colour to an alpha layer under the glow.
+
+Keep white, if the request allows any, to a small centre on the flash or the hottest quad.
+
+**Why.** Additive blending adds each channel on its own and the display clips each channel at 1. The strongest
+channel clips first while the weaker ones keep rising, so the colour drifts toward white: lime (0.5, 1.0, 0.2) added
+three times is (1, 1, 0.6), a pale yellow. Lowering only brightness of one layer while ten still overlap keeps the
+white. Fewer overlaps also cut overdraw, the main cost of particles.
+
+**Example.** A green magic flame whose centre is white over a large area: rate of the flame body 9 → 6 and opacity
+1 → 0.7 before any tint change; then tint toward [0.55, 1, 0.3] if the hue is still pale.
+
+**Exceptions.** A request for a white-hot core, or white in its colours, wants the white (`wantsWhite` in
+`src/layerlib/light.ts`).
+
+**Common failure.** Fixing a blown-out lime core only with a paler tint, which moves it further toward white; or
+with opacity on one layer while the overlap count stays the same.
+
+**Verify.** The white-core share the assemble step measures (`src/layerlib/light.ts`); frames at the effect's peak
+show the dominant hue across the core, not only at the rim.
+
+**Evidence.** Channel clipping is arithmetic on the blend equation
+(https://docs.unity.com/en-us/engine/current/manual/materials-and-shaders/built-in/shaders-in-universalrp/reference/blending-modes);
+practitioner advice to avoid 100 % saturated colours and reduce overlap
+(https://realtimevfx.com/t/opacity-problems-when-layering-fx/786); filmic tonemapping also rolls bright colours to
+white (https://dev.epicgames.com/documentation/unreal-engine/color-grading-and-the-filmic-tonemapper-in-unreal-engine);
+summary in `docs/reports/particle-vfx-standards-2026-12-11.md`. Not yet tested in a controlled run here.

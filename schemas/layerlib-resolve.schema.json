@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Layer library: the settled role of layers whose tag and code reading disagree (src/layerlib/resolve.ts).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "flash",
+              "energy-core",
+              "gas-puffs",
+              "smoke",
+              "sparks",
+              "embers",
+              "debris",
+              "shockwave",
+              "glints",
+              "glow",
+              "other"
+            ]
+          },
+          "decidedBy": {
+            "type": "string",
+            "enum": [
+              "numbers",
+              "picture",
+              "both"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "decidedBy",
+          "reason"
+        ]
+      }
+    }
+  },
+  "required": [
+    "layers"
+  ]
+}

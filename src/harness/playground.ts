@@ -1,41 +1,32 @@
-// Prompt playground: requests to the current model (SETTINGS in run.ts), kept per session so later turns carry
-// context. The dev server (playground-plugin.ts) starts one process per turn:
+// Prompt playground: one turn per request, kept per session so a follow-up changes the effect on screen. The dev
+// server (playground-plugin.ts) starts one process per turn:
 //   npm run playground -- turn --session <id> --turn <n>
-// Storage, under evals/playground/<session>/:
+// An assemble turn runs the Vibe pipeline (src/layerlib/assemble.ts pickLayers): the knowledge base's blueprint of the layers a
+// good effect needs (each slot with the look its layer should have), the library layer that matches each slot best,
+// from any source, put together and tuned to fit, then the result checked against the blueprint (numbers and a
+// picture), the cause of each fault and one round of fixes. The model does not write a recipe. A layer-edit turn changes one layer of
+// the effect on screen with a coding agent (src/layerlib/edit-turn.ts), the others locked; layer-revert takes a
+// layer's edit back; layer-add puts a library layer the user picked into the effect, layer-remove takes one out (code only). Storage, under evals/playground/<session>/:
 //   session.json          id, createdAt
-//   turns/<nn>.json       kind, request, context choice, status, the assembled context (files + hashes), result
-//   turns/<nn>/           the run: prompt.md (exactly what the model got), events.jsonl, response.txt, manifest.json,
-//                         and recipe.json + inspector files (recipe, build, layer) or plan.json (plan)
-// A valid recipe is also copied to public/recipes/playground/<session>/t<nn>.json for the preview.
-//
-// Turn kinds (playground-store.ts) and their prompt, in order:
-//   recipe  contract [+ knowledge] [+ conversation: earlier requests and the base recipe] + request → whole recipe
-//   plan    contract [+ knowledge] + plan-contract [+ conversation] + request → layer plan (schemas/layer-plan)
-//   build   contract [+ knowledge] + layer plan as edited + original request (+ the user's note) → whole recipe;
-//           emitter ids that differ from the plan are noted
-//   layer   contract [+ knowledge] + layer-contract [+ earlier requests] + current recipe + layer id + request
-//           → one emitter; the runner copies every other emitter from the base recipe, so they cannot change
-// "Earlier requests" are those of the turn's own chat (src/playground-chat.ts): the effect chat for recipe, plan and
-// build; the effect chat plus this layer's own edits for layer (other layers' edits are left out).
-// Knowledge = the files of knowledge/manifest.json that are not retired (drafts included: experiments only).
-// Layer guide (plan, build, layer; on unless the turn turns it off, and left out when the whole knowledge is in):
-// only the entries of knowledge/layer-types.md the step needs, as a "Layer guide" section:
-//   plan    layer.common* + the list of layer types (one "Use for" line each), so the model picks a type per layer
-//   build   layer.common* + the entry of every type in the plan
-//   layer   layer.common* + the entry of the layer's type (the turn's layerType)
+//   turns/<nn>.json       request, history choice, status, result
+//   turns/<nn>/           the model calls (reference/, blueprint/, pick/, tune/, compare/; layer/ and agent/ for an
+//                         edit) and assembled.json (pointers to layers and placements)
+//   refs/<ref>/           pictures or video frames the user attached (playground-store.ts RefMeta)
+// With references, an assemble turn first has a model read them (src/layerlib/reference.ts) and sends that reading
+// along with the request; a layer edit gives the pictures to its agent.
+// The effect is also copied to public/recipes/playground/<session>/t<nn>.json for the preview, an edited layer's pack
+// to public/recipes/playground/<session>/edits/<layer>/t<nn>/.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LAYER_TYPES, checkPlan, type LayerPlan, type LayerType } from "../layer-plan";
-import { LAYER_GUIDE, entryId, isCommon, readGuide } from "./layer-guide";
-import type { ParticleRecipe } from "../recipe";
-import { ROOT, SCHEMA, SETTINGS, VARIANTS, assemblePrompt, callModel, parseResponse, rel, runGeneration, sha256, type PromptSection } from "./run";
-import { sessionDir, turnFile, turnsDir, type PlaygroundTurn } from "./playground-store";
-import { chatHistory } from "../playground-chat";
-
-const KNOWLEDGE_MANIFEST = "knowledge/manifest.json";
-const PLAN_CONTRACT = "src/harness/plan-contract.md";
-const LAYER_CONTRACT = "src/harness/layer-contract.md";
-const PLAN_SCHEMA = "schemas/layer-plan.schema.json";
+import { pickLayers, vibeNotes } from "../layerlib/assemble";
+import { addLayer, editLayer, removeLayer, revertLayer } from "../layerlib/edit-turn";
+import { layerKeys } from "../layerlib/layers";
+import { readCards } from "../layerlib/split";
+import { VIBE_MODEL, modelLabel, setModelOverride } from "../layerlib/model";
+import { readReference, refPictures, refListing, withReference } from "../layerlib/reference";
+import { ASSEMBLED_FORMAT, type AssembledLayers } from "../layerlib/types";
+import { ROOT, rel } from "./run";
+import { EFFECT_KINDS, turnFile, turnsDir, type PlaygroundTurn } from "./playground-store";
 
 function arg(args: string[], name: string): string {
     const i = args.indexOf(`--${name}`);
@@ -45,8 +36,6 @@ function arg(args: string[], name: string): string {
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
-const estTokens = (text: string) => Math.round(text.length / 4);
-const json = (value: unknown) => "```json\n" + JSON.stringify(value, null, 2) + "\n```";
 
 function readTurn(session: string, n: number): PlaygroundTurn {
     return JSON.parse(readFileSync(turnFile(ROOT, session, n), "utf8"));
@@ -67,298 +56,162 @@ function earlierTurns(session: string, n: number): PlaygroundTurn[] {
         .sort((a, b) => a.n - b.n);
 }
 
-const hasRecipe = (t: PlaygroundTurn) => t.status === "done" && t.kind !== "plan" && !!t.result?.valid;
-
-function recipeOf(session: string, n: number): ParticleRecipe {
-    return JSON.parse(readFileSync(join(turnsDir(ROOT, session), pad(n), "recipe.json"), "utf8"));
-}
-
-/** The recipe a turn starts from: the one it names, else the latest valid one before it. */
-function baseTurnOf(turns: PlaygroundTurn[], wanted: number | undefined): PlaygroundTurn | undefined {
-    if (wanted !== undefined) {
-        const t = turns.find((x) => x.n === wanted);
-        if (!t || !hasRecipe(t)) throw new Error(`turn ${wanted} has no valid recipe to start from`);
-        return t;
-    }
-    return [...turns].reverse().find(hasRecipe);
-}
-
-function outcome(t: PlaygroundTurn): string {
-    if (t.status !== "done") return `no answer (${t.status})`;
-    if (t.kind === "plan") return t.result?.valid ? "layer plan" : "invalid layer plan";
-    return t.result?.valid ? "valid recipe" : "invalid recipe, not used";
-}
-
-function requestLabel(t: PlaygroundTurn): string {
-    const what = t.kind === "build" ? `build the recipe from the plan of request ${t.planTurn}` : t.kind === "layer" ? `change layer "${t.layer}"` : t.kind === "plan" ? "plan the layers" : "";
-    return `### Request ${t.n} (${[what, outcome(t)].filter(Boolean).join("; ")})\n\n${t.request.trim() || "(no text)"}\n`;
-}
-
-function earlierRequests(turns: PlaygroundTurn[]): string {
-    return turns.length ? ["Earlier requests in this conversation, oldest first:", "", ...turns.map(requestLabel)].join("\n") : "";
-}
-
-/** Emitter-only answer for layer turns: { emitter } with the recipe schema's emitter definition. */
-function emitterSchema(session: string): string {
-    const recipeSchema = JSON.parse(readFileSync(join(ROOT, SCHEMA), "utf8"));
-    const schema = {
-        $schema: recipeSchema.$schema,
-        title: `One emitter of ${recipeSchema.title} (generated from ${SCHEMA} by src/harness/playground.ts)`,
-        type: "object",
-        additionalProperties: false,
-        properties: { emitter: recipeSchema.properties.emitters.items },
-        required: ["emitter"],
-    };
-    const path = join(sessionDir(ROOT, session), "emitter.schema.json");
-    writeFileSync(path, JSON.stringify(schema, null, 2) + "\n");
-    return rel(path);
-}
-
-/** The layer-guide section for a step: always the common entries, then the given types (or the type list). */
-function guideSection(types: LayerType[] | "catalogue") {
-    const { text, entries } = readGuide(ROOT);
-    const picked = [...entries.values()].filter((e) => isCommon(e.id));
-    const parts = picked.map((e) => e.text);
-    if (types === "catalogue") {
-        const lines = LAYER_TYPES.filter((t) => t.id !== "other").map((t) => `- **${t.id}**: ${entries.get(entryId(t.id))?.useFor ?? ""}`);
-        parts.push(`## Layer types\n\nPick one per layer as its \`type\`:\n\n${lines.join("\n")}\n- **other**: none of the above.`);
-    } else {
-        for (const type of [...new Set(types)]) {
-            const e = entries.get(entryId(type));
-            if (e) {
-                picked.push(e);
-                parts.push(e.text);
-            }
-        }
-    }
-    // Entry headings become ### so they sit under the section's own ## heading.
-    const body = parts.join("\n\n").replace(/^## /gm, "### ");
-    return {
-        section: { title: "Layer guide", body: `How to build each kind of layer in recipe 0.1.0.\n\n${body}` },
-        record: { path: LAYER_GUIDE, sha256: sha256(text), entries: [...picked.map((e) => e.id), ...(types === "catalogue" ? ["(layer type list)"] : [])] },
-    };
-}
-
-async function runPlan(session: string, t: PlaygroundTurn, contextFiles: string[], sections: PromptSection[], dir: string) {
-    const context = contextFiles.map((path) => {
-        const text = readFileSync(join(ROOT, path), "utf8");
-        return { path, sha256: sha256(text), bytes: Buffer.byteLength(text), text };
-    });
-    const prompt = assemblePrompt(
-        context.map((c) => c.text),
-        sections,
-        t.request
-    );
-    const label = `${session}-t${pad(t.n)}`;
-    const say = (text: string) => console.log(`${label}: ${text}`);
-    const call = await callModel({ prompt, dir, schema: PLAN_SCHEMA, say });
-    const { value, parseError } = parseResponse(call.response);
-    const errors = value === null ? [] : checkPlan(value);
-    if (value !== null) writeFileSync(join(dir, "plan.json"), JSON.stringify(value, null, 2) + "\n");
-    const valid = value !== null && errors.length === 0;
-    const manifest = {
-        runId: label,
-        createdAt: new Date().toISOString(),
-        kind: "plan",
-        request: { sha256: sha256(t.request) },
-        context: context.map(({ text: _text, ...c }) => c),
-        sections: sections.map((x) => ({ title: x.title, sha256: sha256(x.body), bytes: Buffer.byteLength(x.body) })),
-        schema: { path: PLAN_SCHEMA, sha256: call.schemaSha256 },
-        settings: SETTINGS,
-        runtime: { codexVersion: call.codexVersion, argv: call.argv },
-        result: { exitCode: call.code, latencyMs: call.ms, usage: call.events.usage, itemTypes: call.events.itemTypes, toolCalls: call.events.toolCalls, parseError, valid, errors },
-    };
-    writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
-    say(`exit ${call.code} · ${(call.ms / 1000).toFixed(1)} s · plan ${valid ? "valid" : parseError ?? `${errors.length} errors`}`);
-    return {
-        prompt,
-        context: manifest.context,
-        result: {
-            runDir: rel(dir),
-            model: `${SETTINGS.model} (${SETTINGS.reasoningEffort})`,
-            exitCode: call.code,
-            latencyMs: call.ms,
-            usage: call.events.usage,
-            parseError,
-            valid,
-            errors,
-            previewName: null,
-            inspectorRun: null,
-            findings: 0,
-            plan: (value as LayerPlan | null) ?? undefined,
-            notes: [],
-        },
-    };
-}
-
 async function turn(args: string[]): Promise<number> {
     const session = arg(args, "session");
     const n = Number(arg(args, "turn"));
     const t = readTurn(session, n);
+    // The model picked in the chat, for every step of this turn (none: each step's own default).
+    setModelOverride(t.modelChoice);
     try {
-        const kind = t.kind ?? "recipe";
-        const contextFiles = [...VARIANTS.A];
-        let knowledgeManifestSha256: string | null = null;
-        if (t.context.knowledge) {
-            const manifestText = readFileSync(join(ROOT, KNOWLEDGE_MANIFEST), "utf8");
-            knowledgeManifestSha256 = sha256(manifestText);
-            const manifest = JSON.parse(manifestText) as { files: { path: string; status: string }[] };
-            contextFiles.push(...manifest.files.filter((f) => f.status !== "retired").map((f) => f.path));
-        }
-        const turns = earlierTurns(session, n);
-        const history = t.context.history ? chatHistory(turns, { kind, layer: t.layer }) : [];
-        // The whole knowledge already holds the guide: do not repeat it.
-        const useGuide = kind !== "recipe" && t.context.layerGuide !== false && !t.context.knowledge;
-        let guide: ReturnType<typeof guideSection>["record"] | null = null;
-        let layerTypes: Record<string, LayerType> | undefined;
-        const sections: PromptSection[] = [];
-        const notes: string[] = [];
-        let request = t.request;
-        let baseRecipeTurn: number | null = null;
-        let toRecipe: ((response: unknown) => unknown) | undefined;
-        let schema: string | undefined;
-
-        if (kind === "recipe" || kind === "plan") {
-            if (kind === "plan") contextFiles.push(PLAN_CONTRACT);
-            const base = t.context.history ? baseTurnOf(turns, t.baseTurn) : undefined;
-            const lines = [earlierRequests(history)];
-            if (base) {
-                baseRecipeTurn = base.n;
-                const edited = base.kind === "layer" ? " It includes layers changed one at a time after the requests above." : "";
-                lines.push(
-                    `### Current recipe (the answer to request ${base.n})\n\n${json(recipeOf(session, base.n))}\n${edited}`,
-                    kind === "plan"
-                        ? "The request below continues this conversation. Plan the layers of the effect it asks for; when it changes the current recipe, plan the changed effect."
-                        : "The request below continues this conversation. Unless it asks for a new effect, change the current recipe as asked, keep everything else, and return the whole updated recipe."
-                );
-            }
-            sections.push({ title: "Conversation so far", body: lines.filter(Boolean).join("\n") });
-            if (kind === "plan" && useGuide) {
-                const g = guideSection("catalogue");
-                sections.unshift(g.section);
-                guide = g.record;
-            }
-        } else if (kind === "build") {
-            if (!t.plan) throw new Error("build turn without a plan");
-            const errors = checkPlan(t.plan);
-            if (errors.length) throw new Error(`plan: ${errors.join("; ")}`);
-            const planTurn = turns.find((x) => x.n === t.planTurn);
-            layerTypes = Object.fromEntries(t.plan.layers.map((l) => [l.id, l.type ?? "other"]));
-            if (useGuide) {
-                const g = guideSection(t.plan.layers.map((l) => l.type ?? "other"));
-                sections.push(g.section);
-                guide = g.record;
-            }
-            sections.push({ title: "Conversation so far", body: earlierRequests(history) });
-            sections.push({
-                title: "Layer plan (reviewed by the user)",
-                body:
-                    `${json(t.plan)}\n\n` +
-                    "Write the recipe for this plan: one emitter per layer, in the same order and with the same ids. Follow each " +
-                    "layer's role, purpose, startSec, lifetimeSec, blend, emission, motion and look; use the plan's name and durationSec. " +
-                    "Build each layer as the layer guide's entry for its type says, within its hard limits.",
-            });
-            const original = planTurn?.request.trim() ?? "";
-            request = [original && `Original request:\n\n${original}`, t.request.trim() && `Note from the user for this build:\n\n${t.request.trim()}`].filter(Boolean).join("\n\n") || "Write the recipe for the layer plan above.";
-            const ids = t.plan.layers.map((l) => l.id);
-            toRecipe = (recipe) => {
-                const got = ((recipe as ParticleRecipe).emitters ?? []).map((e) => e.id);
-                if (got.join(",") !== ids.join(",")) notes.push(`emitters [${got.join(", ")}] differ from the plan [${ids.join(", ")}]`);
-                return recipe;
-            };
-        } else {
-            if (!t.layer) throw new Error("layer turn without a layer id");
-            contextFiles.push(LAYER_CONTRACT);
-            const base = baseTurnOf(turns, t.baseTurn);
-            if (!base) throw new Error("no valid recipe in this session to change");
-            baseRecipeTurn = base.n;
-            const recipe = recipeOf(session, base.n);
-            const index = recipe.emitters.findIndex((e) => e.id === t.layer);
-            if (index < 0) throw new Error(`recipe of turn ${base.n} has no emitter "${t.layer}"`);
-            const type: LayerType = t.layerType ?? base.result?.layerTypes?.[t.layer] ?? "other";
-            layerTypes = { ...(base.result?.layerTypes ?? {}), [t.layer]: type };
-            if (useGuide) {
-                const g = guideSection([type]);
-                sections.push(g.section);
-                guide = g.record;
-            }
-            sections.push({ title: "Conversation so far", body: earlierRequests(history) });
-            sections.push({ title: `Current recipe (the answer to request ${base.n})`, body: json(recipe) });
-            const kindLine = type === "other" ? "" : ` It is a ${type} layer: build it as the layer guide's layer.${type} entry says.`;
-            sections.push({ title: "Layer to change", body: `Emitter "${t.layer}" (emitters/${index}). Answer with this emitter only.${kindLine}` });
-            schema = emitterSchema(session);
-            toRecipe = (response) => {
-                const emitter = (response as { emitter?: ParticleRecipe["emitters"][number] }).emitter;
-                if (!emitter || typeof emitter !== "object") throw new Error("answer has no emitter");
-                if (emitter.id !== t.layer) {
-                    notes.push(`the model renamed the layer to "${emitter.id}"; kept "${t.layer}"`);
-                    emitter.id = t.layer!;
-                }
-                const emitters = recipe.emitters.map((e, i) => (i === index ? emitter : e));
-                return { ...recipe, emitters };
-            };
-        }
-
-        const dir = join(turnsDir(ROOT, session), pad(n));
-        const shared = {
-            knowledgeManifestSha256,
-            guide,
-            sections: sections.filter((x) => x.body.trim()).map((x) => x.title),
-            historyTurns: history.map((x) => x.n),
-            baseRecipeTurn,
-        };
-        if (kind === "plan") {
-            const r = await runPlan(session, t, contextFiles, sections.filter((x) => x.body.trim()), dir);
-            writeTurn(session, {
-                ...t,
-                status: "done",
-                finishedAt: new Date().toISOString(),
-                assembled: { files: r.context, ...shared, promptSha256: sha256(r.prompt), promptEstTokens: estTokens(r.prompt) },
-                result: r.result,
-            });
-            return r.result.valid ? 0 : 1;
-        }
-
-        mkdirSync(join(ROOT, "public/recipes/playground", session), { recursive: true });
-        const { manifest, findings } = await runGeneration({
-            request,
-            variant: `playground-${kind}`,
-            contextFiles,
-            sections,
-            schema,
-            toRecipe,
-            dir,
-            runId: `${session}-t${pad(n)}`,
-            previewName: `playground/${session}/t${pad(n)}`,
-        });
-        const prompt = readFileSync(join(dir, "prompt.md"), "utf8");
-        const r = manifest.result;
-        writeTurn(session, {
-            ...t,
-            status: "done",
-            finishedAt: new Date().toISOString(),
-            assembled: { files: manifest.context, ...shared, promptSha256: sha256(prompt), promptEstTokens: estTokens(prompt) },
-            result: {
-                runDir: rel(dir),
-                model: `${manifest.settings.model} (${manifest.settings.reasoningEffort})`,
-                exitCode: r.exitCode,
-                latencyMs: r.latencyMs,
-                usage: r.usage,
-                parseError: r.parseError,
-                valid: r.valid,
-                errors: r.errors.map((e) => `${e.path || "(root)"}: ${e.message}`),
-                previewName: manifest.previewName,
-                inspectorRun: manifest.inspectorRun,
-                findings: findings.length,
-                notes,
-                layerTypes,
-            },
-        });
-        return r.valid ? 0 : 1;
+        if (t.kind === "assemble") return await assembleTurn(session, t);
+        if (t.kind === "layer-edit" || t.kind === "layer-revert" || t.kind === "layer-add" || t.kind === "layer-remove") return await layerTurn(session, t);
+        throw new Error(`turn kind "${t.kind}" was removed: the playground assembles from the layer library and edits its layers`);
     } catch (e) {
         writeTurn(session, { ...t, status: "failed", finishedAt: new Date().toISOString(), error: (e as Error).message });
         throw e;
     }
+}
+
+/**
+ * assemble: the request → layers picked from the layer library (src/layerlib: Particles Library favourites cut into
+ * layers and tagged) and placed. With history, the conversation's current assembled effect goes along, so a follow-up
+ * changes it. The answer is pointers to layers and their placement; the page queries the layers live and composes them.
+ */
+async function assembleTurn(session: string, t: PlaygroundTurn): Promise<number> {
+    const dir = join(turnsDir(ROOT, session), pad(t.n));
+    const progress: string[] = [];
+    const say = (s: string) => {
+        console.log(s);
+        progress.push(s);
+        writeTurn(session, { ...t, progress: [...progress] });
+    };
+    let refMs = 0;
+    if (t.refs?.length) {
+        say(`reading references (${t.refs.length})`);
+        const r = await readReference({ session, request: t.request, refs: t.refs, dir });
+        t = { ...t, refNote: r.note };
+        refMs = r.ms;
+        say(`reference: ${r.note.summary}`);
+    }
+    const earlier = earlierTurns(session, t.n);
+    const base = t.context.history ? baseOf(earlier, t.baseTurn) : undefined;
+    const prev = base ? readAssembled(session, base.n) : undefined;
+    const previous =
+        base && prev
+            ? { requests: effectRequests(earlier, base.n), layers: prev.layers, blueprint: prev.blueprint }
+            : undefined;
+    // The dev server's address (playground-plugin.ts): the compare step pictures the result beside its reference.
+    const r = await pickLayers({ request: withReference(t.request, t.refNote), previous, dir, base: process.env.LAYERLIB_BASE, turn: { session, n: t.n }, say });
+    const { answer, layers, problems, ms, tuneNote, tuned, blueprint, compared } = r;
+    const recipe: AssembledLayers = { format: ASSEMBLED_FORMAT, name: answer.name, request: t.request, summary: answer.summary, layers, missing: answer.missing, problems, tuneNote, tuned, blueprint, compared };
+    writeFileSync(join(dir, "assembled.json"), JSON.stringify(recipe, null, 2) + "\n");
+    const previewName = `playground/${session}/t${pad(t.n)}`;
+    mkdirSync(join(ROOT, "public/recipes/playground", session), { recursive: true });
+    writeFileSync(join(ROOT, "public/recipes", `${previewName}.json`), JSON.stringify(recipe, null, 2) + "\n");
+    writeTurn(session, {
+        ...t,
+        progress,
+        status: "done",
+        finishedAt: new Date().toISOString(),
+        result: {
+            runDir: rel(dir),
+            model: modelLabel(VIBE_MODEL),
+            exitCode: 0,
+            latencyMs: ms + refMs,
+            usage: null,
+            parseError: null,
+            valid: true,
+            errors: [],
+            previewName,
+            // What the user reads in the chat: the effect, and what the library could not give. Layers and placements
+            // stay in assembled.json.
+            notes: [...(t.refNote ? [`Reference: ${t.refNote.summary}`] : []), ...vibeNotes(r)],
+        },
+    });
+    return 0;
+}
+
+/** The turn a new one builds on: the one asked for, else the latest whose effect is valid. */
+function baseOf(earlier: PlaygroundTurn[], wanted: number | undefined): PlaygroundTurn | undefined {
+    return [...earlier].reverse().find((x) => EFFECT_KINDS.includes(x.kind) && x.status === "done" && x.result?.valid && (wanted === undefined || x.n === wanted));
+}
+
+function readAssembled(session: string, n: number): AssembledLayers {
+    return JSON.parse(readFileSync(join(turnsDir(ROOT, session), pad(n), "assembled.json"), "utf8")) as AssembledLayers;
+}
+
+/** The effect-level requests up to a turn (layer edits are the layer's own history). */
+const effectRequests = (earlier: PlaygroundTurn[], upTo: number) =>
+    earlier.filter((x) => x.kind === "assemble" && x.n <= upTo && x.status === "done").map((x) => withReference(x.request, x.refNote));
+
+/**
+ * layer-edit: one layer of the effect on screen (baseTurn) changed by an agent as asked, the other layers locked.
+ * layer-revert: that layer's edit taken back. layer-add: a library layer added after the others (its key goes on the
+ * turn, so the turn shows in that layer's chat). layer-remove: that layer taken out, the others' keys kept. Each writes a new effect, so Before / After and later turns work as for assemble.
+ */
+async function layerTurn(session: string, t: PlaygroundTurn): Promise<number> {
+    if (!t.layerKey && t.kind !== "layer-add") throw new Error("no layer given");
+    const dir = join(turnsDir(ROOT, session), pad(t.n));
+    mkdirSync(dir, { recursive: true });
+    const earlier = earlierTurns(session, t.n);
+    const base = baseOf(earlier, t.baseTurn);
+    if (!base) throw new Error("no effect to change: assemble one first");
+    const prev = readAssembled(session, base.n);
+    const previewName = `playground/${session}/t${pad(t.n)}`;
+    const outFile = `/recipes/${previewName}.json`;
+    const progress: string[] = [];
+    const say = (s: string) => {
+        console.log(s);
+        progress.push(s);
+        writeTurn(session, { ...t, progress: [...progress] });
+    };
+    let recipe: AssembledLayers, notes: string[], ms = 0, model = "code";
+    if (t.kind === "layer-add") {
+        const card = readCards().find((c) => c.id === t.add?.layerId);
+        if (!card) throw new Error(`no layer ${t.add?.layerId} in the library (cards.json)`);
+        const added = addLayer(prev, card, t.add?.scale);
+        recipe = added.recipe;
+        t = { ...t, layerKey: added.key };
+        const l = recipe.layers.at(-1)!;
+        notes = [`Add layer ${card.tags?.role ?? "?"} · ${card.objectName} (${card.sourceName}): ×${l.scale}, draw order ${l.sortingOrder ?? 0}, standing at its original position.`];
+    } else if (t.kind === "layer-remove") {
+        recipe = removeLayer(prev, t.layerKey!);
+        const gone = prev.layers[layerKeys(prev.layers).indexOf(t.layerKey!)];
+        const card = readCards().find((c) => c.id === gone.layerId);
+        const name = card ? `${card.tags?.role ?? "?"} · ${card.objectName} (${card.sourceName})` : t.layerKey;
+        notes = [`Removed layer ${name} from the effect, ${recipe.layers.length} layers left. Before / After to compare.`];
+    } else if (t.kind === "layer-revert") {
+        recipe = revertLayer(prev, t.layerKey!);
+        notes = [`Layer ${t.layerKey}: every edit dropped, back to the original layer in the library.`];
+    } else {
+        const r = await editLayer({
+            session,
+            n: t.n,
+            dir,
+            base: prev,
+            baseFile: `/recipes/${base.result!.previewName}.json`,
+            requests: effectRequests(earlier, base.n),
+            layerKey: t.layerKey!,
+            request: t.request,
+            references: t.refs?.length ? { pictures: refPictures(session, t.refs), listing: refListing(t.refs) } : undefined,
+            previewBase: process.env.LAYERLIB_BASE,
+            outFile,
+            say,
+        });
+        ({ recipe, notes, ms, model } = r);
+    }
+    writeFileSync(join(dir, "assembled.json"), JSON.stringify(recipe, null, 2) + "\n");
+    mkdirSync(join(ROOT, "public/recipes/playground", session), { recursive: true });
+    writeFileSync(join(ROOT, "public/recipes", `${previewName}.json`), JSON.stringify(recipe, null, 2) + "\n");
+    writeTurn(session, {
+        ...t,
+        baseTurn: base.n,
+        progress,
+        status: "done",
+        finishedAt: new Date().toISOString(),
+        result: { runDir: rel(dir), model, exitCode: 0, latencyMs: ms, usage: null, parseError: null, valid: true, errors: [], previewName, notes },
+    });
+    return 0;
 }
 
 async function main(args: string[]): Promise<number> {

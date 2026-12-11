@@ -1,0 +1,107 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Layer library: scales checked and particle systems tuned by the knowledge base, for the picked layers (src/layerlib/assemble.ts tune). A tune value of 1 (gravityUp 0, tint [1, 1, 1], recolorTo \"\") means as it is; recolorTo and brightness recolour the layer's shader output.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "layerId": {
+            "type": "string"
+          },
+          "scale": {
+            "type": "number"
+          },
+          "offsetY": {
+            "type": "number"
+          },
+          "tune": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "lifetime": {
+                "type": "number"
+              },
+              "duration": {
+                "type": "number",
+                "description": "× the layer's cycle (how long a rate layer emits, a loop's period); 1 = as it is."
+              },
+              "speed": {
+                "type": "number"
+              },
+              "size": {
+                "type": "number"
+              },
+              "rate": {
+                "type": "number"
+              },
+              "gravityUp": {
+                "type": "number"
+              },
+              "opacity": {
+                "type": "number"
+              },
+              "tint": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "brightness": {
+                "type": "number",
+                "description": "Recolour: × brightness of what the layer draws; 1 = as it is."
+              },
+              "recolorTo": {
+                "type": "string",
+                "description": "The colour the layer should show, #RRGGBB; code recolours what its shader draws (texture included) from the colour it shows now. \"\" keeps its colour."
+              },
+              "loop": {
+                "type": "string",
+                "enum": [
+                  "keep",
+                  "once",
+                  "loop"
+                ],
+                "description": "The layer's cycle: keep = as it is now; once = one cycle, then it ends (a one-shot); loop = repeats its cycle (a sustained effect)."
+              }
+            },
+            "required": [
+              "lifetime",
+              "duration",
+              "speed",
+              "size",
+              "rate",
+              "gravityUp",
+              "opacity",
+              "tint",
+              "brightness",
+              "recolorTo",
+              "loop"
+            ]
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "layerId",
+          "scale",
+          "offsetY",
+          "tune",
+          "why"
+        ]
+      }
+    },
+    "note": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "layers",
+    "note"
+  ]
+}

@@ -57,7 +57,9 @@ export function toUnityData(recipe: ParticleRecipe, index: number): { data: IUni
 
     const main = d.main;
     main.duration = e.durationSec ?? recipe.durationSec;
-    main.loop = false;
+    main.loop = e.loop ?? false;
+    // The engine's prewarm runs the longest start lifetime before the first frame, looping systems only (G6).
+    main.prewarm = e.prewarm ?? false;
     main.startDelay = UnityConstant(e.startSec);
     main.startLifetime = rangeCurve(e.lifetimeSec);
     main.startSpeed = rangeCurve(e.speedMps);
@@ -83,6 +85,8 @@ export function toUnityData(recipe: ParticleRecipe, index: number): { data: IUni
     shape.angle = e.shape.angleDeg ?? 25;
     // Unity shapes emit along +Z; the recipe's along +Y (up). Unity's (-90, 0, 0) turns +Z into +Y.
     shape.rotation = [-90, 0, 0];
+    // The shape matrix is T(position) · R(rotation): the offset is not turned by the rotation, so it stays Y-up.
+    shape.position = e.shape.offsetM ? [...e.shape.offsetM] : [0, 0, 0];
     if (e.shape.angleDeg !== undefined && e.shape.type !== "cone") {
         issues.push({ emitterId: e.id, field: "shape.angleDeg", severity: "unsupported", note: "only used by cone" });
     }

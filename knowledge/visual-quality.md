@@ -1,6 +1,6 @@
 ---
 id: visual.quality
-version: 0.1.1
+version: 0.2.0
 status: draft
 tags: [readability, silhouette, hierarchy, composition, style-consistency]
 ---
@@ -26,7 +26,9 @@ The rubric judges intent, timing, motion, hierarchy, colour and polish from fram
 | 0.3–0.6 s | sparks at the edge |
 | afterwards | smoke and embers |
 
-Supporting layers are smaller, thinner or fainter than the dominant one.
+Supporting layers are smaller, thinner or fainter than the dominant one. Bodies stay in mid values (never pure black
+or pure white); only the dominant element, and only at its peak, reaches the highest value. One dominant hue; an
+accent colour stays small and less saturated.
 
 **Why.** Hierarchy was the weakest rubric dimension in baseline A (3.42 / 5). Layers that are equal in size,
 brightness and timing compete.
@@ -43,7 +45,9 @@ name the main shape.
 opacity.
 
 **Evidence.** Dev scores (`evals/baselines/a-20261208/scores.md`): hierarchy 2–3 where layers overlap in role
-(fire-001-r1, fire-004, fire-012-r1).
+(fire-001-r1, fire-004, fire-012-r1). Riot: one primary element with high value, opacity and a sharp silhouette,
+secondary elements lower in value and simpler (https://www.vfxapprentice.com/blog/10-league-of-legends-vfx-design-tips,
+https://www.leagueoflegends.com/en-us/news/dev/clarity-in-league/).
 
 ## quality.silhouette · hypothesis
 

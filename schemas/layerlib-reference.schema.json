@@ -1,0 +1,34 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Layer library: what a reference the user attached (pictures, frames of a video) shows as a particle effect (src/layerlib/reference.ts).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "summary": { "type": "string", "description": "English, 1-2 sentences for the chat: what effect the reference shows and what will be taken from it." },
+    "effect": { "type": "string", "description": "What the effect is (fire, explosion, magic burst, smoke column, portal…), in a few words." },
+    "kind": { "type": "string", "enum": ["sustained", "one-shot", "unclear"], "description": "sustained: it keeps going (a loop); one-shot: it starts, peaks and ends." },
+    "style": { "type": "string", "description": "stylized, cartoon, toon, anime, realistic, pixel…, with what shows it (hard edges, flat colour, soft gradients…)." },
+    "colors": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Each colour with a hex value and where it is: \"#fff4c2 hot core\", \"#ff7a1a body\", \"#3a3a3a smoke\"."
+    },
+    "shape": { "type": "string", "description": "Silhouette and size: tall/wide, tapered, ring, column…, how big next to what else is in the frame, where it starts (ground, a point, a hand)." },
+    "motion": { "type": "string", "description": "Directions and speed of the parts; for frames of a video, what happens over time with the times (appears, peaks, fades, loops). For a still picture, what the shapes suggest, and say it is a guess." },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "role": { "type": "string", "enum": ["flash", "energy-core", "gas-puffs", "smoke", "sparks", "embers", "debris", "shockwave", "glints", "glow", "other"] },
+          "look": { "type": "string", "description": "How this part looks: its texture (soft blob, wispy flame, streak, star…), colour, size, count, blending (glowing/additive or solid)." }
+        },
+        "required": ["role", "look"]
+      },
+      "description": "The visible parts of the effect, main part first."
+    },
+    "ignore": { "type": "string", "description": "What in the reference is not the effect (UI, background, characters, watermark), or what the request says to leave out; empty if nothing." }
+  },
+  "required": ["summary", "effect", "kind", "style", "colors", "shape", "motion", "layers", "ignore"]
+}

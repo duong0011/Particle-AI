@@ -1,11 +1,11 @@
 ---
 id: particle.lifecycle
-version: 0.1.1
+version: 0.1.2
 status: draft
-tags: [emission, lifetime, velocity, gravity, drag, rendering, recipe-0.1.0]
+tags: [emission, lifetime, velocity, gravity, drag, rendering, loop, recipe-0.2.0]
 ---
 
-# Particle lifecycle in recipe 0.1.0
+# Particle lifecycle in recipe 0.2.0
 
 How the recipe fields turn into what is on screen. Kinds:
 - **engine**: how the renderer behaves, measured by the inspector.
@@ -157,12 +157,40 @@ it; an additive layer cannot.
 **Evidence.** The inspector limits line "texture, blend mode, stretched length and draw order act after the
 simulation".
 
+## lifecycle.loop · engine
+
+**Principle.** `loop: true` repeats an emitter's cycle (its `durationSec`, else the recipe's) until the effect is
+stopped. Rate emission never pauses, and a burst fires again at the start of every cycle. `prewarm: true` (looping
+only) runs the emitter for one longest lifetime before the first frame, so particles of every age are already alive.
+`shape.offsetM` moves where the shape sits; it does not change the emission direction.
+
+**Why.** A fire, torch, aura or smoke column keeps going. Without loop the effect empties after its last lifetime;
+without prewarm the first second shows an empty or half-built fire.
+
+**Example.** A glow that never fades out: `burst.count` [1, 1], `loop: true`, `durationSec` 1, `lifetimeSec` [1, 1].
+A new glow is born in the step the old one dies.
+
+**Exceptions.** Prewarm shifts a looping burst: its cycles then start one longest lifetime (modulo the cycle) earlier.
+A looping recipe never ends, so `durationSec` of the recipe is only how long the review watches it, and the
+inspector's capture window.
+
+**Common failure.** A "burning" fire built from one-shot layers with `durationSec` 2–3 s: it burns once and dies.
+Prewarm without loop: rejected by `checkRecipe` (G6).
+
+**Verify.** `inspect capture`: the overview ends "Capture stopped at max-sec … looping emitters … never end";
+conformance `burst.count` lists the births of every cycle.
+
+**Evidence.** `src/tests/recipe-loop.test.ts` (births per cycle, prewarm ages, offset positions);
+`public/recipes/references/real-fire.json` captured with no conformance mismatch.
+
 ## lifecycle.format-limits · engine
 
-**Principle.** Recipe 0.1.0 cannot express:
+**Principle.** Recipe 0.2.0 cannot express:
 - shockwave rings, decals or ground marks, mesh flashes;
-- flipbook or flame textures, light rays;
-- velocity-scaled streaks, size by speed, sub-emitters.
+- flipbook or flame textures, light rays, shader effects (scrolling noise, UV distortion, colour grading);
+- screen distortion or heat haze;
+- velocity-scaled streaks, size by speed, sub-emitters;
+- a size that differs per axis, an emission-rate curve, premultiplied blending.
 
 The only textures are `soft` (round blurred dot) and `default`.
 
@@ -171,11 +199,13 @@ The only textures are `soft` (round blurred dot) and `default`.
 **Example.** For a ground shockwave, use a short, wide `hemisphere` burst of flat-moving additive particles (speed
 6–10, drag 15), or leave it out.
 
-**Exceptions.** None until the format changes.
+**Exceptions.** None until the format changes. Leave out a layer whose only job is one of these (heat haze):
+drawing it with soft dots adds a visible layer that was never meant to be seen.
 
 **Common failure.** Expecting a single soft particle to read as a flame shape. Flames must be built from several
 overlapping puffs.
 
 **Verify.** `checkRecipe` rejects unknown fields.
 
-**Evidence.** `references/fire-explosion/README.md` ("shapes this recipe format cannot express").
+**Evidence.** `references/fire-explosion/README.md` ("shapes this recipe format cannot express");
+`references/real-fire/README.md` ("What recipe 0.2.0 can and cannot express").

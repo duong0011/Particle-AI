@@ -1,6 +1,7 @@
 // Runs every analyzer over one capture, applies the finding rules (spec 8.1) and assigns stable evidence and finding
 // ids (spec 8.2). Pure: the same capture and recipe always give the same analysis.
 import type { ParticleRecipe } from "../../recipe";
+import { loopHandoff } from "../../recipe-warnings";
 import type { CaptureResult } from "../schema";
 import { round6 } from "../capture/round";
 import { conformance } from "./conformance";
@@ -44,7 +45,8 @@ function rules(ctx: ReturnType<typeof buildContext>, e: EmitterContext, drafts: 
         }
     }
 
-    if (life.deaths > 0 && life.visible_at_death / life.deaths >= R2_RATIO) {
+    // A looping burst that hands off to the next cycle's particle ends at full opacity on purpose (loopHandoff).
+    if (life.deaths > 0 && life.visible_at_death / life.deaths >= R2_RATIO && !loopHandoff(ctx.recipe, r)) {
         const lifeKey = key("lifecycle");
         const window = drafts.find((d) => d.key === lifeKey)?.time_range_s ?? null;
         out.push({

@@ -1,0 +1,36 @@
+{
+  "schema": "skin-source/2",
+  "name": "real-fire",
+  "note": "Preview-only material trial (?skin=real-fire): each role is drawn with the Real Fire material from the ParticlePower pack, its AllIn1Vfx shader translated to GLSL for the material's keywords with the Particles Library app's toolchain. npm run skin -- real-fire builds public/skins/real-fire/ (git-ignored): third-party shader and textures (AllIn1VfxToolkit demo), for local trials only. Roles, sheets and vertex streams as in the Real Fire prefab. Not drawn: the heat-haze layer (GrabPass distortion) and custom-data streams (zero; they only offset texture scrolling, which these materials do not use).",
+  "source": {
+    "library": "ParticlePower",
+    "ps_id": "e07dd69edaa0",
+    "pack": "~/Library/Application Support/ParticlePower/packs/e07dd69edaa0.ppk",
+    "blobs": "~/Library/Application Support/ParticlePower/blobs/<sha256>"
+  },
+  "textures": {
+    "DistortionRing6.png": "9939ed337ed6d871d33f555bcc5e96637dfbc7484c4f0ed73ee474ce0c754985",
+    "DistortionSmoke3.png": "25149208b138c981ae0c6caa3880ec18e1890c8be91ea21d3e0582e33c459d6d",
+    "Fire21.png": "bd9d691f273ff4210721b352578e15f8085b8a55a8932bfc5a9ec51208869e0f",
+    "Glow.png": "30ff0ad6bc4996e826ece6c1f51d048aee7c365a3f0b0834a28483032459b705",
+    "Gradient2.png": "068884624a3e5cfe0f3ec097118f570060fbab370eb4c9409076a108a5f0f379",
+    "Noise101.png": "585cedce1ce6cc9790ed9f42490e2fbafa107febf5dac7d0268052a803309a9e",
+    "Noise105.png": "cc3ebc99c1de4099029349fcd9c3a768899cd78bcf5b61aecda82892cd8235b9",
+    "Noise112.png": "0e26f4972dac925850e6b22e94ab13a9223f9abc525a24661e9e4f497a15d5a1",
+    "Noise40.png": "9802fad49d9bf0b6fe4792cc9d115070018e5e056de13a491a6a497092e41eec",
+    "Noise7.png": "a4704c3c7555724728efdd2007f2e7d910255f097ac4e5f0cd11b8940eee42c0",
+    "Noise8.png": "708366b04db18bc6415f6c87d72c628590cfecf931045338dfe09d8a77b4d271",
+    "Noise9.png": "5fabd7a34e36544b7b710dc34c4f300ba339bc4214d306b033a92e4bc84fda5c",
+    "PerlinNoise.png": "7a2555485e71a67e83e4d945f3fde875e5605b8654ed9983c5588429dfb56eeb",
+    "Smoke10.png": "f47b8c14086b02a436a7f2dff039f9ba9dcb68dd0ff7a2edfa12c94bb0aeb6f8",
+    "Smoke17.png": "9cf2089d4f420b21f893985a6d804deee4ab7fa96ba3b12e5ff913ad0443e407",
+    "Smoke3.png": "1a7cf75a1a5956e95f5ef3c39a247a6f365f3a237b5652e5c022353220b41b6f",
+    "Sparks4.png": "9c6f6aa9f01941c675f7818dbcd4d7af12a481dc9ab5436641e36824655c7f5d"
+  },
+  "layers": [
+    {"role": "glow", "keywords": ["glow", "halo", "light", "bloom"], "material": "Materials/GlowFireRed.mat", "vertexStreams": [0, 1, 3, 4]},
+    {"role": "sparks", "keywords": ["spark", "ember", "cinder"], "material": "Materials/Fire_Sparks.mat", "tiles": [2, 2], "vertexStreams": [0, 1, 3, 4]},
+    {"role": "smoke", "keywords": ["smoke", "soot", "plume"], "material": "Materials/Smoke2.mat", "tiles": [2, 2], "vertexStreams": [0, 1, 3, 4, 31]},
+    {"role": "flame", "keywords": ["flame", "fire", "core", "tongue", "body"], "material": "Materials/FireReal.mat", "tiles": [2, 2], "vertexStreams": [0, 1, 3, 4, 31]}
+  ]
+}

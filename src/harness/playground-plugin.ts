@@ -1,30 +1,68 @@
 // Dev-server API for the prompt playground (the panel in src/playground.ts). Each turn runs in its own process
 // (src/harness/playground.ts) because a model call takes minutes; the panel polls the session.
-//   GET  /api/playground/info                         context sizes (estimates)
 //   GET  /api/playground/sessions                     sessions, newest first
 //   POST /api/playground/sessions                     new session
 //   GET  /api/playground/sessions/<id>                session with its turns
 //   DELETE /api/playground/sessions/<id>              deletes a session: its folder and its preview copies
 //   POST /api/playground/sessions/prune               { keep: [ids] }: deletes every other session
 //                                                     (sessions with a running turn are kept in both cases)
-//   POST /api/playground/sessions/<id>/turns          starts a turn: { kind, request, history, knowledge } and
-//        baseTurn (recipe to start from), planTurn + plan (build), layer (layer); see TurnKind
+//   POST /api/playground/sessions/<id>/turns          starts a turn: { request, history, baseTurn? }: layers picked
+//        from the layer library; { kind: "layer-edit", layerKey, request, baseTurn }: one layer of that effect changed
+//        by an agent; { kind: "layer-revert", layerKey, baseTurn }: that layer's edit taken back;
+//        { kind: "layer-add", layerId, scale?, baseTurn }: a library layer added to that effect;
+//        { kind: "layer-remove", layerKey, baseTurn }: that layer taken out (see TurnKind)
 //   POST /api/playground/sessions/<id>/turns/<n>/stop stops a running turn
-//   GET  /api/playground/sessions/<id>/turns/<n>/prompt  the exact prompt the model got (text)
+//   GET  /api/playground/models                       the models Codex offers this account (CodexModel[])
+//   POST /api/playground/sessions/<id>/refs           stores a reference the user attached: { kind: "image" | "video",
+//        name, files: [data URL], durationSec?, frameTimes? } (a picture, or frames the page took from a video) → RefMeta
+//   GET  /api/playground/sessions/<id>/refs/<ref>/<file> one of its pictures
+// A turn takes references as { refs: [refId] } next to its request (assemble and layer-edit), and a model as
+// { model: { model, reasoningEffort } } for every step of it (left out: each step's own default).
 // Only one turn runs per session at a time: a follow-up builds on the previous answer.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Plugin } from "vite";
-import { LAYER_TYPES, checkPlan, type LayerPlan, type LayerType } from "../layer-plan";
-import { entryId, isCommon, readGuide } from "./layer-guide";
-import { SESSION_ID, sessionDir, sessionsDir, turnFile, turnsDir, type PlaygroundTurn, type TurnKind } from "./playground-store";
-
-const KINDS: TurnKind[] = ["recipe", "plan", "build", "layer"];
+import { EFFECT_KINDS, REF_FILE, REF_ID, SESSION_ID, refDir, sessionDir, sessionsDir, turnFile, turnsDir, type PlaygroundTurn, type RefMeta, type TurnKind } from "./playground-store";
 
 const MAX_REQUEST = 8000;
+/** References per turn, pictures per reference (a video's frames), bytes per picture, bytes per upload. */
+const MAX_REFS = 6;
+const MAX_FILES = 12;
+const MAX_PICTURE = 8 * 1024 * 1024;
+const MAX_BODY = 80 * 1024 * 1024;
+/** What a request says when the user sent only references. */
+const REF_ONLY = { assemble: "Make an effect like the attached reference.", layer: "Change this layer to look like the attached reference." };
+
+/** A model the chat offers: one Codex lists for this account. */
+export interface CodexModel {
+    slug: string;
+    name: string;
+    description: string;
+    efforts: string[];
+    defaultEffort: string;
+}
+
+/**
+ * The models Codex lists for the signed-in account, from the cache it keeps ($CODEX_HOME/models_cache.json, refreshed
+ * by Codex itself), best first. Hidden ones (visibility "hide") are left out, as Codex's own picker does.
+ */
+function codexModels(): CodexModel[] {
+    const file = join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "models_cache.json");
+    if (!existsSync(file)) throw new Error(`no Codex model list at ${file}: run codex once to fetch it`);
+    type Entry = { slug: string; display_name?: string; description?: string; visibility?: string; priority?: number; default_reasoning_level?: string; supported_reasoning_levels?: { effort: string }[] };
+    const models = (JSON.parse(readFileSync(file, "utf8")) as { models?: Entry[] }).models ?? [];
+    return models
+        .filter((m) => m.visibility !== "hide" && m.supported_reasoning_levels?.length)
+        .sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99))
+        .map((m) => {
+            const efforts = m.supported_reasoning_levels!.map((l) => l.effort);
+            return { slug: m.slug, name: m.display_name ?? m.slug, description: m.description ?? "", efforts, defaultEffort: efforts.includes(m.default_reasoning_level ?? "") ? m.default_reasoning_level! : efforts[0] };
+        });
+}
 
 function alive(pid: number | undefined): boolean {
     if (!pid) return false;
@@ -38,6 +76,8 @@ function alive(pid: number | undefined): boolean {
 
 export function playground(): Plugin {
     let root = "";
+    // This dev server's address: a turn pictures the effect and its reference through it (layerlib.html).
+    let base = "";
 
     const readTurns = (id: string): PlaygroundTurn[] => {
         const dir = turnsDir(root, id);
@@ -63,72 +103,71 @@ export function playground(): Plugin {
         return { ...meta, turns: readTurns(id) };
     };
 
-    const contextInfo = () => {
-        const est = (path: string) => (existsSync(join(root, path)) ? Math.round(readFileSync(join(root, path), "utf8").length / 4) : 0);
-        let knowledge = { files: 0, estTokens: 0 };
-        try {
-            const m = JSON.parse(readFileSync(join(root, "knowledge/manifest.json"), "utf8"));
-            const files = m.files.filter((f: { status: string }) => f.status !== "retired");
-            knowledge = { files: files.length, estTokens: files.reduce((a: number, f: { estTokens: number }) => a + f.estTokens, 0) };
-        } catch {
-            // no knowledge manifest: the panel shows 0 files
-        }
-        let guide = { commonTokens: 0, catalogueTokens: 0, types: {} as Record<string, number> };
-        try {
-            const { entries } = readGuide(root);
-            const tokens = (text: string) => Math.round(text.length / 4);
-            const all = [...entries.values()];
-            guide = {
-                commonTokens: all.filter((e) => isCommon(e.id)).reduce((a, e) => a + tokens(e.text), 0),
-                catalogueTokens: all.filter((e) => !isCommon(e.id)).reduce((a, e) => a + tokens(e.useFor) + 6, 0),
-                types: Object.fromEntries(LAYER_TYPES.map((t) => [t.id, tokens(entries.get(entryId(t.id))?.text ?? "")])),
-            };
-        } catch {
-            // no guide file: the panel shows 0
-        }
-        return { contract: { estTokens: est("src/harness/contract.md") }, knowledge, guide };
-    };
-
     const startTurn = (id: string, body: Record<string, unknown>) => {
         const bad = (error: string) => ({ status: 400, body: { error } });
-        const kind = (body.kind ?? "recipe") as TurnKind;
-        if (!KINDS.includes(kind)) return bad(`kind must be ${KINDS.join(" | ")}`);
-        const request = typeof body.request === "string" ? body.request.trim() : "";
-        // A build may go without a note: the plan is the request.
-        if (!request && kind !== "build") return bad("empty request");
+        const kind = (body.kind ?? "assemble") as TurnKind;
+        if (!["assemble", "layer-edit", "layer-revert", "layer-add", "layer-remove"].includes(kind)) return bad("a turn assembles (layers from the library), edits, adds or removes a layer, or takes a layer's edit back");
+        const codeOnly = kind === "layer-revert" || kind === "layer-add" || kind === "layer-remove";
+        const layerKey = typeof body.layerKey === "string" && kind !== "layer-add" ? body.layerKey : "";
+        if (kind !== "assemble" && kind !== "layer-add" && !layerKey) return bad("which layer: layerKey");
+        let add: PlaygroundTurn["add"];
+        if (kind === "layer-add") {
+            if (typeof body.layerId !== "string" || !body.layerId) return bad("which library layer: layerId");
+            if (body.scale !== undefined && body.scale !== null && !(typeof body.scale === "number" && body.scale > 0 && body.scale <= 20)) return bad("scale: a number in 0–20");
+            add = { layerId: body.layerId, ...(typeof body.scale === "number" ? { scale: body.scale } : {}) };
+        }
+        const refIds = Array.isArray(body.refs) ? body.refs : [];
+        if (refIds.length && codeOnly) return bad("this turn takes no references");
+        if (refIds.length > MAX_REFS) return bad(`at most ${MAX_REFS} references per request`);
+        const refs: RefMeta[] = [];
+        for (const r of refIds) {
+            const file = typeof r === "string" && REF_ID.test(r) ? join(refDir(root, id, r), "meta.json") : "";
+            if (!file || !existsSync(file)) return bad(`no reference ${String(r)} in this session`);
+            refs.push(JSON.parse(readFileSync(file, "utf8")) as RefMeta);
+        }
+        // A code-only turn's line in the chat; the page sends the layer's name as request.
+        const named = typeof body.request === "string" && body.request.trim() ? body.request.trim().slice(0, 200) : "";
+        const typed =
+            kind === "layer-revert"
+                ? `Undo layer ${layerKey}`
+                : kind === "layer-remove"
+                  ? `Remove layer ${named || layerKey}`
+                  : add
+                    ? `Add layer ${named || add.layerId}${add.scale !== undefined ? ` ×${add.scale}` : ""}`
+                    : typeof body.request === "string"
+                      ? body.request.trim()
+                      : "";
+        const request = typed || (refs.length ? REF_ONLY[kind === "assemble" ? "assemble" : "layer"] : "");
+        if (!request) return bad("empty request");
         if (request.length > MAX_REQUEST) return bad(`request over ${MAX_REQUEST} characters`);
+        let modelChoice: PlaygroundTurn["modelChoice"];
+        if (body.model !== undefined && body.model !== null) {
+            const m = body.model as { model?: unknown; reasoningEffort?: unknown };
+            const known = codexModels().find((x) => x.slug === m.model);
+            if (!known) return bad(`model ${String(m.model)} is not one Codex offers this account`);
+            if (typeof m.reasoningEffort !== "string" || !known.efforts.includes(m.reasoningEffort)) return bad(`${known.slug} takes reasoning effort ${known.efforts.join(", ")}`);
+            if (codeOnly) return bad("this turn calls no model");
+            modelChoice = { model: known.slug, reasoningEffort: m.reasoningEffort };
+        }
         const turns = readTurns(id);
         if (turns.some((t) => t.status === "running")) return { status: 409, body: { error: "a turn is still running in this session" } };
-        const recipeTurn = (n: unknown) => turns.find((t) => t.n === n && t.status === "done" && t.kind !== "plan" && t.result?.valid);
         const turn: PlaygroundTurn = {
             n: (turns.at(-1)?.n ?? 0) + 1,
             kind,
             createdAt: new Date().toISOString(),
             request,
-            context: { history: body.history !== false, knowledge: body.knowledge === true, layerGuide: body.layerGuide !== false },
+            context: { history: kind !== "assemble" || body.history !== false },
             status: "running",
+            ...(layerKey ? { layerKey } : {}),
+            ...(add ? { add } : {}),
+            ...(refs.length ? { refs } : {}),
+            ...(modelChoice ? { modelChoice } : {}),
         };
         if (body.baseTurn !== undefined && body.baseTurn !== null) {
-            if (!recipeTurn(body.baseTurn)) return bad(`turn ${body.baseTurn} has no valid recipe`);
-            turn.baseTurn = body.baseTurn as number;
-        }
-        if (kind === "build") {
-            const from = turns.find((t) => t.n === body.planTurn && t.kind === "plan" && t.status === "done");
-            if (!from) return bad(`turn ${body.planTurn} is not a finished plan`);
-            const errors = checkPlan(body.plan);
-            if (errors.length) return bad(`plan: ${errors.slice(0, 5).join("; ")}`);
-            turn.planTurn = from.n;
-            turn.plan = body.plan as LayerPlan;
-        }
-        if (kind === "layer") {
-            if (typeof body.layer !== "string" || !body.layer) return bad("layer: emitter id");
-            if (turn.baseTurn === undefined) return bad("layer: baseTurn (the recipe to change)");
-            turn.layer = body.layer;
-            if (body.layerType !== undefined) {
-                if (!LAYER_TYPES.some((t) => t.id === body.layerType)) return bad(`layerType must be ${LAYER_TYPES.map((t) => t.id).join(" | ")}`);
-                turn.layerType = body.layerType as LayerType;
-            }
-        }
+            const base = turns.find((t) => t.n === body.baseTurn && EFFECT_KINDS.includes(t.kind) && t.status === "done" && t.result?.valid);
+            if (!base) return bad(`turn ${body.baseTurn} has no valid assembled effect`);
+            turn.baseTurn = base.n;
+        } else if (kind !== "assemble") return bad("which effect: baseTurn");
         const n = turn.n;
         mkdirSync(turnsDir(root, id), { recursive: true });
         const file = turnFile(root, id, n);
@@ -139,6 +178,7 @@ export function playground(): Plugin {
             cwd: root,
             detached: true,
             stdio: ["ignore", log, log],
+            env: { ...process.env, ...(base ? { LAYERLIB_BASE: base } : {}) },
         });
         child.unref();
         turn.pid = child.pid;
@@ -177,10 +217,56 @@ export function playground(): Plugin {
         return null;
     };
 
+    /** A reference's pictures, written from the page's data URLs (PNG or JPEG only: what the model takes). */
+    const storeRef = (id: string, body: Record<string, unknown>) => {
+        const bad = (error: string) => ({ status: 400, body: { error } });
+        const kind = body.kind === "video" ? "video" : body.kind === "image" ? "image" : null;
+        if (!kind) return bad("kind: image or video");
+        const urls = Array.isArray(body.files) ? body.files : [];
+        if (!urls.length || urls.length > (kind === "image" ? 1 : MAX_FILES)) return bad(kind === "image" ? "one picture" : `1–${MAX_FILES} frames`);
+        const pictures: { ext: string; data: Buffer }[] = [];
+        for (const u of urls) {
+            const m = typeof u === "string" ? /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(u) : null;
+            if (!m) return bad("pictures as PNG or JPEG data URLs");
+            const data = Buffer.from(m[2], "base64");
+            if (data.length > MAX_PICTURE) return bad(`a picture over ${MAX_PICTURE >> 20} MB`);
+            pictures.push({ ext: m[1] === "png" ? "png" : "jpg", data });
+        }
+        const ref = `r-${randomBytes(4).toString("hex")}`;
+        const dir = refDir(root, id, ref);
+        mkdirSync(dir, { recursive: true });
+        const files = pictures.map((p, i) => {
+            const f = `f${String(i).padStart(2, "0")}.${p.ext}`;
+            writeFileSync(join(dir, f), p.data);
+            return f;
+        });
+        const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : undefined);
+        const times = Array.isArray(body.frameTimes) ? body.frameTimes.map(num) : [];
+        const meta: RefMeta = {
+            id: ref,
+            kind,
+            name: typeof body.name === "string" ? body.name.slice(0, 200) : kind,
+            files,
+            ...(kind === "video" && num(body.durationSec) !== undefined ? { durationSec: num(body.durationSec) } : {}),
+            ...(kind === "video" && times.length === files.length && times.every((t) => t !== undefined) ? { frameTimes: times as number[] } : {}),
+        };
+        writeFileSync(join(dir, "meta.json"), JSON.stringify(meta, null, 2) + "\n");
+        return { status: 201, body: meta };
+    };
+
     const readBody = (req: IncomingMessage) =>
         new Promise<unknown>((done, failed) => {
             let text = "";
-            req.on("data", (d) => (text += d));
+            let size = 0;
+            req.on("data", (d: Buffer) => {
+                size += d.length;
+                if (size > MAX_BODY) {
+                    failed(new Error(`upload over ${MAX_BODY >> 20} MB`));
+                    req.destroy();
+                    return;
+                }
+                text += d;
+            });
             req.on("end", () => {
                 try {
                     done(text ? JSON.parse(text) : {});
@@ -205,13 +291,12 @@ export function playground(): Plugin {
         },
         configureServer(server) {
             server.middlewares.use("/api/playground", async (req, res) => {
+                if (!base && req.headers.host) base = `http://${req.headers.host}`;
                 try {
                     const url = new URL(req.url ?? "/", "http://x");
                     const parts = url.pathname.split("/").filter(Boolean);
                     const method = req.method ?? "GET";
-                    if (parts[0] === "info" && method === "GET") {
-                        return send(res, 200, { context: contextInfo() });
-                    }
+                    if (parts.length === 1 && parts[0] === "models" && method === "GET") return send(res, 200, codexModels());
                     if (parts[0] !== "sessions") return send(res, 404, { error: "not found" });
                     if (parts.length === 1 && method === "GET") {
                         const list = sessionIds()
@@ -256,15 +341,23 @@ export function playground(): Plugin {
                         const r = startTurn(id, (await readBody(req)) as Record<string, unknown>);
                         return send(res, r.status, r.body);
                     }
+                    if (parts[2] === "refs" && parts.length === 3 && method === "POST") {
+                        const r = storeRef(id, (await readBody(req)) as Record<string, unknown>);
+                        return send(res, r.status, r.body);
+                    }
+                    if (parts[2] === "refs" && parts.length === 5 && method === "GET") {
+                        const file = REF_ID.test(parts[3]) && REF_FILE.test(parts[4]) ? join(refDir(root, id, parts[3]), parts[4]) : "";
+                        if (!file || !existsSync(file)) return send(res, 404, { error: "no such picture" });
+                        res.statusCode = 200;
+                        res.setHeader("content-type", file.endsWith(".png") ? "image/png" : "image/jpeg");
+                        res.setHeader("cache-control", "private, max-age=86400, immutable");
+                        return res.end(readFileSync(file));
+                    }
                     const n = Number(parts[3]);
                     if (parts[2] === "turns" && Number.isInteger(n) && n > 0) {
                         if (parts[4] === "stop" && method === "POST") {
                             const r = stopTurn(id, n);
                             return send(res, r.status, r.body);
-                        }
-                        if (parts[4] === "prompt" && method === "GET") {
-                            const path = join(turnsDir(root, id), String(n).padStart(2, "0"), "prompt.md");
-                            return existsSync(path) ? send(res, 200, readFileSync(path, "utf8"), "text/plain") : send(res, 404, "no prompt yet", "text/plain");
                         }
                     }
                     return send(res, 404, { error: "not found" });

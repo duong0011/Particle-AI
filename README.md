@@ -1,10 +1,10 @@
 # Particle AI
 
-Khung preview để xem và review particle recipe (JSON trung lập, không phụ thuộc engine). Recipe đi qua một
-**renderer adapter**. Hiện có một adapter: `babylon-unity` (Babylon.js + engine particle kiểu Unity chép từ
-`babylon-PS-test`). Sau này thêm cách render khác mà không phải đổi recipe hay trang preview.
+A preview frame for viewing and reviewing particle recipes (neutral, engine-independent JSON). A recipe goes through a
+**renderer adapter**. There is one adapter today: `babylon-unity` (Babylon.js + a Unity-style particle engine copied from
+`babylon-PS-test`). Other ways of rendering can be added later without changing the recipe or the preview page.
 
-## Chạy
+## Run
 
 ```bash
 npm install
@@ -14,85 +14,59 @@ npm install
 npm run dev
 ```
 
-Mở `http://localhost:5173/?recipe=fire-explosion`. Kéo chuột để xoay, lăn chuột để zoom. Hiệu ứng tự phát lại.
+Open `http://localhost:5173/?recipe=fire-explosion`. Drag to orbit, scroll to zoom. The effect replays on its own.
 
-- `?recipe=<tên>` → `public/recipes/<tên>.json`
-- `?renderer=<id>` → renderer trong `src/renderers/index.ts` (mặc định `babylon-unity`)
-- `?t=<giây>[&camera=radius,x,y,z]` → **chế độ đóng băng**: bước 1/60 s, `Math.random` có seed giống hệt capture của
-  inspector, vẽ đúng frame `t` rồi dừng. Cùng recipe, `t`, camera, kích thước → cùng một ảnh, và trong ảnh đúng là các
-  hạt inspector ghi ở bước đó. Không có `camera=` thì camera fit theo hạt của 0–2 s đầu (từ capture). Kết quả ở
-  `preview.still` (số bước, camera, số hạt từng emitter).
-- `?grid=0|1` → sàn grid trên mặt XZ ở y = 0 (ô nhỏ 0,25 m, ô lớn 1 m, trục X đỏ, trục Z xanh; `PREVIEW_GRID` trong
-  `src/renderers/preview-settings.ts`). Mặc định bật ở preview đang chạy, tắt ở chế độ đóng băng để ảnh review giữ đúng
-  điều kiện D11.
+- `?recipe=<name>` → `public/recipes/<name>.json`
+- `?renderer=<id>` → a renderer in `src/renderers/index.ts` (default `babylon-unity`)
+- `?t=<seconds>[&camera=radius,x,y,z]` → **still mode**: 1/60 s steps, `Math.random` seeded exactly as in the inspector
+  capture, draws frame `t` and stops. Same recipe, `t`, camera and size → the same image, and the image shows exactly the
+  particles the inspector recorded at that step. Without `camera=` the camera fits the particles of the first 0–2 s (from
+  the capture). The result is in `preview.still` (step count, camera, particle count per emitter).
+- `?grid=0|1` → a floor grid on the XZ plane at y = 0 (0.25 m minor cells, 1 m major cells, X axis red, Z axis blue;
+  `PREVIEW_GRID` in `src/renderers/preview-settings.ts`). On by default in the running preview, off in still mode so
+  review images keep to the D11 conditions.
 - Console: `preview.effect.stats()`, `preview.effect.issues`, `preview.host.camera()`, `preview.host.setGrid(false)`
 
-Recipe lỗi thì trang chỉ liệt kê lỗi, **không render**.
+For an invalid recipe the page only lists the errors and **does not render**.
 
-## Sinh recipe bằng model (Phase 0)
+## Generating recipes with a model (Phase 0)
 
 ```bash
 npm run generate -- --case evals/cases/fire-001.md
 ```
 
-Gửi một yêu cầu qua Codex CLI (`gpt-6.2-sol`, reasoning medium) rồi lưu mọi thứ vào `evals/runs/<run-id>/`:
-`prompt.md` (đúng những gì model nhận), `manifest.json` (model, bản CLI, cờ, hash của từng file context, thời gian,
-token, số lần gọi tool, kết quả kiểm tra), `events.jsonl`, `response.txt`, `recipe.json`, `inspector.txt`. Recipe hợp
-lệ được chép sang `public/recipes/runs/<run-id>.json` để mở preview. Model chạy trong thư mục trống, không đọc config
-người dùng, sandbox chỉ đọc: chỉ thấy prompt. Variant `A` (baseline) = hợp đồng đầu ra `src/harness/contract.md` +
-yêu cầu. Lý do từng lựa chọn: `docs/decisions.md`.
+Sends one request through the Codex CLI (`gpt-6.2-sol`, reasoning medium) and saves everything to `evals/runs/<run-id>/`:
+`prompt.md` (exactly what the model received), `manifest.json` (model, CLI version, flags, hash of each context file,
+timing, tokens, tool-call count, check results), `events.jsonl`, `response.txt`, `recipe.json`, `inspector.txt`. A valid
+recipe is copied to `public/recipes/runs/<run-id>.json` so it can be opened in the preview. The model runs in an empty
+directory, without reading user config, in a read-only sandbox: it sees only the prompt. Variant `A` (baseline) = the
+output contract `src/harness/contract.md` + the request. The reason for each choice: `docs/decisions.md`.
 
 ```bash
-npm run screenshot -- --recipe runs/<run-id> --out <thư mục> --times 0.05,0.3,1
+npm run screenshot -- --recipe runs/<run-id> --out <dir> --times 0.05,0.3,1
 ```
 
-Chụp các frame đóng băng bằng Chrome headless (cần `npm run dev`), ghi `render-settings.json` cạnh ảnh.
+Captures still frames with headless Chrome (needs `npm run dev`) and writes `render-settings.json` next to the images.
 
-## Prompt thử (playground)
+## Prompt playground
 
-Trên trang preview (`npm run dev`), thanh **Chat** bên trái (cao hết màn hình; "‹ Ẩn chat" để thu lại) gửi yêu cầu tới model hiện tại (cùng `SETTINGS` trong
-`src/harness/run.ts`). Recipe hợp lệ tự mở trong preview. Không hiện ở chế độ đóng băng (`?t=`). Có ba chế độ:
+On the preview page (`npm run dev`), the **Chat** panel on the left sends requests to the current model (the same
+`SETTINGS` as in `src/harness/run.ts`). There is only one way to ask: **assemble from the layer library**
+(`docs/layer-library.md`). The model picks layers from favorite effects that have been cut and tagged (`src/layerlib`),
+sets their scale, then a second pass checks the sizes; the model does not write the recipe itself. The assembled effect
+opens in the preview on its own. Not shown in still mode (`?t=`).
 
-| Chế độ | Model trả về | Ghi chú |
-|---|---|---|
-| Cả hiệu ứng | cả recipe | như baseline: một prompt ra cả hiệu ứng |
-| Kế hoạch lớp | kế hoạch lớp (`schemas/layer-plan.schema.json`) | sửa trong panel (id, vai trò, blend, thời gian, nhiệm vụ, phát hạt, chuyển động, hình; thêm/bỏ/đổi thứ tự lớp), rồi **Tạo hiệu ứng theo kế hoạch** |
-| Sửa một lớp | một emitter | chỉ lớp được chọn đổi; runner chép các emitter khác nguyên văn từ recipe đang xem |
+"Remember history" sends the earlier requests and the effect being viewed along, so "thicker smoke" or "twice as big"
+keeps editing that effect. Sessions are stored in `evals/playground/<session>/` (ignored by git): `turns/<nn>.json`
+(request, options, status, result) and `turns/<nn>/` (the model calls `pick/`, `check/` and `assembled.json`). Old
+sessions may still hold turns from removed modes (Whole effect, Layer plan, Layer edit): they can be viewed but not
+continued.
 
-Thanh chat gồm: chọn phiên, các tab chat, tin nhắn (yêu cầu bên phải, trả lời của model bên trái, "Chi tiết" mở số
-liệu và prompt đã gửi, lượt kế hoạch có bảng sửa kế hoạch), rồi ô nhập ở dưới (chế độ, yêu cầu, nút "Context" mở các
-tuỳ chọn gửi kèm). Preview chiếm phần còn lại; **Lớp trong preview** ở góc phải dưới (màn hẹp dưới 760 px: nằm trong
-thanh chat).
-
-**Chat tách theo lớp.** Tab **Hiệu ứng** là chat của cả hiệu ứng (Cả hiệu ứng, Kế hoạch lớp, tạo theo kế hoạch); mỗi lớp
-của recipe đang xem có tab chat riêng chỉ gồm các lần sửa lớp đó. Bấm tab một lớp (hoặc "sửa" trong Lớp trong
-preview) là chuyển sang Sửa lớp với lớp đó. Khi nhớ lịch sử, lượt sửa lớp gửi kèm chat hiệu ứng và chat của chính lớp
-đó, không gửi chat của lớp khác; lượt của chat hiệu ứng không gửi các lần sửa lớp (recipe đang xem đã chứa chúng).
-Quy tắc nằm trong `src/playground-chat.ts`, dùng chung cho panel và runner.
-Khung **Lớp trong preview** bật/tắt hoặc solo từng emitter trong preview (chỉ preview, recipe không đổi; bỏ bớt lớp
-thì số ngẫu nhiên của các lớp còn lại khác bản đủ lớp).
-
-Context được lưu theo **phiên** trong `evals/playground/<phiên>/` (bỏ qua trong git):
-- `turns/<nn>.json`: loại lượt, yêu cầu, lựa chọn context, trạng thái, context đã ghép (file + hash, các section, lượt
-  nào được đưa vào, recipe gốc), kết quả, ghi chú (ví dụ id emitter khác kế hoạch).
-- `turns/<nn>/`: `prompt.md` là đúng những gì model nhận, cùng `manifest.json`, `events.jsonl`, `response.txt` và
-  `recipe.json` + inspector (hoặc `plan.json`).
-
-**Hướng dẫn theo lớp** (bật mặc định, cho Kế hoạch lớp / Sinh recipe / Sửa lớp): mỗi lớp có một **loại** (flash,
-energy-core, gas-puffs, smoke, sparks, embers, debris, shockwave, glints, stream, other), và context chỉ nhận đúng
-entry của `knowledge/layer-types.md` cho các lớp đang làm: dùng khi nào, công thức field, ràng buộc cứng, lỗi hay gặp,
-cách kiểm. Kế hoạch lớp nhận hướng dẫn chung + danh sách loại để model chọn `type`; Sinh recipe nhận entry của mọi loại
-trong kế hoạch; Sửa lớp nhận entry của loại lớp đó (lấy từ kế hoạch, hoặc đoán từ field, đổi được ở ô "loại"). Khi
-tick "Kèm toàn bộ knowledge" thì hướng dẫn đã nằm trong đó nên không lặp lại.
-
-Context của một lượt: hợp đồng đầu ra (luôn có) → knowledge trong `knowledge/manifest.json` nếu tick "Kèm toàn bộ
-knowledge" (bản draft, chỉ để thử) → hướng dẫn theo lớp → hướng dẫn của bước (`src/harness/plan-contract.md` hoặc `layer-contract.md`) → nếu tick
-"Nhớ lịch sử phiên": mọi yêu cầu trước trong phiên → recipe gốc (recipe đang xem, hoặc recipe hợp lệ gần nhất) hoặc kế
-hoạch đã sửa → yêu cầu mới. Không có section thêm thì prompt trùng từng byte với prompt của baseline A. "Phiên mới" bắt
-đầu với context trống. "Xoá" xoá hẳn phiên đang chọn (lượt, output của model, recipe trong
-`public/recipes/playground/<phiên>/`); "Dọn" xoá mọi phiên khác. Phiên đang chạy một lượt không bị xoá; capture của
-inspector (`.inspector/`) là cache chung nên giữ nguyên. Mỗi phiên chạy một lượt một lúc; nút "Dừng" dừng model. Chạy lại một lượt bằng tay:
-`npm run playground -- turn --session <id> --turn <n>`.
+"New session" starts with an empty context. "Remove" permanently deletes the selected session (turns, model output,
+effects in `public/recipes/playground/<session>/`); "Clean up" deletes every other session; a session that is running a
+turn is not deleted. Each session runs one turn at a time; the "Stop" button stops the model. To re-run a turn by hand:
+`npm run playground -- turn --session <id> --turn <n>`. The **Layers in preview** panel toggles or solos each emitter
+while previewing a recipe (preview only; the recipe does not change).
 
 ## Baseline (Phase 1)
 
@@ -101,106 +75,127 @@ npm run baseline -- --id <id> [--variant A] [--repeats 2] [--concurrency 3] [--c
 npm run scores -- --id <id>
 ```
 
-`baseline` chạy mọi case trong `evals/cases/index.json` × số lần lặp qua một variant với cùng cài đặt. Kết quả ghi vào
-`evals/baselines/<id>/`:
-- `baseline.json`: điều kiện chạy (model, hash context/schema/rubric, git).
-- `runs/<case>-r<n>/`: từng lần chạy.
-- `summary.md`: tính hợp lệ, giới hạn của case, findings.
+`baseline` runs every case in `evals/cases/index.json` × the repeat count through one variant with the same settings.
+Results are written to `evals/baselines/<id>/`:
+- `baseline.json`: run conditions (model, context/schema/rubric hashes, git).
+- `runs/<case>-r<n>/`: each run.
+- `summary.md`: validity, case limits, findings.
 
-Một id đã có thì không bị ghi đè.
+An existing id is never overwritten.
 
-Sau khi Codex chấm theo `evals/rubric.md` vào `review/<batch>/scores.json`, `scores` gộp lại thành `scores.md`
-(trung bình dev/holdout, từng case, lỗi của các run dev). Baseline đầu tiên: `evals/baselines/a-20261208/report.md`.
+After Codex scores against `evals/rubric.md` into `review/<batch>/scores.json`, `scores` merges them into `scores.md`
+(dev/holdout averages, per case, errors of the dev runs). First baseline: `evals/baselines/a-20261208/report.md`.
 
-## Kiến thức (Phase 2)
+## Knowledge (Phase 2)
 
-`knowledge/` gồm 7 file kiến thức nháp (v0.1.0). Mỗi mục thuộc một loại: engine, tested, hypothesis hoặc style.
-`npm run knowledge` ghi `knowledge/manifest.json`, danh sách file được phép đưa vào context. Thêm `--check` để kiểm
-tra manifest còn khớp với các file không. Phân tích làm bằng chứng nằm trong `knowledge/analysis/`. Recipe ứng viên
-để duyệt nằm trong `public/recipes/candidates/`.
+`knowledge/` holds 9 draft knowledge files. Each entry has one kind: engine, tested, hypothesis or style.
+`npm run knowledge` writes `knowledge/manifest.json`, the list of files allowed into the context. Add `--check` to check
+that the manifest still matches the files. The analyses used as evidence are in `knowledge/analysis/`. Candidate recipes
+for review are in `public/recipes/candidates/`.
 
-Preview giờ có nền xám `#474747` (D11).
+The preview now has a grey `#474747` background (D11).
 
-Reference: `references/fire-explosion/README.md` (4 vụ nổ lửa từ playable của công ty, có nguồn; chưa có ảnh render).
+References: `references/fire-explosion/README.md` (4 fire explosions from the company's playables, with sources; no
+rendered images yet) and `references/real-fire/` (sustained fire from ParticlePower: a layer table + `target.json` for
+scoring parameters).
 
-## Kiểm recipe không cần engine (lint)
+## Scoring parameters against a reference
+
+```bash
+npm run refscore -- --ref references/real-fire/target.json <name|path.json|turn dir> [...]
+```
+
+Compares each layer of the recipe (its role is taken from keywords in its id) with the reference's value ranges:
+loop/prewarm, size, lifetime, speed, particles/second, emission height… Prints how many checks passed and which ones
+failed. Reads the recipe only; does not run the engine.
+
+## Checking a recipe without the engine (lint)
 
 ```bash
 npm run lint -- fire-explosion [candidates/crate-pop ...] [--case fire-002]
 ```
 
-In lỗi `checkRecipe` (Gate 1), cảnh báo tĩnh W1–W7 và số quad lớn (chỉ để tham khảo). `--case` lấy giới hạn của case
-cho W6/W7. Cảnh báo không làm lệnh thất bại; chỉ recipe không hợp lệ mới trả mã 1. Quy tắc và ngưỡng:
-`docs/testing-and-evaluation.md`. Recipe mẫu có lỗi cố ý: `public/recipes/lint-fixtures/`.
+Prints `checkRecipe` errors (Gate 1), static warnings W1–W7 and a large-quad count (for reference only). `--case` takes
+the case's limits for W6/W7. Warnings do not fail the command; only an invalid recipe returns exit code 1. Rules and
+thresholds: `docs/testing-and-evaluation.md`. Sample recipes with deliberate errors: `public/recipes/lint-fixtures/`.
 
-## Luồng
+## Flow
 
 ```text
 public/recipes/*.json
    │ fetch + checkRecipe()                       src/recipe.ts
    ▼
-ParticleRecipe (Y-up, mét, giây, curve 0–1, màu hex sRGB)
+ParticleRecipe (Y-up, metres, seconds, 0–1 curves, sRGB hex colors)
    │ renderers[id].mount(canvas).load(recipe)    src/renderers/index.ts
    ▼
 babylon-unity adapter                            src/renderers/babylon-unity/adapter.ts
-   │ toUnityData(): mỗi emitter → IUnityParticleSystemData (giống Inspector Unity)   …/toUnityData.ts
+   │ toUnityData(): each emitter → IUnityParticleSystemData (like the Unity Inspector)   …/toUnityData.ts
    ▼
-UnityParticleSystem × N  (mô phỏng CPU, vẽ bằng thin instances)  src/renderers/babylon-unity/engine/
+UnityParticleSystem × N  (CPU simulation, drawn with thin instances)  src/renderers/babylon-unity/engine/
    ▼
-Babylon scene: camera fit 2 s đầu, tự phát lại 0,4 s sau khi hết hạt
+Babylon scene: camera fits the first 2 s, replays 0.4 s after the last particle dies
 ```
 
-Ví dụ một dòng recipe đi qua adapter:
+Examples of recipe lines going through the adapter:
 
-| Recipe | Thành |
+| Recipe | Becomes |
 |---|---|
 | `"lifetimeSec": [0.35, 0.6]` | `main.startLifetime = { mode: 3, minScalar: 0.35, scalar: 0.6 }` |
-| `"sizeCurve": [[0,0.4],[0.25,1],[1,0.6]]` | `sizeOverLifetime.x` = AnimationCurve tuyến tính 3 key |
+| `"sizeCurve": [[0,0.4],[0.25,1],[1,0.6]]` | `sizeOverLifetime.x` = linear 3-key AnimationCurve |
 | `"blend": "additive"` | `UnityParticleMaterial.blend = [5, 1]` (SrcAlpha One) |
-| `"shape": {"type": "cone"}` | `shape.shapeType = 4`, `shape.rotation = [-90,0,0]` (Unity bắn theo +Z, recipe theo +Y) |
+| `"shape": {"type": "cone"}` | `shape.shapeType = 4`, `shape.rotation = [-90,0,0]` (Unity emits along +Z, the recipe along +Y) |
 
-Field adapter không làm đúng được → `AdapterIssue` (hiện trên overlay + console), không bỏ qua âm thầm.
+A field the adapter cannot reproduce exactly → an `AdapterIssue` (shown on the overlay + console), never silently skipped.
 
-## Recipe v0.1.0
+## Recipe v0.2.0
 
-Xem kiểu `ParticleRecipe` trong `src/recipe.ts` và ví dụ `public/recipes/fire-explosion.json`.
+See the `ParticleRecipe` type in `src/recipe.ts` and the examples `public/recipes/fire-explosion.json` (0.1.0) and
+`public/recipes/references/real-fire.json` (0.2.0, looping). A 0.1.0 recipe is still valid if it uses no new fields.
 
-- `drag`: tốc độ mất đi mỗi giây (m/s²), như drag của Unity khi không nhân theo size/velocity.
-- `shape.type`: `point` (phát mọi hướng từ một điểm), `sphere`, `hemisphere` và `cone` mở lên trên (+Y).
-- `render.texture`: chỉ `soft` hoặc `default` (allowlist, file trong `engine/assets/`).
-- Gradient màu và `opacityCurve` tối đa 8 key (giới hạn của Unity).
+- `loop` (emitter): repeats the layer's `durationSec` cycle forever; bursts fire again at the start of each cycle. In an
+  effect with looping layers, the recipe's `durationSec` is only the viewing time (the inspector's capture window).
+- `prewarm` (emitter, only with `loop`): the layer appears already full of particles, as if it had run for one longest
+  lifetime.
+- `shape.offsetM` [x, y, z]: the shape's position relative to the origin (metres); does not change the emission direction.
 
-## Thêm một renderer
+- `drag`: speed lost per second (m/s²), like Unity's drag when not multiplied by size/velocity.
+- `shape.type`: `point` (emits in all directions from one point), `sphere`, `hemisphere` and `cone`, opening upward (+Y).
+- `render.texture`: only `soft` or `default` (allowlist, files in `engine/assets/`).
+- Color gradients and `opacityCurve` have at most 8 keys (Unity's limit).
 
-1. Tạo `src/renderers/<id>/adapter.ts`, export một `RendererAdapter` (`src/renderers/types.ts`).
-2. Thêm vào `renderers` trong `src/renderers/index.ts`.
-3. Mở `?renderer=<id>`.
+## Adding a renderer
 
-## Engine chép sang
+1. Create `src/renderers/<id>/adapter.ts` exporting a `RendererAdapter` (`src/renderers/types.ts`).
+2. Add it to `renderers` in `src/renderers/index.ts`.
+3. Open `?renderer=<id>`.
 
-`src/renderers/babylon-unity/engine/` là bản chép của gói `babylon-unity-particles` (xem `SOURCE.md` trong đó). Cần
-`@babylonjs/core` 9.38.0 và `optimizeDeps.exclude: ["@babylonjs/core"]` trong `vite.config.ts` (nếu thiếu: có hai bản
-Babylon, shader không tìm thấy, console báo `Offending line … <!DOCTYPE html>`).
+## Copied engine
 
-## Particle inspector (M0–M4 xong)
+`src/renderers/babylon-unity/engine/` is a copy of the `babylon-unity-particles` package (see `SOURCE.md` inside it). It
+needs `@babylonjs/core` 9.38.0 and `optimizeDeps.exclude: ["@babylonjs/core"]` in `vite.config.ts` (without it there
+are two copies of Babylon, shaders are not found, and the console reports `Offending line … <!DOCTYPE html>`).
 
-Chạy recipe không cần trình duyệt, bước thời gian cố định, `Math.random` có seed, ghi lại mọi hạt ở mọi bước. Đặc tả:
+## Particle inspector (M0–M4 done)
+
+Runs a recipe without a browser, at a fixed time step with a seeded `Math.random`, recording every particle at every
+step. Specification:
 `docs/particle-inspector-spec.md`.
 
 ```bash
 npm run inspect -- capture --recipe fire-explosion
 ```
 
-- Tuỳ chọn: `--seed n`, `--dt 1/60`, `--max-sec s`, `--max-sample-mb n`, `--force` (chụp lại dù đã có run cùng điều kiện).
-- Kết quả ở `.inspector/runs/<run-id>/`, không commit: `manifest.json` (điều kiện chạy, số hạt sinh/chết từng emitter,
-  giới hạn), `recipe.json`, `unity-data.json`, `samples.ndjson` (mọi hạt ở mọi bước), `events.ndjson` (sinh, chết,
-  emitter bắt đầu/kết thúc, chạm maxParticles), `analysis.json` (kết quả phân tích). Giữ 50 run mới nhất.
-- Sau khi chụp, lệnh in bản tổng quan (≤ 1.500 token ước tính): điều kiện chạy, giới hạn, timeline, mỗi emitter một
-  khối (số hạt, chuyển động, vòng đời, không gian, số kiểm tra khớp với recipe) và các phát hiện R1–R7, ví dụ hạt tắt
-  đột ngột (R2) hay chạm `maxParticles` (R3). Mỗi phát hiện chỉ tới các bằng chứng `E..` và lệnh xem tiếp. Báo cáo đầy
-  đủ: `report.md` / `report.json` trong thư mục run. Sửa code phân tích thì run cũ được phân tích lại từ file đã lưu,
-  không cần chụp lại.
-- Hỏi tiếp, dùng run id trong tổng quan:
+- Options: `--seed n`, `--dt 1/60`, `--max-sec s`, `--max-sample-mb n`, `--force` (capture again even if a run with the
+  same conditions exists).
+- Output in `.inspector/runs/<run-id>/`, not committed: `manifest.json` (run conditions, particles born/died per emitter,
+  limitations), `recipe.json`, `unity-data.json`, `samples.ndjson` (every particle at every step), `events.ndjson`
+  (birth, death, emitter start/end, hitting maxParticles), `analysis.json` (analysis results). The 50 newest runs are kept.
+- After capturing, the command prints an overview (≤ 1,500 estimated tokens): run conditions, limitations, timeline, one
+  block per emitter (particle counts, motion, lifecycle, spatial, recipe conformance checks) and findings R1–R7, e.g.
+  particles cut off abruptly (R2) or hitting `maxParticles` (R3). Each finding points to `E..` evidence and a follow-up
+  command. Full report: `report.md` / `report.json` in the run directory. When the analysis code changes, old runs are
+  re-analysed from the saved files, without capturing again.
+- Follow-up queries, using the run id from the overview:
 
   ```bash
   npm run inspect -- report --run <run-id> [--format md|json] [--budget-tokens n]
@@ -209,35 +204,39 @@ npm run inspect -- capture --recipe fire-explosion
   npm run inspect -- events --run <run-id> --emitter sparks --type death --limit 10 [--cursor 10]
   ```
 
-- Mã thoát: 0 ok, 1 recipe sai, 2 tham số sai, 3 không có run / emitter / bằng chứng đó.
-- Nhiều seed: `capture --recipe fire-explosion --seeds 1,2,3` (2–32 seed) chụp mỗi seed một run và gom thành nhóm
-  `<recipe>-seeds-<hash>`. Tổng quan nhóm ghi min/trung vị/max qua các seed, và mỗi phát hiện xảy ra ở bao nhiêu seed.
-  `report --run <nhóm>` in lại tổng quan đó; `emitter`, `evidence`, `events` cần một run thành viên.
-- So hai run hoặc hai nhóm (trước và sau khi sửa recipe):
+- Exit codes: 0 ok, 1 invalid recipe, 2 invalid arguments, 3 no such run / emitter / evidence.
+- Multiple seeds: `capture --recipe fire-explosion --seeds 1,2,3` (2–32 seeds) captures one run per seed and groups them
+  as `<recipe>-seeds-<hash>`. The group overview gives min/median/max across seeds, and how many seeds each finding
+  occurs in. `report --run <group>` prints that overview again; `emitter`, `evidence` and `events` need a member run.
+- Comparing two runs or two groups (before and after a recipe edit):
 
   ```bash
   npm run inspect -- compare --baseline <id> --candidate <id> [--tolerance-file f.json] [--budget-tokens n] [--all]
   ```
 
-  In phần recipe khác nhau (JSON pointer), các số đo đổi quá ngưỡng, kiểm tra khớp recipe đổi kết quả, phát hiện thêm/
-  bớt. Nếu `dt`, seed, engine, adapter, code capture, bước ghi hạt hay cửa sổ `--max-sec` khác nhau thì dòng đầu là
-  `UNCONTROLLED: …` và không quy thay đổi nào cho chỗ sửa recipe. Ngưỡng mặc định: số đếm đổi là tính; thời gian > 1
-  bước; giá trị liên tục > 5 % và trên mức sàn. File ngưỡng là JSON với các khoá `time_steps`, `relative`,
+  Prints the recipe differences (JSON pointers), measurements that changed beyond tolerance, conformance checks whose
+  result changed, and findings added/removed. If `dt`, seed, engine, adapter, capture code, sampling step or the
+  `--max-sec` window differ, the first line is `UNCONTROLLED: …` and no change is attributed to the recipe edit. Default
+  tolerances: any change in a count counts; times > 1 step; continuous values > 5 % and above a floor. The tolerance file
+  is JSON with the keys `time_steps`, `relative`,
   `speed_mps`, `distance_m`, `accel_mps2`, `curve`, `fraction`.
-- Agent (Claude Code) làm theo quy trình trong `CLAUDE.md`: chụp trước, đọc tổng quan, chỉ hỏi phần cần, mỗi nhận
-  định gắn với một bằng chứng và một trường của recipe; trước khi nói một chỉnh sửa tốt hơn thì `compare` với cùng seed
-  và `dt`.
-- Benchmark M4 (inspector so với xem ảnh preview qua Codex): `docs/benchmark-m4.md`.
-- Burst vượt `maxParticles` không bị bỏ: phần dư sinh dần khi có chỗ (đặc điểm của engine).
-- `npm test`: kiểm tra capture và phân tích. `npm run typecheck`: kiểm cả code trình duyệt lẫn code Node.
-- So với preview thật: `npm run dev`, mở `/src/inspector/parity.html?recipe=fire-explosion`, phải ra `PARITY: identical`.
-- Random của capture khác của preview đang chạy (preview dùng `Math.random` thật); luật mô phỏng thì như nhau.
+- The agent (Claude Code) follows the procedure in `CLAUDE.md`: capture first, read the overview, query only what is
+  needed, tie each claim to one piece of evidence and one recipe field; before claiming an edit is better, `compare`
+  with the same seed and `dt`.
+- M4 benchmark (inspector vs. viewing preview images through Codex): `docs/benchmark-m4.md`.
+- Bursts above `maxParticles` are not dropped: the excess is spawned gradually as room frees up (an engine trait).
+- `npm test`: tests capture and analysis. `npm run typecheck`: checks both browser and Node code.
+- Against the real preview: `npm run dev`, open `/src/inspector/parity.html?recipe=fire-explosion`; it must print
+  `PARITY: identical`.
+- The capture's random draws differ from the running preview's (the preview uses the real `Math.random`); the simulation
+  rules are the same.
 
-Giới hạn và phần để sau:
-- Số đo là trạng thái mô phỏng (vị trí, vận tốc, màu, alpha), không phải pixel: texture, blend, độ dài vệt, thứ tự vẽ
-  phải xem bằng ảnh (quy trình codex-visual-review).
-- Preview chưa dừng được ở đúng thời điểm `t` với cùng random của capture (để sau, spec mục 15).
-- Chưa có: đo hiệu năng, emitter di chuyển/xoay, hiệu ứng lặp, sub-emitter, renderer thứ hai, MCP server.
-- Ngưỡng của các luật R1–R7 còn là hằng số trong code (chưa chỉnh qua file được).
-- Engine chép sang không bị sửa: capture thay `Math.random` bằng bản có seed chỉ trong lúc chụp.
+Limitations and deferred work:
+- Measurements are simulation state (position, velocity, color, alpha), not pixels: texture, blending, streak length and
+  draw order must be checked with images (the codex-visual-review workflow).
+- The preview cannot yet stop at exactly time `t` with the capture's random draws (deferred, spec section 15).
+- Not yet available: performance measurement, moving/rotating emitters, looping effects, sub-emitters, a second
+  renderer, an MCP server.
+- The thresholds of rules R1–R7 are still constants in code (not yet configurable through a file).
+- The copied engine is not modified: capture replaces `Math.random` with a seeded version only while capturing.
 

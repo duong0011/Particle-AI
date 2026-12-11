@@ -1,6 +1,6 @@
 ---
 id: timing.spacing
-version: 0.1.0
+version: 0.2.0
 status: draft
 tags: [timing, impact, decay, layer-offsets, explosion]
 ---
@@ -44,10 +44,15 @@ impact is then seen only once the fire arrives.
 - Hand-tuned v3 → v4 (`examples/fire-explosion`): staggering fire-core to 0.06 s and front-loading the flash opacity
   raised Codex scores from 23 to 24/30. Same seed, dt and camera (Phase 0 review).
 - Dev review: fire-001-r2 and fire-002-r2 (`/emitters/1/startSec`).
+- Industry practice agrees: a flash of 1–3 frames, then the next layers 2–3 frames apart (0.03–0.05 s at 60 fps)
+  (https://realtimevfx.com/t/stylized-frag-launcher-explosion-overwatch-inspiration-breakdown-posted/1894?page=2,
+  https://simonschreibt.de/gat/battlefront-ii-layered-explosion/).
 
 ## timing.front-loaded-growth · hypothesis
 
-**Principle.** Explosive layers reach their largest size early, then hold or shrink:
+**Principle.** A one-shot effect is fully active within the first quarter of its life; after that it only
+dissipates (anticipation, then a peak in the first 25 %, then a non-linear fade). Explosive layers reach their
+largest size early, then hold or shrink:
 - fire body: `sizeCurve` peak at 20–35 % of life;
 - smoke: keeps growing to the end.
 
@@ -65,7 +70,9 @@ is faint, and swells into a haze.
 **Verify.** In `inspect emitter --sections lifecycle`, "size/startSize by age" should peak early for fire.
 
 **Evidence.** References R1–R4: fire puffs live 0.1–0.4 s and are fast (`references/fire-explosion/README.md`). The
-hand-tuned v4 fire-core uses [0.4,1,0.9,0.6].
+hand-tuned v4 fire-core uses [0.4,1,0.9,0.6]. Riot's VFX style guide asks for the peak within the first quarter of
+the lifespan (via https://www.vfxapprentice.com/blog/10-league-of-legends-vfx-design-tips; the original guide,
+https://nexus.leagueoflegends.com/en-us/2017/10/dev-leagues-vfx-style-guide/, now redirects).
 
 ## timing.staged-bursts · hypothesis
 

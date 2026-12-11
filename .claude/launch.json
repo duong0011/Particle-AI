@@ -26,6 +26,26 @@
         "--strictPort"
       ],
       "port": 5174
+    },
+    {
+      "name": "model-log",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "models"
+      ],
+      "port": 5190
+    },
+    {
+      "name": "model-log-alt",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "MODEL_LOG_PORT=5191",
+        "npm",
+        "run",
+        "models"
+      ],
+      "port": 5191
     }
   ]
 }

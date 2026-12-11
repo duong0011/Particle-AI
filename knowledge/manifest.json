@@ -2,21 +2,21 @@
   "schema": "knowledge-manifest/1",
   "note": "Files allowed in model context. Production uses status approved only; experiments record this file's hash. knowledge/analysis/ is evidence, never context.",
   "totals": {
-    "files": 8,
-    "entries": 43,
-    "estTokens": 18254,
+    "files": 10,
+    "entries": 53,
+    "estTokens": 23453,
     "kinds": {
-      "engine": 8,
+      "engine": 10,
       "tested": 1,
-      "hypothesis": 29,
-      "style": 5
+      "hypothesis": 35,
+      "style": 7
     }
   },
   "files": [
     {
       "path": "knowledge/color-and-blending.md",
       "id": "color.blending",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "status": "draft",
       "tags": [
         "color",
@@ -26,8 +26,8 @@
         "fade",
         "palette"
       ],
-      "sha256": "598bb1dc15c85cc9c7ddaa89fe52c6dba928457a76f66458cc7e19ec82009b03",
-      "estTokens": 1285,
+      "sha256": "ead1a52cb90d3e33c3156d0cfa757cb74c1396b96307cca190fd2f98e4d01615",
+      "estTokens": 2019,
       "entries": [
         {
           "id": "color.temperature-hierarchy",
@@ -44,13 +44,17 @@
         {
           "id": "color.additive-budget",
           "kind": "hypothesis"
+        },
+        {
+          "id": "color.saturated-core",
+          "kind": "hypothesis"
         }
       ]
     },
     {
       "path": "knowledge/common-mistakes.md",
       "id": "common.mistakes",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "status": "draft",
       "tags": [
         "mistakes",
@@ -59,25 +63,25 @@
         "overdraw",
         "uniform-motion"
       ],
-      "sha256": "10609bb5e21ab2bce7e0a3ab02277fcc299e4d793287c34d99d3151367d43006",
-      "estTokens": 705,
+      "sha256": "8327239c1157ad02d456226f046272843660482dc1040215726fbf22eaf4f5b7",
+      "estTokens": 874,
       "entries": []
     },
     {
       "path": "knowledge/layer-types.md",
       "id": "layer.types",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "status": "draft",
       "tags": [
         "layers",
         "layer-types",
         "per-layer",
         "constraints",
-        "recipe-0.1.0",
+        "recipe-0.2.0",
         "playground"
       ],
-      "sha256": "a747271ac96a51e1e70cf26a5c458ccf37013d07747a4bb45ac3849e59175447",
-      "estTokens": 7477,
+      "sha256": "00a6e412a615edf05adb5ba9df0eaebbf2155363edb1dc50d86853eca4d0d412",
+      "estTokens": 7539,
       "entries": [
         {
           "id": "layer.common",
@@ -167,7 +171,7 @@
     {
       "path": "knowledge/particle-lifecycle.md",
       "id": "particle.lifecycle",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "status": "draft",
       "tags": [
         "emission",
@@ -176,10 +180,11 @@
         "gravity",
         "drag",
         "rendering",
-        "recipe-0.1.0"
+        "loop",
+        "recipe-0.2.0"
       ],
-      "sha256": "edfe9cebbb783f202bb68dfaccdc9089d640f8ed46b049fff30c0308546011ae",
-      "estTokens": 2081,
+      "sha256": "2efca7718a67d541a518cd6547fd2701dc91f39aee095610224faca0264d655d",
+      "estTokens": 2579,
       "entries": [
         {
           "id": "lifecycle.end-time",
@@ -206,8 +211,40 @@
           "kind": "engine"
         },
         {
+          "id": "lifecycle.loop",
+          "kind": "engine"
+        },
+        {
           "id": "lifecycle.format-limits",
           "kind": "engine"
+        }
+      ]
+    },
+    {
+      "path": "knowledge/reference-comparison.md",
+      "id": "compare.reference",
+      "version": "0.1.0",
+      "status": "draft",
+      "tags": [
+        "compare",
+        "reference",
+        "review",
+        "randomness",
+        "seed",
+        "silhouette",
+        "distribution",
+        "recipe-0.2.0"
+      ],
+      "sha256": "a4ab6d4785350c102604c32776a55671c3892e7b9cf5b49c4bbca145723fc748",
+      "estTokens": 1375,
+      "entries": [
+        {
+          "id": "compare.random-draws",
+          "kind": "engine"
+        },
+        {
+          "id": "compare.judge-distributions",
+          "kind": "hypothesis"
         }
       ]
     },
@@ -255,9 +292,55 @@
       ]
     },
     {
+      "path": "knowledge/sustained-fire.md",
+      "id": "fire.sustained",
+      "version": "0.1.0",
+      "status": "draft",
+      "tags": [
+        "fire",
+        "flame",
+        "campfire",
+        "torch",
+        "burning",
+        "loop",
+        "prewarm",
+        "sparks",
+        "smoke",
+        "recipe-0.2.0"
+      ],
+      "sha256": "52a22800063277120a401863c166b3be49f161da284836a3b58d78353fca195c",
+      "estTokens": 2060,
+      "entries": [
+        {
+          "id": "fire.sustained-vs-explosion",
+          "kind": "style"
+        },
+        {
+          "id": "fire.sustained-stack",
+          "kind": "style"
+        },
+        {
+          "id": "fire.flame-core",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "fire.base-glow",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "fire.sustained-sparks",
+          "kind": "hypothesis"
+        },
+        {
+          "id": "fire.sustained-smoke",
+          "kind": "hypothesis"
+        }
+      ]
+    },
+    {
       "path": "knowledge/timing-and-spacing.md",
       "id": "timing.spacing",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "status": "draft",
       "tags": [
         "timing",
@@ -266,8 +349,8 @@
         "layer-offsets",
         "explosion"
       ],
-      "sha256": "86dc7035a1aa84f4dfa0b31ac255fce1fd09f710b6609571f39dae5b793c3935",
-      "estTokens": 1612,
+      "sha256": "9d667191d8ba0823977df1e7b8fbe691c9a62be64a1d8dc40330d9d07c28ff05",
+      "estTokens": 1797,
       "entries": [
         {
           "id": "timing.flash-first",
@@ -298,7 +381,7 @@
     {
       "path": "knowledge/visual-quality.md",
       "id": "visual.quality",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "status": "draft",
       "tags": [
         "readability",
@@ -307,8 +390,8 @@
         "composition",
         "style-consistency"
       ],
-      "sha256": "c6ac2c2546c137044b94dc03986e5278ff56c7432371b25f3a7958710c55d1e7",
-      "estTokens": 1554,
+      "sha256": "cb55196f67fd2bb85020bcd45bdee4e88c2205d547267590e90730a0021a67fd",
+      "estTokens": 1670,
       "entries": [
         {
           "id": "quality.one-dominant-layer",

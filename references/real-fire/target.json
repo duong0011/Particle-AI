@@ -1,0 +1,78 @@
+{
+  "schema": "reference-target/1",
+  "reference": "references/real-fire/README.md",
+  "note": "Parameter checks for a recipe asked to make Real Fire. Each range is the reference value with roughly ±35 % room (wider where the reference itself is a wide random range). Roles are matched by emitter id keywords, in the order listed; when several emitters match one role, the one passing the most checks is scored. Only what recipe 0.2.0 can express is checked.",
+  "effect": {
+    "loops": true
+  },
+  "layers": [
+    {
+      "role": "distortion",
+      "keywords": ["distort", "heat", "haze", "refract"],
+      "absent": true,
+      "why": "screen distortion cannot be drawn with recipe 0.2.0; a visible layer in its place adds dirt"
+    },
+    {
+      "role": "glow",
+      "keywords": ["glow", "halo", "light", "bloom"],
+      "checks": {
+        "loop": true,
+        "billboard": true,
+        "additive": true,
+        "sizeMid": [0.9, 1.8],
+        "speedMax": [0, 0.05],
+        "perSec": [0.5, 2],
+        "opacityKeys": [4, 8]
+      }
+    },
+    {
+      "role": "sparks",
+      "keywords": ["spark", "ember", "cinder"],
+      "checks": {
+        "loop": true,
+        "prewarm": true,
+        "additive": true,
+        "sizeMid": [0.04, 0.1],
+        "lifeMid": [0.9, 1.8],
+        "speedMid": [1, 2.2],
+        "perSec": [8, 25],
+        "spin": true,
+        "offsetY": [0.25, 0.7],
+        "radius": [0.2, 0.5]
+      }
+    },
+    {
+      "role": "smoke",
+      "keywords": ["smoke", "soot", "plume"],
+      "checks": {
+        "loop": true,
+        "prewarm": true,
+        "billboard": true,
+        "sizeMid": [2, 4.5],
+        "lifeMid": [0.8, 1.8],
+        "speedMid": [1.5, 3.5],
+        "perSec": [4, 9],
+        "startRotation": true,
+        "offsetY": [0.6, 1.2],
+        "behindFire": true
+      }
+    },
+    {
+      "role": "flame",
+      "keywords": ["flame", "fire", "core", "tongue", "body"],
+      "checks": {
+        "loop": true,
+        "prewarm": true,
+        "billboard": true,
+        "additive": true,
+        "sizeMid": [0.9, 1.6],
+        "lifeMid": [0.35, 0.8],
+        "speedMax": [0, 0.4],
+        "perSec": [4, 11],
+        "aliveMid": [2, 7],
+        "startRotation": true,
+        "offsetY": [0.2, 0.6]
+      }
+    }
+  ]
+}
