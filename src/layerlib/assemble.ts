@@ -17,12 +17,12 @@ import { Library } from "./library";
 import { measurePack, measureTuned, readCards } from "./split";
 import { loadPackFile } from "./edit-turn";
 import { slug } from "./layers";
-import { emitMode, roleKnowledge, type Role } from "./roles";
+import { emitMode, relaysCycle, roleKnowledge, type Role } from "./roles";
 import { TUNE_LIMITS, checkTune, type Tune } from "./tune";
 import { hexToRgb, layerColour, recolourTo, shownColour } from "./colour";
 import { visibleMeasure } from "./visible";
 import { WHITE_LIMIT, calmStep, pictureWhite, wantsWhite } from "./light";
-import { byRole, compare, layoutFlags, mainFlames, placeLayers, makeBlueprint, numbers, resultLines, slotFlags, type Blueprint, type CompareAnswer, type CompareLayer, type Measured, type RoleRow } from "./expect";
+import { byRole, compare, layoutFlags, mainFlames, placeLayers, makeBlueprint, numbers, resultLines, seededOrder, slotFlags, styleFits, type Blueprint, type CompareAnswer, type CompareLayer, type Measured, type RoleRow } from "./expect";
 import type { AssembledRecipe, LayerCard } from "./types";
 
 const SCHEMA = "schemas/layerlib-assembly.schema.json";
@@ -109,14 +109,19 @@ function sizes(c: LayerCard) {
  * library layer that best matches the slot's look, from any source, as it is, with a scale. Colour variants of one
  * look are listed once (recolour covers colour).
  */
-function pickPrompt(request: string, cards: LayerCard[], bp: Blueprint, previous?: Previous): string {
-    const flames = mainFlames(cards);
-    const shown = new Set(flames.map((s) => s.psId));
-    const byRoleLib: Record<string, object[]> = {};
+export function pickPrompt(request: string, cards: LayerCard[], bp: Blueprint, previous?: Previous): string {
+    const all = mainFlames(cards);
+    const shown = new Set(all.map((s) => s.psId));
+    // Candidates in a style that clashes with the blueprint's are left out (kept when none fits), and every list is
+    // in the request's own order (seededOrder): the model leans to the first of close candidates.
+    const fitting = <T extends { style: string }>(l: T[]) => (l.some((x) => styleFits(bp.style, x.style)) ? l.filter((x) => styleFits(bp.style, x.style)) : l);
+    const flames = seededOrder(fitting(all), request);
+    const byRoleAll: Record<string, { style: string }[]> = {};
     for (const c of cards.filter((x) => shown.has(x.psId))) {
         const t = c.tags!;
-        (byRoleLib[t.role] ??= []).push({ id: c.id, source: c.sourceName, style: t.style, shape: t.shape, motion: t.motion, description: t.description, colorsNow: t.colors, loop: c.measure.loop, ...sizes(c) });
+        (byRoleAll[t.role] ??= []).push({ id: c.id, source: c.sourceName, style: t.style, shape: t.shape, motion: t.motion, description: t.description, colorsNow: t.colors, loop: c.measure.loop, ...sizes(c) } as { style: string });
     }
+    const byRoleLib = Object.fromEntries(Object.entries(byRoleAll).map(([role, l]) => [role, seededOrder(fitting(l), `${request}|${role}`)]));
     const libCount = Object.values(byRoleLib).reduce((n, l) => n + l.length, 0);
     return `Build a particle effect for the request below by putting library layers together. Each layer is one particle
 system cut out of an effect the team likes, used exactly as it is (look, shader, material, particles); here you only
@@ -129,16 +134,20 @@ one effect. Where a layer comes from does not matter, and no source is a templat
 
 Colour does not decide the pick. A later step recolours any layer (hue, saturation and brightness of everything it
 draws, texture included) to the blueprint's colours, so a blue fire can be built from orange fire layers; colorsNow
-is only what a layer shows before that step. Nor does a source's name: read shape, motion and description.
+is only what a layer shows before that step. Nor does a source's name: read shape, motion and description. Nor
+does a shared word: tags are a few words written for each layer on its own, so a candidate is not closer because its
+tags happen to use the blueprint's word (curl, hooked, wisps); picture what each one draws and how it moves, and
+compare that. The lists are in no particular order, and hold only layers whose style can sit with the blueprint's.
 
 1. Main flame (energy-core). Take the flame ("Main flames" below) that looks most like the blueprint's look and the
    energy-core slot's look: first its silhouette, the shape of its tongues and its motion, then its style, then kind
-   (it loops for a sustained effect). Its layer, and its alsoCore layer when the look wants a back and a front flame,
-   fill energy-core.
+   (it loops for a sustained effect). The request's character words (elegant, calm, powerful, wild, natural…) weigh
+   here as much as the blueprint's wording. Its layer, and its alsoCore layer when the look wants a back and a front
+   flame, fill energy-core. Its why names the closest other flame and what in the request, not its colours, puts this
+   one ahead.
 2. Every other slot: compare that slot's candidates in "Library by role" across all sources and take the one whose
    shape, motion and size best match the slot's look and job, in a style that sits with the main flame. A layer of
-   the main flame's own source is one candidate among the others, never the default (except its glow when the main
-   flame has a back sprite and front tongues, two energy-core layers: code then keeps that glow). A layer of a close role may
+   the main flame's own source is one candidate among the others, never the default. A layer of a close role may
    serve a slot when it matches its look better (glints or embers for sparks). Each layer's why says what it adds
    and why this one over the other candidates.
 3. Scales. The main flame's layers share one scale, chosen so the flame is about the blueprint's heightM tall
@@ -209,7 +218,7 @@ function tunePrompt(request: string, picked: Picked[], cards: LayerCard[], bp: B
             ...(slot ? { slotJob: slot.job, slotLook: slot.look ?? "" } : {}),
             role: c.tags!.role,
             source: c.sourceName,
-            emitMode: emitMode(c),
+            emitMode: relaysCycle(c) ? `${emitMode(c)}, relay: one quad born as the last dies, each cycle` : emitMode(c),
             blend: c.blend,
             colors: c.tags!.colors,
             colorNow: layerColour(c.id)?.hex ?? "unknown",
@@ -261,7 +270,9 @@ ${roles.map((r) => `### ${r}\n\n${knowledge.get(r) ?? ""}`).join("\n\n")}
    wide and 1.5 H tall; embers and sparks from the foot), so spend your answer on size, motion and colour.
    Layers of one source that play one role (a flame's tongues and the sprite behind them) were made together: tune
    them as one. Code gives every such layer the lifetime, speed, size, rate, gravityUp and recolour of the main flame
-   layer, or of the group's first layer; opacity, brightness and tint stay each layer's own.
+   layer, or of the group's first layer; opacity, brightness and tint stay each layer's own. A layer whose emitMode
+   says relay keeps its lifetime and rate as they are (code holds them at 1): it renews one quad each cycle, and any
+   other value makes it blink off or pulse; tune its size, opacity, brightness and colour.
 2. Tune only what the request or a slot's look asks that the layer does not already do ("thicker smoke", "slower
    embers"…), or what keeps a layer from sitting with the others. A layer that already does its slot's job stays as
    it is: every value 1, gravityUp 0, tint [1, 1, 1]. Tune multiplies the layer's own values:
@@ -380,10 +391,11 @@ export const SHARED_TUNE: (keyof Tune)[] = ["lifetime", "speed", "size", "rate",
  * Layers of one source that play one role (Blue Fire's rising tongues and the large flame sprite behind them) were
  * made to go together: tuned apart, their timing and colour drift (tongues sped up and thinned out over an untouched
  * sprite read as two things). Each such group takes the shared values (SHARED_TUNE) of its lead: the main flame layer
- * if it is in the group, else the group's first layer. Opacity, brightness and tint stay each layer's own. An edited
- * layer is left as it is. Returns a note per layer changed.
+ * if it is in the group, else the group's first layer that is not a relay. Opacity, brightness and tint stay each
+ * layer's own; so do lifetime and rate of a relay (RELAY_HELD: tongues thinned to ×0.5 rate and ×1.8 life made Blue
+ * Fire's BackgroundFire blink off 0.2 s every 2 s). An edited layer is left as it is. Returns a note per layer changed.
  */
-export function shareSourceTune(layers: { layerId: string; tune?: Tune; edit?: unknown }[], of: (id: string) => { psId: string; role: string }, mainId?: string): string[] {
+export function shareSourceTune(layers: { layerId: string; tune?: Tune; edit?: unknown }[], of: (id: string) => { psId: string; role: string; relay?: boolean }, mainId?: string): string[] {
     const notes: string[] = [];
     const groups = new Map<string, typeof layers>();
     for (const l of layers) {
@@ -394,12 +406,14 @@ export function shareSourceTune(layers: { layerId: string; tune?: Tune; edit?: u
     }
     for (const g of groups.values()) {
         if (g.length < 2) continue;
-        const lead = g.find((l) => l.layerId === mainId) ?? g[0];
+        const lead = g.find((l) => l.layerId === mainId) ?? g.find((l) => !of(l.layerId).relay) ?? g[0];
         for (const l of g) {
             if (l === lead) continue;
             const was = l.tune ?? {};
             const next: Tune = { ...was };
+            const relay = of(l.layerId).relay;
             for (const k of SHARED_TUNE) {
+                if (relay && RELAY_HELD.includes(k)) continue;
                 const v = lead.tune?.[k];
                 if (v === undefined) delete next[k];
                 else (next as Record<string, unknown>)[k] = v;
@@ -413,31 +427,35 @@ export function shareSourceTune(layers: { layerId: string; tune?: Tune; edit?: u
     return notes;
 }
 
+/** What a relay (roles.ts relaysCycle: one quad born as the last dies, each cycle) keeps as it is: its loop's timing. */
+export const RELAY_HELD: (keyof Tune)[] = ["lifetime", "rate"];
+
 /**
- * A main flame made of a back sprite and tongues (two or more energy-core layers of one source, Blue Fire's
- * BackgroundFire and Parent) keeps its source's own glow: that glow (1.0 m wide, −0.16 to 0.90 m) covers the sprite
- * and the tongues' foot and joins them. Picked with another source's glow, 5 of the 6 such fires a Codex review
- * scored read as "a blob plus separate tongues" (CORE-SPLIT), against 1 of the 10 other fires. Every glow of another
- * source is replaced by the source's own glow (its tune dropped; it takes the main flame's scale and recolour); a glow is added
- * when the blueprint asks for one and none was picked. Returns a note per change.
+ * A relay keeps its lifetime and rate at ×1 whoever set them (the model's tune or its group's lead): any other value
+ * breaks the hand-over, and the layer blinks or pulses where its source holds steady. An edited layer is left as it
+ * is. Returns a note per layer changed.
  */
-export function keepOwnGlow(layers: { slot: string; layerId: string; scale: number; why: string; tune?: Tune }[], cards: LayerCard[], mainPs: string, wantsGlow: boolean): string[] {
-    const card = (id: string) => cards.find((c) => c.id === id);
-    const cores = layers.filter((l) => card(l.layerId)?.psId === mainPs && card(l.layerId)?.tags?.role === "energy-core");
-    if (cores.length < 2) return [];
-    const own = cards.find((c) => c.psId === mainPs && c.drawable && c.tags?.role === "glow");
-    if (!own) return [];
-    const glows = layers.filter((l) => l.slot === "glow" || card(l.layerId)?.tags?.role === "glow");
-    if (glows.some((l) => l.layerId === own.id)) return [];
-    if (!glows.length && !wantsGlow) return [];
-    const why = `the main flame's own glow: it joins the flame's back sprite and its tongues`;
-    const notes = glows.length ? [`glow ${glows.map((l) => l.layerId).join(", ")} → ${own.id} (glow riêng của ngọn lửa chính, nối hai lớp lõi)`] : [`thêm ${own.id} (glow riêng của ngọn lửa chính, nối hai lớp lõi)`];
-    for (const g of glows) layers.splice(layers.indexOf(g), 1);
-    // Made in the flame's colours, it takes the flame's recolour (hue, saturation) when there is one already.
-    const lead = cores[0].tune;
-    const tune: Tune | undefined = lead && (lead.hue !== undefined || lead.saturation !== undefined) ? { ...(lead.hue !== undefined ? { hue: lead.hue } : {}), ...(lead.saturation !== undefined ? { saturation: lead.saturation } : {}) } : undefined;
-    layers.push({ slot: "glow", layerId: own.id, scale: cores[0].scale, why, ...(tune ? { tune } : {}) });
+export function holdRelay(layers: { layerId: string; tune?: Tune; edit?: unknown }[], relay: (id: string) => boolean): string[] {
+    const notes: string[] = [];
+    for (const l of layers) {
+        if (l.edit || !l.tune || !relay(l.layerId)) continue;
+        const dropped = RELAY_HELD.filter((k) => l.tune![k] !== undefined && l.tune![k] !== 1).map((k) => `${k} ×${l.tune![k]}`);
+        const next: Tune = { ...l.tune };
+        for (const k of RELAY_HELD) delete next[k];
+        l.tune = Object.keys(next).length ? next : undefined;
+        if (dropped.length) notes.push(`${l.layerId} nối đuôi 1 quad mỗi chu kỳ, giữ nhịp loop: bỏ ${dropped.join(", ")}`);
+    }
     return notes;
+}
+
+/**
+ * Loops a tune broke: a looping layer that never empties in its source but has seconds with nothing alive once tuned
+ * (measured from 1 s on, split.ts emptySec). sourceEmpty is the source's, measured again when its card predates it.
+ */
+export function loopGaps(rows: { layerId: string; loop: boolean; sourceEmpty: number; tunedEmpty: number | undefined }[]): string[] {
+    return rows
+        .filter((r) => r.loop && r.sourceEmpty === 0 && (r.tunedEmpty ?? 0) > 0)
+        .map((r) => `${r.layerId}: loop có khoảng trống sau tune (${r.tunedEmpty} s không còn hạt nào trong 3 s đo), lớp sẽ chớp`);
 }
 
 /** Compare calls at most: one, and a second while code still flags the result. */
@@ -487,18 +505,20 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
     if (!answer.layers.length) throw new Error(`model (pick): no usable layer (see ${o.dir})`);
     for (const s of blueprint.slots.filter((x) => x.required))
         if (!answer.layers.some((l) => l.slot === s.role || card(l.layerId).tags!.role === s.role)) problems.push(`pick bỏ trống ô ${s.role} (${s.job})`);
+    for (const l of answer.layers)
+        if (!styleFits(blueprint.style, card(l.layerId).tags!.style)) problems.push(`pick: ${l.layerId} style ${card(l.layerId).tags!.style}, lệch style ${blueprint.style} của bản phân tích`);
     // The main flame: the first layer picked for energy-core (else the first layer). Layers cut from its source keep
     // the proportions they were made with: one scale, the main flame's.
     const mainOf = () => answer.layers.find((l) => l.slot === "energy-core") ?? answer.layers.find((l) => card(l.layerId).tags!.role === "energy-core") ?? answer.layers[0];
     const mainPs = card(mainOf().layerId).psId;
     const mainFlame = { psId: mainPs, name: card(mainOf().layerId).sourceName };
     const unify = (step: string) => {
-        problems.push(...keepOwnGlow(answer.layers, cards, mainPs, blueprint.slots.some((x) => x.role === "glow")).map((n) => `${step}: ${n}`));
         const scale = mainOf().scale;
         const off = answer.layers.filter((l) => card(l.layerId).psId === mainPs && Math.abs(l.scale - scale) > 1e-3);
         for (const l of off) l.scale = scale;
         if (off.length) problems.push(`${step}: lớp cùng nguồn với ngọn lửa chính dùng chung scale ×${scale} (đã sửa ${off.length} lớp)`);
-        problems.push(...shareSourceTune(answer.layers, (id) => ({ psId: card(id).psId, role: card(id).tags!.role }), mainOf().layerId).map((n) => `${step}: ${n}`));
+        problems.push(...shareSourceTune(answer.layers, (id) => ({ psId: card(id).psId, role: card(id).tags!.role, relay: relaysCycle(card(id)) }), mainOf().layerId).map((n) => `${step}: ${n}`));
+        problems.push(...holdRelay(answer.layers, (id) => relaysCycle(card(id))).map((n) => `${step}: ${n}`));
     };
     unify("pick");
     // A follow-up keeps the tune and place of a layer it keeps.
@@ -545,6 +565,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
     const measureAll = async (layers: AssembledRecipe["layers"]) => {
         const out: Measured[] = [];
         const tuned: TunedLayer[] = [];
+        const gaps: Parameters<typeof loopGaps>[0] = [];
         for (const l of layers) {
             const c = cards.find((x) => x.id === l.layerId)!;
             if (l.edit) {
@@ -554,10 +575,14 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
             }
             const m = l.tune ? measureTuned(await lib.bundle(c.psId), schema, c.objectId, l.tune) : c.measure;
             if (l.tune) tuned.push({ layerId: l.layerId, tune: l.tune, before: numbers(c.measure, l.scale ?? 1), after: numbers(m, l.scale ?? 1) });
+            if (l.tune && c.measure.loop && m.emptySec) {
+                const sourceEmpty = c.measure.emptySec ?? measureTuned(await lib.bundle(c.psId), schema, c.objectId, {}).emptySec ?? 0;
+                gaps.push({ layerId: l.layerId, loop: true, sourceEmpty, tunedEmpty: m.emptySec });
+            }
             // Spans as the layer shows (card.visible, visible.ts), not as its quads reach: layout is judged by them.
             out.push({ layerId: l.layerId, role: c.tags!.role, measure: visibleMeasure(m, c), scale: l.scale ?? 1, offset: l.offset ?? [0, 0, 0] });
         }
-        return { measured: out, tuned };
+        return { measured: out, tuned, gaps };
     };
     // A layer the user edited (edit-turn.ts) stays edited when a follow-up keeps it: its pack, not the library layer.
     const withEdits = (layers: AssembledRecipe["layers"]) => {
@@ -694,7 +719,7 @@ export async function pickLayers(o: { request: string; previous?: Previous; dir:
         white,
     };
     const final = { name: answer.name, summary: answer.summary, missing: answer.missing };
-    return { answer: final, ms, blueprint, compared, tuneNote, tuned: m.tuned, layers: placed.layers, problems: [...problems, ...placed.problems] };
+    return { answer: final, ms, blueprint, compared, tuneNote, tuned: m.tuned, layers: placed.layers, problems: [...problems, ...loopGaps(m.gaps), ...placed.problems] };
 }
 
 /**

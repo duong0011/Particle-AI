@@ -1,7 +1,6 @@
 // expect.ts: per-role numbers and the result's flags against the blueprint; assemble.ts holdLook (a picked layer
 // keeps its look) and keepThroughCompare (what compare may not take away).
 import assert from "node:assert/strict";
-import type { LayerCard } from "../layerlib/types";
 import { test } from "node:test";
 import { deflateSync } from "node:zlib";
 import { cleanTune, echoesLibraryColour, holdLook, keepThroughCompare } from "../layerlib/assemble";
@@ -190,6 +189,56 @@ test("layers of one source and one role share the main flame's lifetime, speed, 
     assert.deepEqual(shareSourceTune(layers, of, "a-tongues"), []);
 });
 
+test("a relay (one quad renewed each cycle) keeps its lifetime and rate: shared or tuned, they are held at 1", async () => {
+    const { shareSourceTune, holdRelay } = await import("../layerlib/assemble");
+    const { relaysCycle } = await import("../layerlib/roles");
+    // Blue Fire: BackgroundFire bursts 1 quad per 1 s cycle that lives 1 s; Parent emits tongues at 15/s.
+    const sprite = { emission: "burst 1 at 0 s", measure: { ...measure(1.04, 0, 1, [0.26, 1.49]), loop: true, lifetimeSec: [1, 1] as [number, number], maxAlive: 1, meanAlive: 1 } };
+    const tongues = { emission: "rate 15/s", measure: { ...measure(0.6, 3, 6.5, [0.2, 2.1]), loop: true, lifetimeSec: [0.4, 0.5] as [number, number], maxAlive: 8, meanAlive: 6.48 } };
+    const shortSprite = { ...sprite, measure: { ...sprite.measure, meanAlive: 0.5 } };
+    assert.equal(relaysCycle(sprite), true);
+    assert.equal(relaysCycle(tongues), false);
+    assert.equal(relaysCycle(shortSprite), false);
+    assert.equal(relaysCycle({ ...sprite, emission: "rate 1/s, burst 1 at 0 s" }), false);
+
+    const relay = (id: string) => id === "a-sprite";
+    const of = (id: string) => ({ psId: "a", role: "energy-core", relay: relay(id) });
+    const layers = [
+        { layerId: "a-tongues", tune: { lifetime: 1.8, speed: 0.5, size: 1.1, rate: 0.5, hue: 40 } },
+        { layerId: "a-sprite", tune: { lifetime: 1.8, rate: 0.5, opacity: 0.72 } },
+    ];
+    const notes = [...shareSourceTune(layers, of, "a-tongues"), ...holdRelay(layers, relay)];
+    assert.deepEqual(layers[1].tune, { speed: 0.5, size: 1.1, hue: 40, opacity: 0.72 });
+    assert.deepEqual(layers[0].tune, { lifetime: 1.8, speed: 0.5, size: 1.1, rate: 0.5, hue: 40 });
+    assert.equal(notes.length, 2);
+    assert.deepEqual([...shareSourceTune(layers, of, "a-tongues"), ...holdRelay(layers, relay)], []);
+
+    // Lead is the group's first layer that is not a relay when the main flame is not in the group.
+    const g = [
+        { layerId: "a-sprite", tune: { size: 1.2 } },
+        { layerId: "a-tongues", tune: { rate: 0.6, lifetime: 1.4 } },
+    ];
+    shareSourceTune(g, of, "b-core");
+    assert.deepEqual(g[1].tune, { rate: 0.6, lifetime: 1.4 });
+    assert.equal(g[0].tune, undefined); // size is shared: the lead has none
+    // A relay tuned only in what it must keep ends with no tune.
+    const only = [{ layerId: "a-sprite", tune: { rate: 0.74, lifetime: 1 } as Record<string, number> | undefined }];
+    assert.equal(holdRelay(only, relay).length, 1);
+    assert.equal(only[0].tune, undefined);
+});
+
+test("loop gaps: a loop that never empties in its source but does once tuned is reported", async () => {
+    const { loopGaps } = await import("../layerlib/assemble");
+    const out = loopGaps([
+        { layerId: "blinks", loop: true, sourceEmpty: 0, tunedEmpty: 0.6 },
+        { layerId: "gappy-source", loop: true, sourceEmpty: 0.3, tunedEmpty: 0.6 },
+        { layerId: "steady", loop: true, sourceEmpty: 0, tunedEmpty: 0 },
+        { layerId: "one-shot", loop: false, sourceEmpty: 0, tunedEmpty: 2 },
+    ]);
+    assert.equal(out.length, 1);
+    assert.match(out[0], /^blinks: /);
+});
+
 test("visible extent: a measure's bounds narrow to the part its pictures show, carried onto a tuned measure", async () => {
     const { visibleMeasure, pixelToWorld } = await import("../layerlib/visible");
     const card = { measure: { ...measure(1, 0, 1, [-0.5, 0.5]), width: 1 }, visible: { x: [-0.25, 0.25] as [number, number], y: [-0.25, 0.25] as [number, number], frames: 3 } };
@@ -238,20 +287,24 @@ test("calming a blown-out core: glow dims first, then the core dims and is tinte
     assert.ok(wantsWhite("lửa trắng tinh", []) && wantsWhite("", ["white-hot core"]) && !wantsWhite("lửa cam", ["orange"]));
 });
 
-test("a two-layer main flame keeps its source's own glow; a one-layer flame keeps the glow it was given", async () => {
-    const { keepOwnGlow } = await import("../layerlib/assemble");
-    const c = (id: string, psId: string, role: string) => ({ id, psId, drawable: true, tags: { role } }) as unknown as LayerCard;
-    const cards = [c("bf-back", "bf", "energy-core"), c("bf-tongues", "bf", "energy-core"), c("bf-glow", "bf", "glow"), c("x-glow", "x", "glow"), c("y-core", "y", "energy-core")];
-    const layers = [
-        { slot: "energy-core", layerId: "bf-tongues", scale: 1.2, why: "", tune: { hue: 40, saturation: 1.2, speed: 0.8 } },
-        { slot: "energy-core", layerId: "bf-back", scale: 1.2, why: "" },
-        { slot: "glow", layerId: "x-glow", scale: 0.6, why: "", tune: { brightness: 1.2 } },
-    ];
-    assert.equal(keepOwnGlow(layers, cards, "bf", true).length, 1);
-    assert.deepEqual(layers.map((l) => l.layerId), ["bf-tongues", "bf-back", "bf-glow"]);
-    assert.equal(layers[2].scale, 1.2);
-    assert.deepEqual(layers[2].tune, { hue: 40, saturation: 1.2 });
-    assert.deepEqual(keepOwnGlow(layers, cards, "bf", true), []);
-    const one = [{ slot: "energy-core", layerId: "y-core", scale: 1, why: "" }, { slot: "glow", layerId: "x-glow", scale: 1, why: "" }];
-    assert.deepEqual(keepOwnGlow(one, cards, "y", true), []);
+test("pick candidates: the same request gets the same order, another request another; every candidate stays", async () => {
+    const { seededOrder } = await import("../layerlib/expect");
+    const list = Array.from({ length: 18 }, (_, i) => `flame-${i}`);
+    const a = seededOrder(list, "purple fire");
+    assert.deepEqual(seededOrder(list, "purple fire"), a);
+    assert.notDeepEqual(seededOrder(list, "green fire"), a);
+    assert.deepEqual([...a].sort(), [...list].sort());
+    const firsts = new Set(["a", "b", "c", "d", "e", "f", "g", "h"].map((s) => seededOrder(list, s)[0]));
+    assert.ok(firsts.size > 3, "the first candidate changes with the request");
+});
+
+test("style: realistic does not sit with the drawn styles; the drawn styles sit together", async () => {
+    const { styleFits } = await import("../layerlib/expect");
+    assert.equal(styleFits("stylized", "realistic"), false);
+    assert.equal(styleFits("realistic", "cartoon"), false);
+    assert.equal(styleFits("stylized", "cartoon"), true);
+    assert.equal(styleFits("stylized", "toon"), true);
+    assert.equal(styleFits("realistic", "realistic"), true);
+    assert.equal(styleFits("stylized", "other"), true);
+    assert.equal(styleFits("semi-realistic", "stylized"), true);
 });

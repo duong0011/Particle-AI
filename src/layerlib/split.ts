@@ -99,7 +99,7 @@ function measure(data: IUnityParticleSystemData, world: Matrix, tint: number[]):
         const left: number[] = [], right: number[] = [], bottom: number[] = [], top: number[] = [], back: number[] = [], front: number[] = [];
         const sizes: number[] = [], speeds: number[] = [];
         const dir = new Vector3(), col = [0, 0, 0, 0];
-        let colN = 0, maxAlive = 0, peakSec = 0, steadySum = 0, steadyN = 0, endSec: number | null = null, lifeMin = Infinity, lifeMax = 0, seen = false;
+        let colN = 0, maxAlive = 0, peakSec = 0, steadySum = 0, steadyN = 0, emptyN = 0, endSec: number | null = null, lifeMin = Infinity, lifeMax = 0, seen = false;
         const p = new Vector3(), v = new Vector3();
         // Where the engine draws a quad: its size times the system scale (a scaled parent), moved by the renderer's
         // pivot (pivot × drawn size, laid on the billboard's right and up; a stretched particle has none). A flame sprite
@@ -111,7 +111,7 @@ function measure(data: IUnityParticleSystemData, world: Matrix, tint: number[]):
             sim.update(DT, k);
             const t = k * DT;
             if (sim.count > maxAlive) { maxAlive = sim.count; peakSec = t; }
-            if (t >= 1) { steadySum += sim.count; steadyN++; }
+            if (t >= 1) { steadySum += sim.count; steadyN++; if (!sim.count) emptyN++; }
             if (sim.count) seen = true;
             if (seen && !sim.isActive && endSec === null) endSec = r3(t);
             if (k % 2) continue;
@@ -159,6 +159,7 @@ function measure(data: IUnityParticleSystemData, world: Matrix, tint: number[]):
             maxAlive,
             peakSec: r3(peakSec),
             meanAlive: r3(steadyN ? steadySum / steadyN : 0),
+            emptySec: r3(emptyN * DT),
             endSec,
             bounds,
             width: r3(bounds.x[1] - bounds.x[0]),

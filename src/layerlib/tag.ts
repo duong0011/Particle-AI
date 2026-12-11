@@ -79,10 +79,18 @@ For each layer give:
 - element: what it is made of or evokes (fire, ice, magic, smoke, electric, water, poison…), one or more.
 - style: realistic, stylized, cartoon, toon, anime or other, from the picture and the textures.
 - colors: the colours it shows on screen, as plain names, main first (look at the picture: the texture colours count).
-- shape: its silhouette in a few words (tall flickering tongue, round soft blob, thin streaks, rising column…).
-- motion: how it moves in a few words, with numbers from the measurements (rises 1–2 m/s, still, spins…).
+- shape: its silhouette in a few words (tall flickering tongue, round soft blob, thin streaks, rising column…). Later
+  a layer is picked among many of the same role by shape and motion alone (colour is changed afterwards), so say
+  what sets this one apart from others of its role, not what they all have: words like soft, glowing, bright or
+  flame-like fit every flame and tell nothing. For a flame body say the form of its tongues (sharp pointed spikes,
+  hooked curls, smooth rounded lobes, wispy ragged licks, one hard-edged 2D cutout, a single teardrop), how many
+  (one, a few, many), its outline (clean, broken into gaps, ragged, detached tips) and its proportions.
+- motion: how it moves in a few words, with numbers from the measurements (rises 1–2 m/s, still, spins…). For a
+  flame body also its tempo and character (calm slow sway, steady licking, quick flicker, turbulent surging, a
+  forward jet) and how its silhouette changes over time (height jumps, tips break off, sways side to side, holds).
 - keywords: 3–8 short search words someone might type to find this layer.
-- description: one sentence in English saying what the layer looks like and what it adds to an effect.
+- description: one sentence in English saying what the layer looks like and what it adds to an effect: its shape and
+  motion first, its colours after.
 - standalone: strong (it can carry an effect as its main mass), support (it backs up a main mass) or detail (small accent).
 
 Judge from the knowledge, the measurements and the picture together; when they disagree, say so in evidence. Do not

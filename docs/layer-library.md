@@ -99,7 +99,11 @@ removed): a request becomes a playground turn of kind `assemble` (`src/harness/p
    2–3.5 F, glow about 1.1 F…), then only what the request or a slot's look asks that the layer does not do. Each
    layer was picked for its look, so code holds its lifetime, speed, size and rate within ×0.5–2. Layers of one source
    that play one role (a flame's tongues and the sprite behind them) share lifetime, speed, size, rate, gravityUp and
-   recolour: the main flame layer's, or the group's first (`shareSourceTune`). **Recolour**: the
+   recolour: the main flame layer's, or the group's first (`shareSourceTune`). A relay (one quad born as the last
+   dies, each cycle: Blue Fire's BackgroundFire and Glow; `relaysCycle`) keeps lifetime and rate at ×1 whoever set them
+   (`holdRelay`): ×0.5 rate and ×1.8 life left Blue Fire's BackgroundFire with nothing drawn 0.2 s every 2 s. After the
+   last measure, a looping layer that never empties in its source but does once tuned is listed in problems
+   (`loopGaps`, from the measure's `emptySec`). **Recolour**: the
    model names the colour each layer should show (`recolorTo`, a hex, from the blueprint's colours); code measures
    the colour the layer shows in its picture (`colour.ts`: texture, material and particle colour together) and works
    out a hue shift and saturation factor, which `tune.ts recolourFragment` applies at the end of a copy of the
@@ -116,9 +120,9 @@ removed): a request becomes a playground turn of kind `assemble` (`src/harness/p
    server, code pictures the result and measures its white share (`src/layerlib/light.ts`: lit pixels near white;
    over 10 % matched 7 of the 8 cores a Codex review called blown out): while over, unless the request asks for white,
    it dims the additive glow, then dims the core a little and tints it toward the flame's colour (a recolour cannot
-   colour a texture's white-hot centre; a tint can), up to three steps, each pictured again. A main flame of a back
-   sprite and front tongues (two energy-core layers of one source, Blue Fire) keeps its source's own glow
-   (`keepOwnGlow`), which joins the two; with another effect's glow 5 of 6 such fires read as split. With a
+   colour a texture's white-hot centre; a tint can), up to three steps, each pictured again. (Tried and
+   dropped: keeping Blue Fire's own glow for its split core; a Codex review of 6 pairs found it split 6 of 6 still,
+   its glow a separate low patch, scores 6.5 → 5.7.) With a
    dev server the result is pictured (`layerlib.html?file=`, under `public/layerlib/runs/vibe-*`). The model gets the
    picture, the numbers and the flags (every code flag is a fault to fix), names each fault against the blueprint
    (look, each slot's look, proportions, place, colour, one style) with its cause and fix, and answers the revised

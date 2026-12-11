@@ -16,6 +16,7 @@ import { VIBE_MODEL, callModel } from "./model";
 import { OUT, ROOT } from "./paths";
 import { roleKnowledge, type Role } from "./roles";
 import { shotTime, takeShots } from "./shots";
+import { visibleMeasure } from "./visible";
 import { TUNE_LIMITS, type Tune } from "./tune";
 import type { TuneAnswer } from "./assemble";
 import { ASSEMBLED_FORMAT, ROLES, type AssembledRecipe, type LayerCard, type LayerMeasure } from "./types";
@@ -84,13 +85,17 @@ below (this project's rules for good effects).
    (soft and wispy, sharp spikes, hooked curls, round blobs, hard-edged 2D shapes), how it moves (calm and steady,
    flickering, fast and violent, licking upward) and how dense it is. Take the request's words (and an attached
    reference's shape and motion) first; else the natural look of this kind and style: a candle is a small calm
-   teardrop, a torch a narrow steady flame, a campfire a broad base with several tongues, a bonfire a tall wide mass,
-   a magic fire smooth curling tongues. Say what tells it apart, not what every fire has.
+   teardrop, a torch a narrow steady flame, a campfire a broad base with several tongues, a bonfire a tall wide mass.
+   Say what tells it apart, not what every fire has: words most fire requests share (rise, flicker, curl, stretch,
+   strong silhouette, magical) do not; its character words do (elegant, calm, powerful, energetic, natural, wild,
+   violent…), so turn those into shape and motion (an elegant fire: few smooth tongues, slow sway; a powerful one:
+   a dense, uneven mass whose height jumps). Colour is not part of the look: two requests that differ only in colour
+   get the same look, and two that differ in character must not.
 4. slots: every layer a good effect of this kind needs, in draw order (back to front), from the stack entries: role
    (one of the roles below), job (English, what this layer does in the effect), look (English, one sentence: what
    this layer should look like in this effect: its shape, how it moves, its size next to the main flame, how dense
-   or faint; from the request's words, else from the knowledge entries for its role; this is what its library layer
-   is chosen by), required (true unless the entries'
+   or faint; from the request's words and the effect's character, else from the knowledge entries for its role; this
+   is what its library layer is chosen by), required (true unless the entries'
    exceptions let it go for this request, or the request asks to leave it out; an optional slot is one that would
    improve it), why (the entry and words of the request it follows). Do not drop a layer only because the request does
    not name it: "a flame" alone still needs what a good fire needs. Add any layer the request names.
@@ -166,6 +171,39 @@ export function looks(cards: LayerCard[]): LayerCard[][][] {
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /**
+ * A list in an order fixed by a seed (the request): the pick's candidates are listed so, since the model leans to the
+ * first of close candidates, and the library's own order (cards.json) would hand the same source every tie. The same
+ * request gets the same order; another request another.
+ */
+export function seededOrder<T>(list: T[], seed: string): T[] {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 0x01000193);
+    const rand = () => {
+        h = (h + 0x6d2b79f5) | 0;
+        let t = Math.imul(h ^ (h >>> 15), 1 | h);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const out = [...list];
+    for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+}
+
+/**
+ * Whether a layer's style sits with the effect's (quality.style-consistency): realistic does not mix with the drawn
+ * styles (stylized, cartoon, toon, anime); the drawn styles sit together, and a style neither names (semi-realistic,
+ * other) fits any.
+ */
+export function styleFits(effect: string, layer: string): boolean {
+    const real = (s: string) => /\brealistic\b/i.test(s) && !/semi|stylized/i.test(s);
+    const drawn = (s: string) => /stylized|cartoon|toon|anime/i.test(s) && !real(s);
+    return !((real(effect) && drawn(layer)) || (drawn(effect) && real(layer)));
+}
+
+/**
  * The library's main flames, one per look (a source effect and its colour variants): its tallest energy-core layer,
  * described by its tags and measures (silhouette, shape, motion, proportions), and its other flame layers. The pick
  * chooses the main flame among them by the blueprint's look; colour does not decide.
@@ -173,10 +211,13 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 export function mainFlames(cards: LayerCard[]) {
     return looks(cards).flatMap((variants) => {
         const list = variants[0];
-        const cores = list.filter((c) => c.tags!.role === "energy-core").sort((a, b) => b.measure.height - a.measure.height);
+        // What the layer draws (visible.ts), as the pick's "Library by role" lists it: its quads' bounds overstate a
+        // flame sprite that fills only part of its quad.
+        const shown = (c: LayerCard) => visibleMeasure(c.measure, c);
+        const cores = list.filter((c) => c.tags!.role === "energy-core").sort((a, b) => shown(b).height - shown(a).height);
         if (!cores.length) return [];
         const main = cores[0];
-        const m = main.measure;
+        const m = shown(main);
         const aspect = m.height / Math.max(m.width, 1e-3);
         const silhouette = aspect >= 1.6 ? "tall and narrow" : aspect >= 1.1 ? "taller than wide" : aspect >= 0.8 ? "about as wide as tall" : "broad and low";
         return [
@@ -495,7 +536,8 @@ ${o.layers.some((l) => l.edited) ? `   A layer marked edited (${o.layers.filter(
    (metres, moves the scaled layer up (+) or down (−) to sit with the flame: a glow over the flame's foot, embers
    starting at the foot, smoke from the flame's top; the layer's current offsetY to keep it; the flame's own layers
    0; code then places glow, smoke, embers and sparks that are still off by the numbers), tune (layers of one source and one role share lifetime, speed, size, rate, gravityUp and recolour: code
-   copies the main flame layer's, or the group's first, onto the rest; every
+   copies the main flame layer's, or the group's first, onto the rest, except a relay's lifetime and rate: a layer
+   that renews one quad each cycle keeps them at 1, or it blinks; every
    value; 1, 0, [1, 1, 1] and "" mean as it is; lifetime ${lim("lifetime")}, speed ${lim("speed")}, size ${lim("size")}, rate
    ${lim("rate")}, gravityUp ${lim("gravityUp")}, opacity ${lim("opacity")}, tint ${lim("tint")} each, held within ×0.5–2 by code;
    recolorTo: the colour the layer should show as #RRGGBB (code turns it there from colorNow, the colour it shows in

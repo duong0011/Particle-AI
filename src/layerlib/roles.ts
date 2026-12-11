@@ -63,6 +63,18 @@ export function emitMode(c: LayerCard): string {
     return `${how}${c.measure.loop ? ", loop" : ""}`;
 }
 
+/**
+ * A loop that holds a constant count by bursts whose particles live exactly one cycle: each quad is born the step the
+ * last one dies (Blue Fire's BackgroundFire and Glow: 1 quad per 1 s cycle, life 1 s). Its timing is the loop itself:
+ * × rate below 1 skips cycles (count 0.5 → one quad every other cycle, the sprite blinks off), a lifetime under the
+ * cycle leaves a gap each cycle and one over it stacks two quads part of each cycle (an additive sprite pulses).
+ */
+export function relaysCycle(c: Pick<LayerCard, "emission" | "measure">): boolean {
+    const m = c.measure;
+    const rate = /rate (?!0\/)/.test(c.emission);
+    return m.loop && !rate && /burst/.test(c.emission) && m.maxAlive > 0 && m.lifetimeSec[0] === m.lifetimeSec[1] && Math.abs(m.meanAlive - m.maxAlive) < 0.05;
+}
+
 /** Saturation of the measured mean colour, and its mean opacity (0–1). */
 function look(c: LayerCard) {
     const [r, g, b, a] = c.measure.meanColor;

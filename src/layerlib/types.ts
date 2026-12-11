@@ -70,6 +70,11 @@ export interface LayerMeasure {
     peakSec: number;
     /** Mean live count from 1 s on (steady state of a loop). */
     meanAlive: number;
+    /**
+     * Seconds from 1 s on with no particle alive: the gaps of a loop (0 for one that never empties). Absent on cards
+     * measured before it was added.
+     */
+    emptySec?: number;
     /** Time the last particle died, or null if still alive at the end (a loop). */
     endSec: number | null;
     /** Bounds of what is drawn (particle centre ± half its size), 5th–95th percentile over every sample, metres. */
