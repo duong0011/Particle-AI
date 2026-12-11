@@ -48,7 +48,8 @@ npm run layerlib -- assemble "<request>" --rounds 3     # assemble, then refine
    `drawable: false`.
 2. **shots** (code): one still per drawable layer in the viewer (`layerlib.html?layer=<id>&t=<s>`), framed to its
    measured bounds.
-   **visible** (code, `src/layerlib/visible.ts`): three stills per layer; the pixels clearly off the grey background
+   **visible** (code, `src/layerlib/visible.ts`): three stills per layer (a steady loop at 1.0, 1.9 and 2.8 s; a burst, a
+   one-shot or a loop that repeats a burst (empty over a third of the time) at its peak and a third and two thirds of the way to when the peak's particles die, `visibleTimes`); the pixels clearly off the grey background
    (2 % cut at each end), mapped back to metres through the viewer's camera, is `card.visible`. Bounds count every quad whole; a
    soft halo shows about half of it. The pipeline judges sizes and places by the visible spans (`visibleMeasure`, laid
    on a tuned layer's bounds as fractions).

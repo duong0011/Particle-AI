@@ -4,6 +4,8 @@
 // their extent (2 % cut at each end) back to metres through the viewer's camera (Unity's default view: from −Z, FOV 40°,
 // looking down 15°) onto the vertical plane through the camera's target. The pictures are pixels of the real engine;
 // the mapping assumes the layer stands near that plane (depth spread moves it a little).
+// When: a steady looping layer at 1.0, 1.9 and 2.8 s; a burst, a one-shot or a loop that repeats a burst at its peak
+// and twice more before its particles die (visibleTimes), since most bursts are gone well before 1 s.
 //   npm run layerlib -- visible [--only id,id] [--base url]   → card.visible in cards.json
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,7 +17,8 @@ import type { LayerCard, LayerMeasure } from "./types";
 
 const BACKGROUND = [0x47, 0x47, 0x47];
 const SIZE = 400;
-const TIMES = [1.0, 1.9, 2.8];
+/** Pictures of a looping layer: its steady state. */
+const LOOP_TIMES = [1.0, 1.9, 2.8];
 const FOV = (40 * Math.PI) / 180;
 const PITCH = (15 * Math.PI) / 180;
 /** A pixel shows when it is this far from the background (0–1, any channel): past a halo's faint rim and noise. */
@@ -102,19 +105,39 @@ export function visibleMeasure(m: LayerMeasure, card: Pick<LayerCard, "measure" 
     return { ...m, bounds: { ...m.bounds, x, y }, width: Math.round((x[1] - x[0]) * 1000) / 1000, height: Math.round((y[1] - y[0]) * 1000) / 1000 };
 }
 
-/** Pictures every drawable layer (or only those) at TIMES and writes card.visible. */
+/**
+ * When to picture a layer. A steady loop: LOOP_TIMES. A burst, a one-shot, or a loop that repeats a burst (empty more
+ * than a third of the time from 1 s on, emptySec: Explosion's 0.2 s shockwave every 2 s): its life from the peak live
+ * count, at peakSec and a third and
+ * two thirds of the way to when the peak's particles die (peakSec + the longest lifetime, no later than endSec, which
+ * is when the whole system stops: the end of its duration, not its last particle). A burst with 0.35 s particles and a
+ * 1 s duration is pictured at 0.033, 0.15 and 0.27 s, not at 1.0 s when nothing is left.
+ */
+export function visibleTimes(m: Pick<LayerMeasure, "loop" | "peakSec" | "lifetimeSec" | "endSec" | "dt" | "windowSec" | "emptySec">): number[] {
+    // Cards measured before emptySec was added are taken as steady.
+    const repeatsBurst = (m.emptySec ?? 0) > (m.windowSec - 1) / 3;
+    if (m.loop && !repeatsBurst) return LOOP_TIMES;
+    const start = Math.max(m.peakSec, m.dt);
+    const end = Math.min(m.endSec ?? Infinity, start + m.lifetimeSec[1]);
+    const span = Math.max(0, end - start);
+    const r3 = (v: number) => Math.round(v * 1000) / 1000;
+    return [...new Set([start, start + span / 3, start + (2 * span) / 3].map(r3))];
+}
+
+/** Pictures every drawable layer (or only those) at its visibleTimes and writes card.visible. */
 export async function measureVisible(o: { base: string; only?: string[]; say: (s: string) => void }) {
     const cards = readCards();
     const todo = cards.filter((c) => c.drawable && c.measure.maxAlive && (!o.only || o.only.includes(c.id)));
     const dir = join(SHOTS, "visible");
     mkdirSync(dir, { recursive: true });
-    const shots = todo.flatMap((c) => TIMES.map((t) => ({ query: `layer=${c.id}`, t, file: join(dir, `${c.id}-t${t.toFixed(2)}.png`) })));
+    const file = (c: LayerCard, t: number) => join(dir, `${c.id}-t${t.toFixed(3)}.png`);
+    const shots = todo.flatMap((c) => visibleTimes(c.measure).map((t) => ({ query: `layer=${c.id}`, t, file: file(c, t) })));
     o.say(`${todo.length} layers, ${shots.length} pictures …`);
     const res = await takeShots({ base: o.base, shots, size: [SIZE, SIZE], say: o.say });
     const byFile = new Map(res.map((r) => [r.file, r]));
     let n = 0;
     for (const c of todo) {
-        const pics = TIMES.map((t) => byFile.get(join(dir, `${c.id}-t${t.toFixed(2)}.png`))).filter((r) => r?.ok);
+        const pics = visibleTimes(c.measure).map((t) => byFile.get(file(c, t))).filter((r) => r?.ok);
         const pictures = pics.map((r) => ({ png: readFileSync(r!.file), camera: (JSON.parse(r!.note) as { camera: { radius: number; target: V3 } }).camera }));
         const v = pictures.length ? visibleOf(pictures) : undefined;
         if (v) {
